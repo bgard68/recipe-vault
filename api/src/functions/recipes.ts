@@ -2,6 +2,13 @@ import { app, type HttpRequest, type HttpResponseInit } from '@azure/functions';
 import { randomUUID } from 'crypto';
 import { resolveAuthenticatedUser } from '../auth';
 import { withErrorHandling } from '../http';
+import {
+  InputError,
+  MAX_IMPORT_BODY_BYTES,
+  MAX_RECIPE_BODY_BYTES,
+  parseOptionalUrl,
+  readJsonBody,
+} from '../input';
 import { getRecipeStore } from '../store';
 import type { Ingredient, Recipe, RecipeCategory, RecipeDifficulty, RecipeInput } from '../types';
 
@@ -24,6 +31,21 @@ function jsonResponse(body: unknown, status = 200): HttpResponseInit {
     headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
     body: JSON.stringify(body),
   };
+}
+
+/**
+ * Runs `fn` and turns an InputError (bad or oversized input) into its 4xx response. Any
+ * other error is rethrown for withErrorHandling's logged 500.
+ */
+async function answeringInputErrors(
+  fn: () => Promise<HttpResponseInit>
+): Promise<HttpResponseInit> {
+  try {
+    return await fn();
+  } catch (error) {
+    if (error instanceof InputError) return jsonResponse({ error: error.message }, error.status);
+    throw error;
+  }
 }
 
 function sanitizeNumber(value: unknown, fallback: number, min: number, max: number): number {
@@ -96,14 +118,8 @@ function buildRecipe(input: RecipeInput, userId: string, existing?: Recipe): Rec
     ingredients: input.ingredients ? normalizeIngredients(input.ingredients) : existing?.ingredients ?? [],
     steps,
     notes: typeof input.notes === 'string' ? input.notes.trim() : existing?.notes ?? '',
-    imageUrl:
-      typeof input.imageUrl === 'string'
-        ? input.imageUrl.trim() || undefined
-        : existing?.imageUrl,
-    sourceUrl:
-      typeof input.sourceUrl === 'string'
-        ? input.sourceUrl.trim() || undefined
-        : existing?.sourceUrl,
+    imageUrl: parseOptionalUrl(input.imageUrl, 'imageUrl', existing?.imageUrl),
+    sourceUrl: parseOptionalUrl(input.sourceUrl, 'sourceUrl', existing?.sourceUrl),
     createdAt: existing?.createdAt ?? now,
     updatedAt: now,
   };
@@ -197,26 +213,19 @@ app.http('recipesCreate', {
       return jsonResponse({ error: 'Authentication required.' }, 401);
     }
 
-    let body: RecipeInput;
-    try {
-      body = (await request.json()) as RecipeInput;
-    } catch (error) {
-      // request.json() delegates to Node's fetch Request.json(), which rejects with SyntaxError
-      // for a malformed or empty body: a client error, so 400 is the right answer. Anything
-      // else (body already read, stream aborted) is unexpected and goes to withErrorHandling.
-      if (error instanceof SyntaxError) return jsonResponse({ error: 'Invalid JSON body.' }, 400);
-      throw error;
-    }
+    return answeringInputErrors(async () => {
+      const body = (await readJsonBody(request, MAX_RECIPE_BODY_BYTES)) as RecipeInput;
 
-    if (!body?.title || !body.title.trim()) {
-      return jsonResponse({ error: 'Recipe title is required.' }, 400);
-    }
+      if (!body?.title || !body.title.trim()) {
+        return jsonResponse({ error: 'Recipe title is required.' }, 400);
+      }
 
-    const store = getRecipeStore();
-    const recipe = buildRecipe(body, user.userId);
-    const saved = await store.upsert(recipe);
+      const store = getRecipeStore();
+      const recipe = buildRecipe(body, user.userId);
+      const saved = await store.upsert(recipe);
 
-    return jsonResponse(saved, 201);
+      return jsonResponse(saved, 201);
+    });
   }),
 });
 
@@ -233,28 +242,21 @@ app.http('recipesUpdate', {
     const id = request.params.id;
     if (!id) return jsonResponse({ error: 'Recipe ID is required.' }, 400);
 
-    let body: RecipeInput;
-    try {
-      body = (await request.json()) as RecipeInput;
-    } catch (error) {
-      // request.json() delegates to Node's fetch Request.json(), which rejects with SyntaxError
-      // for a malformed or empty body: a client error, so 400 is the right answer. Anything
-      // else (body already read, stream aborted) is unexpected and goes to withErrorHandling.
-      if (error instanceof SyntaxError) return jsonResponse({ error: 'Invalid JSON body.' }, 400);
-      throw error;
-    }
+    return answeringInputErrors(async () => {
+      const body = (await readJsonBody(request, MAX_RECIPE_BODY_BYTES)) as RecipeInput;
 
-    const store = getRecipeStore();
-    const existing = await store.getById(user.userId, id);
-    if (!existing) return jsonResponse({ error: 'Recipe not found.' }, 404);
+      const store = getRecipeStore();
+      const existing = await store.getById(user.userId, id);
+      if (!existing) return jsonResponse({ error: 'Recipe not found.' }, 404);
 
-    const updated = buildRecipe(body, user.userId, existing);
-    if (!updated.title) {
-      return jsonResponse({ error: 'Recipe title is required.' }, 400);
-    }
+      const updated = buildRecipe(body, user.userId, existing);
+      if (!updated.title) {
+        return jsonResponse({ error: 'Recipe title is required.' }, 400);
+      }
 
-    const saved = await store.upsert(updated);
-    return jsonResponse(saved);
+      const saved = await store.upsert(updated);
+      return jsonResponse(saved);
+    });
   }),
 });
 
@@ -289,37 +291,42 @@ app.http('recipesImport', {
       return jsonResponse({ error: 'Authentication required.' }, 401);
     }
 
-    let payload: unknown;
-    try {
-      payload = await request.json();
-    } catch (error) {
-      // request.json() delegates to Node's fetch Request.json(), which rejects with SyntaxError
-      // for a malformed or empty body: a client error, so 400 is the right answer. Anything
-      // else (body already read, stream aborted) is unexpected and goes to withErrorHandling.
-      if (error instanceof SyntaxError) return jsonResponse({ error: 'Invalid JSON body.' }, 400);
-      throw error;
-    }
+    return answeringInputErrors(async () => {
+      const payload = await readJsonBody(request, MAX_IMPORT_BODY_BYTES);
 
-    const rawList = Array.isArray(payload)
-      ? payload
-      : Array.isArray((payload as { recipes?: unknown })?.recipes)
-      ? (payload as { recipes: unknown[] }).recipes
-      : null;
+      const rawList = Array.isArray(payload)
+        ? payload
+        : Array.isArray((payload as { recipes?: unknown })?.recipes)
+        ? (payload as { recipes: unknown[] }).recipes
+        : null;
 
-    if (!rawList) {
-      return jsonResponse({ error: 'Expected an array of recipes.' }, 400);
-    }
+      if (!rawList) {
+        return jsonResponse({ error: 'Expected an array of recipes.' }, 400);
+      }
 
-    const store = getRecipeStore();
-    const imported: Recipe[] = [];
+      // Validate every recipe before saving any, so one bad entry cannot leave a half-done
+      // import behind. The error names the entry (1-based) so the user can fix the file.
+      const toSave: Recipe[] = [];
+      for (const [index, item] of rawList.slice(0, 100).entries()) {
+        const input = item as RecipeInput;
+        if (!input?.title || !input.title.trim()) continue;
+        try {
+          toSave.push(buildRecipe(input, user.userId));
+        } catch (error) {
+          if (error instanceof InputError) {
+            throw new InputError(`Recipe ${index + 1}: ${error.message}`, error.status);
+          }
+          throw error;
+        }
+      }
 
-    for (const item of rawList.slice(0, 100)) {
-      const input = item as RecipeInput;
-      if (!input?.title || !input.title.trim()) continue;
-      const saved = await store.upsert(buildRecipe(input, user.userId));
-      imported.push(saved);
-    }
+      const store = getRecipeStore();
+      const imported: Recipe[] = [];
+      for (const recipe of toSave) {
+        imported.push(await store.upsert(recipe));
+      }
 
-    return jsonResponse({ importedCount: imported.length, recipes: imported }, 201);
+      return jsonResponse({ importedCount: imported.length, recipes: imported }, 201);
+    });
   }),
 });

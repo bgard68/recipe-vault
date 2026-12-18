@@ -42,6 +42,13 @@ const MIN_REFRESH_INTERVAL_MS = 5 * 60 * 1000;
  * fails closed: requests that need a token get a 500 until a refresh succeeds.
  */
 const MAX_STALE_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Minimum time between fetch attempts while no keys have ever been fetched (a cold start
+ * during an Entra outage). Shorter than MIN_REFRESH_INTERVAL_MS because nobody can sign in
+ * until a fetch succeeds, but still bounded so requests cannot turn into a fetch storm.
+ */
+const COLD_START_RETRY_MS = 30 * 1000;
 const CLOCK_SKEW_SECONDS = 60;
 
 let metadataCache: CachedMetadata | null = null;
@@ -185,6 +192,11 @@ async function getSigningKey(
 ): Promise<{ key: ReturnType<typeof createPublicKey>; issuer: string } | null> {
   let metadata = metadataCache;
   if (!metadata) {
+    // Nothing cached yet. Join a fetch already in progress, or start one, but after a failed
+    // attempt wait COLD_START_RETRY_MS before the next: until then requests fail at once.
+    if (!refreshInFlight && Date.now() - lastRefreshAttemptAt < COLD_START_RETRY_MS) {
+      throw new Error('Entra signing keys are not available yet: the last fetch failed.');
+    }
     metadata = await loadMetadata(authority);
   } else if (Date.now() - metadata.fetchedAt > CACHE_TTL_MS && canRefresh()) {
     metadata = await loadMetadata(authority);
