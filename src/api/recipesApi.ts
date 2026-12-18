@@ -1,5 +1,5 @@
 import { INITIAL_RECIPES } from '../data/seedRecipes';
-import type { Recipe, RecipeInput, StorageMode } from '../types/recipe';
+import type { Ingredient, Recipe, RecipeInput, StorageMode } from '../types/recipe';
 import { isDomException } from '../utils/errors';
 import { makeId } from '../utils/format';
 import { getApiBearerToken, getCurrentSession } from './authApi';
@@ -178,6 +178,27 @@ export async function deleteRecipe(id: string, mode: StorageMode): Promise<void>
   writeLocalRecipes(userId, next);
 }
 
+function text(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+/**
+ * Ingredients from an imported file, which is untrusted JSON despite its type: the same rule as
+ * the API, so both storage modes import a file alike. The text comes from `item`, or from `name`
+ * (common in other apps' exports) when `item` is blank; entries with neither are dropped.
+ * Without this, a `name`-only ingredient was stored with no `item` and broke search.
+ */
+function importedIngredients(value: unknown): Ingredient[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((entry: unknown) => {
+    if (typeof entry !== 'object' || entry === null) return [];
+    const raw = entry as Record<string, unknown>;
+    const item = text(raw.item) || text(raw.name);
+    if (!item) return [];
+    return [{ id: text(raw.id) || makeId('ing'), amount: text(raw.amount), unit: text(raw.unit), item }];
+  });
+}
+
 export async function importRecipes(
   inputs: RecipeInput[],
   mode: StorageMode
@@ -199,6 +220,7 @@ export async function importRecipes(
     .filter((i) => i.title?.trim())
     .map((input) => ({
       ...input,
+      ingredients: importedIngredients(input.ingredients),
       id: makeId('recipe'),
       userId,
       createdAt: now,

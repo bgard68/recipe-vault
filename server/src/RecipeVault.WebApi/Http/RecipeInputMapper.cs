@@ -108,10 +108,18 @@ internal static class RecipeInputMapper
 
         return value.EnumerateArray()
             .Select(e => e.ValueKind == JsonValueKind.Object
-                ? new IngredientInput(String(e, "id"), String(e, "amount"), String(e, "unit"), String(e, "item"))
+                ? new IngredientInput(String(e, "id"), String(e, "amount"), String(e, "unit"), IngredientItem(e))
                 : new IngredientInput(null, null, null, null))
             .ToList();
     }
+
+    /// <summary>
+    /// The ingredient's text: <c>item</c>, or <c>name</c> when <c>item</c> is missing or blank.
+    /// Recipe files from other apps commonly use <c>name</c>; reading only <c>item</c> made an
+    /// import silently drop every such ingredient.
+    /// </summary>
+    private static string? IngredientItem(JsonElement ingredient) =>
+        String(ingredient, "item") is { } item && !string.IsNullOrWhiteSpace(item) ? item : String(ingredient, "name");
 
     private static bool IsFalsy(JsonElement value) => value.ValueKind switch
     {

@@ -279,6 +279,27 @@ public sealed class RecipeEndpointTests : IDisposable
     }
 
     [Fact]
+    public async Task Import_reads_an_ingredient_name_when_it_has_no_item()
+    {
+        var json = """
+            [{ "title": "Bread", "ingredients": [
+              { "name": " flour ", "amount": "3", "unit": "cups" },
+              { "item": "   ", "name": "salt" },
+              { "item": "water", "name": "ignored" },
+              { "amount": "1" }
+            ] }]
+            """;
+
+        var body = await JsonOf(await SendJsonAsync(HttpMethod.Post, "/api/recipes/import", json), HttpStatusCode.Created);
+
+        var ingredients = body.GetProperty("recipes")[0].GetProperty("ingredients").EnumerateArray().ToList();
+        Assert.Equal(["flour", "salt", "water"], ingredients.Select(i => i.GetProperty("item").GetString()));
+        Assert.All(ingredients, i => Assert.Equal(["id", "amount", "unit", "item"], Names(i)));
+        Assert.Equal(("3", "cups"), (ingredients[0].GetProperty("amount").GetString(), ingredients[0].GetProperty("unit").GetString()));
+        Assert.Equal(3, Assert.Single(_api.Repository.All).Ingredients.Count);
+    }
+
+    [Fact]
     public async Task Import_is_all_or_nothing_and_names_the_failing_entry()
     {
         var json = """[{"title":"Good"},{"title":"Bad","sourceUrl":"javascript:alert(1)"},{"title":"Also good"}]""";
