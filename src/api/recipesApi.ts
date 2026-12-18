@@ -26,17 +26,19 @@ function readLocalRecipes(userId: string): Recipe[] {
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed)) return parsed as Recipe[];
   } catch {
-    // Fall through to defaults.
+    // localStorage.getItem/setItem throw a SecurityError when the browser blocks storage
+    // (some private modes) and setItem throws QuotaExceededError when it is full; JSON.parse
+    // throws SyntaxError on corrupt data. In each case browser-preview mode can only show the
+    // sample recipes, which is what happens below. Saving still fails loudly: see
+    // writeLocalRecipes.
   }
   return INITIAL_RECIPES.map((r) => ({ ...r, userId }));
 }
 
+// No catch: when the browser's storage is full or blocked, setItem throws, and the caller's
+// handler shows the error. Swallowing it here made the UI report a save that was never kept.
 function writeLocalRecipes(userId: string, recipes: Recipe[]): void {
-  try {
-    localStorage.setItem(storageKeyForUser(userId), JSON.stringify(recipes));
-  } catch {
-    // Ignore quota errors.
-  }
+  localStorage.setItem(storageKeyForUser(userId), JSON.stringify(recipes));
 }
 
 function currentLocalUserId(): string {
@@ -74,7 +76,8 @@ async function authenticatedFetchJson<T>(
       const err = (await response.json()) as { error?: string };
       if (err.error) message = err.error;
     } catch {
-      // Keep status message.
+      // response.json() throws when the error body is not JSON (for example a gateway's HTML
+      // page). The status-code message set above is still thrown just below, so nothing is lost.
     }
     throw new Error(message);
   }

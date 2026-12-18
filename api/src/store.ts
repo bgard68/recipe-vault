@@ -97,7 +97,11 @@ class LocalFileRecipeStore implements RecipeStore {
       const raw = await fs.readFile(this.filePath, 'utf8');
       const parsed = JSON.parse(raw);
       return Array.isArray(parsed) ? (parsed as Recipe[]) : [];
-    } catch {
+    } catch (error: unknown) {
+      // Only a missing file means "first run": seed it. Anything else (corrupt JSON, a
+      // permission error) is rethrown, because seeding here would overwrite the developer's
+      // existing local data.
+      if ((error as NodeJS.ErrnoException)?.code !== 'ENOENT') throw error;
       const seeded: Recipe[] = SEED_RECIPES.map((r) => ({ ...r, userId: 'local-dev-user' }));
       await this.writeAll(seeded);
       return seeded;

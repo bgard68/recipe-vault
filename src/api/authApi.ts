@@ -23,6 +23,9 @@ function deriveKnownAuthorities(): string[] {
   try {
     return [new URL(ENTRA_AUTHORITY).hostname];
   } catch {
+    // new URL throws TypeError when VITE_ENTRA_AUTHORITY is empty or not a URL. With no
+    // known authority MSAL refuses the external tenant and sign-in fails visibly, so an
+    // empty list is the right answer rather than a crash at import time.
     return [];
   }
 }
@@ -78,6 +81,9 @@ function decodeJwtExpiry(jwt: string): string | null {
       ? new Date(payload.exp * 1000).toISOString()
       : null;
   } catch {
+    // atob throws InvalidCharacterError and JSON.parse SyntaxError on a malformed token.
+    // The expiry is shown in the UI only; the API verifies the token itself, so "unknown"
+    // (null) is safe.
     return null;
   }
 }
@@ -127,6 +133,9 @@ export async function probeBackendStorage(): Promise<{
     const data = (await res.json()) as { storage: 'cosmos' | 'local-file' };
     return { apiAvailable: true, storage: data.storage };
   } catch {
+    // fetch throws TypeError when the API is unreachable (offline, CORS, not deployed) and
+    // res.json() SyntaxError on a non-JSON body. Both mean "no API": the app falls back to
+    // browser-only preview storage by design, and the UI shows which storage is in use.
     return { apiAvailable: false, storage: 'browser-local' };
   }
 }
@@ -189,6 +198,8 @@ export async function initializeAuth(): Promise<{
       currentSession = session;
       return { session, storage: probe.storage };
     } catch {
+      // JSON.parse throws SyntaxError on a corrupt saved preview session. Dropping it
+      // signs the preview user out, which is the safe outcome.
       sessionStorage.removeItem(LOCAL_PREVIEW_KEY);
     }
   }

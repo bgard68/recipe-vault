@@ -35,6 +35,21 @@ function base64UrlDecode(input: string): string {
   return Buffer.from(input, 'base64url').toString('utf8');
 }
 
+/**
+ * Decodes one JWT segment as JSON. Returns null when the segment is not JSON, which means
+ * the token is malformed and the caller is simply unauthenticated. Buffer's base64url decode
+ * never throws, so JSON.parse's SyntaxError is the only expected error; anything else is
+ * rethrown rather than hidden.
+ */
+function parseJsonSegment<T>(segment: string): T | null {
+  try {
+    return JSON.parse(base64UrlDecode(segment)) as T;
+  } catch (error) {
+    if (error instanceof SyntaxError) return null;
+    throw error;
+  }
+}
+
 export function getBearerToken(request: HttpRequest): string | null {
   const header = request.headers.get('authorization');
   if (!header) return null;
@@ -88,7 +103,9 @@ async function fetchMetadata(authority: string): Promise<CachedMetadata> {
       const keyObj = createPublicKey({ key: jwk, format: 'jwk' });
       keys.set(jwk.kid, keyObj);
     } catch {
-      // Skip malformed/unsupported key entries.
+      // createPublicKey throws for a JWK entry it cannot import (malformed or an unsupported
+      // key type). Skipping that one entry is correct: the other keys stay usable, and a token
+      // signed by the skipped key simply fails to find its `kid` and is treated as unsigned.
     }
   }
 
@@ -123,6 +140,11 @@ async function getSigningKey(
 /**
  * Cryptographically verifies a Microsoft Entra External ID OIDC JWT (ID or Access token)
  * against the tenant's live JWKS endpoint using Node's built-in `crypto` (zero extra deps).
+ *
+ * Returns null for any token that is malformed, unsigned, expired or for another
+ * audience/issuer. Throws if the tenant's OIDC metadata or JWKS cannot be fetched, so an
+ * Entra outage surfaces as a server error instead of silently treating every caller as
+ * signed out. (crypto.verify returns false, not throws, on a malformed signature.)
  */
 export async function verifyEntraJwt(token: string): Promise<VerifiedEntraClaims | null> {
   const authority = getNormalizedAuthority();
@@ -133,78 +155,71 @@ export async function verifyEntraJwt(token: string): Promise<VerifiedEntraClaims
   const [headerSeg, payloadSeg, sigSeg] = parts;
   if (!headerSeg || !payloadSeg || !sigSeg) return null;
 
-  try {
-    const header = JSON.parse(base64UrlDecode(headerSeg)) as {
-      alg?: string;
-      kid?: string;
-      typ?: string;
-    };
-    if (header.alg !== 'RS256' || !header.kid) return null;
+  const header = parseJsonSegment<{ alg?: string; kid?: string; typ?: string }>(headerSeg);
+  if (!header || header.alg !== 'RS256' || !header.kid) return null;
 
-    const signing = await getSigningKey(authority, header.kid);
-    if (!signing) return null;
+  const signing = await getSigningKey(authority, header.kid);
+  if (!signing) return null;
 
-    const signedData = Buffer.from(`${headerSeg}.${payloadSeg}`, 'utf8');
-    const signature = Buffer.from(sigSeg, 'base64url');
-    const isValidSig = verify('RSA-SHA256', signedData, signing.key, signature);
-    if (!isValidSig) return null;
+  const signedData = Buffer.from(`${headerSeg}.${payloadSeg}`, 'utf8');
+  const signature = Buffer.from(sigSeg, 'base64url');
+  const isValidSig = verify('RSA-SHA256', signedData, signing.key, signature);
+  if (!isValidSig) return null;
 
-    const payload = JSON.parse(base64UrlDecode(payloadSeg)) as {
-      iss?: string;
-      aud?: string | string[];
-      exp?: number;
-      nbf?: number;
-      oid?: string;
-      sub?: string;
-      email?: string;
-      preferred_username?: string;
-      emails?: string[];
-      name?: string;
-    };
+  const payload = parseJsonSegment<{
+    iss?: string;
+    aud?: string | string[];
+    exp?: number;
+    nbf?: number;
+    oid?: string;
+    sub?: string;
+    email?: string;
+    preferred_username?: string;
+    emails?: string[];
+    name?: string;
+  }>(payloadSeg);
+  if (!payload) return null;
 
-    const nowSec = Math.floor(Date.now() / 1000);
-    if (typeof payload.exp !== 'number' || payload.exp + CLOCK_SKEW_SECONDS <= nowSec) {
-      return null;
-    }
-    if (typeof payload.nbf === 'number' && payload.nbf - CLOCK_SKEW_SECONDS > nowSec) {
-      return null;
-    }
-
-    // Strict issuer check (matches Entra discovery issuer or configured authority)
-    const normalizedIss = (payload.iss ?? '').replace(/\/+$/, '');
-    const expectedIss = signing.issuer.replace(/\/+$/, '');
-    if (normalizedIss !== expectedIss && normalizedIss !== authority) {
-      return null;
-    }
-
-    // Strict audience check
-    const allowedAuds = getAllowedAudiences();
-    const tokenAuds = Array.isArray(payload.aud)
-      ? payload.aud
-      : typeof payload.aud === 'string'
-      ? [payload.aud]
-      : [];
-    if (!tokenAuds.some((a) => allowedAuds.has(a))) {
-      return null;
-    }
-
-    const userId = payload.oid || payload.sub;
-    if (!userId) return null;
-
-    const email =
-      payload.email ||
-      payload.preferred_username ||
-      (Array.isArray(payload.emails) ? payload.emails[0] : '') ||
-      '';
-    const displayName = payload.name || email.split('@')[0] || 'Chef';
-
-    return {
-      userId,
-      email,
-      displayName,
-      expiresAt: new Date(payload.exp * 1000).toISOString(),
-    };
-  } catch {
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (typeof payload.exp !== 'number' || payload.exp + CLOCK_SKEW_SECONDS <= nowSec) {
     return null;
   }
+  if (typeof payload.nbf === 'number' && payload.nbf - CLOCK_SKEW_SECONDS > nowSec) {
+    return null;
+  }
+
+  // Strict issuer check (matches Entra discovery issuer or configured authority)
+  const normalizedIss = (payload.iss ?? '').replace(/\/+$/, '');
+  const expectedIss = signing.issuer.replace(/\/+$/, '');
+  if (normalizedIss !== expectedIss && normalizedIss !== authority) {
+    return null;
+  }
+
+  // Strict audience check
+  const allowedAuds = getAllowedAudiences();
+  const tokenAuds = Array.isArray(payload.aud)
+    ? payload.aud
+    : typeof payload.aud === 'string'
+    ? [payload.aud]
+    : [];
+  if (!tokenAuds.some((a) => allowedAuds.has(a))) {
+    return null;
+  }
+
+  const userId = payload.oid || payload.sub;
+  if (!userId) return null;
+
+  const email =
+    payload.email ||
+    payload.preferred_username ||
+    (Array.isArray(payload.emails) ? payload.emails[0] : '') ||
+    '';
+  const displayName = payload.name || email.split('@')[0] || 'Chef';
+
+  return {
+    userId,
+    email,
+    displayName,
+    expiresAt: new Date(payload.exp * 1000).toISOString(),
+  };
 }

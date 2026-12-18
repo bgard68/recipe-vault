@@ -202,24 +202,42 @@ export function App() {
     }
   };
 
+  // These handlers run from click events, so a rejected promise would otherwise vanish as an
+  // unhandled rejection and the user would never learn that the change was not saved.
   const handleToggleFavorite = async (recipe: Recipe) => {
-    const updated = await updateRecipe(
-      recipe.id,
-      { favorite: !recipe.favorite },
-      recipe,
-      storageMode
-    );
-    setRecipes((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
-    if (selectedRecipe?.id === updated.id) setSelectedRecipe(updated);
+    try {
+      const updated = await updateRecipe(
+        recipe.id,
+        { favorite: !recipe.favorite },
+        recipe,
+        storageMode
+      );
+      setRecipes((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+      if (selectedRecipe?.id === updated.id) setSelectedRecipe(updated);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not update favorite');
+    }
   };
 
   const handleRate = async (recipe: Recipe, rating: number) => {
-    const updated = await updateRecipe(recipe.id, { rating }, recipe, storageMode);
-    setRecipes((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
-    if (selectedRecipe?.id === updated.id) setSelectedRecipe(updated);
+    try {
+      const updated = await updateRecipe(recipe.id, { rating }, recipe, storageMode);
+      setRecipes((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+      if (selectedRecipe?.id === updated.id) setSelectedRecipe(updated);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not save rating');
+    }
   };
 
   const handleDuplicate = async (recipe: Recipe) => {
+    try {
+      await duplicateRecipe(recipe);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not duplicate recipe');
+    }
+  };
+
+  const duplicateRecipe = async (recipe: Recipe) => {
     const copy = await createRecipe(
       {
         title: `${recipe.title} (Copy)`,
@@ -246,10 +264,14 @@ export function App() {
   };
 
   const handleDelete = async (recipe: Recipe) => {
-    await deleteRecipe(recipe.id, storageMode);
-    setRecipes((prev) => prev.filter((r) => r.id !== recipe.id));
-    setSelectedRecipe(null);
-    showToast('Recipe deleted');
+    try {
+      await deleteRecipe(recipe.id, storageMode);
+      setRecipes((prev) => prev.filter((r) => r.id !== recipe.id));
+      setSelectedRecipe(null);
+      showToast('Recipe deleted');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not delete recipe');
+    }
   };
 
   const handleExport = () => {
@@ -285,8 +307,17 @@ export function App() {
       const created = await importRecipes(list as RecipeInput[], storageMode);
       setRecipes((prev) => [...created, ...prev]);
       showToast(`Imported ${created.length} recipe${created.length === 1 ? '' : 's'}`);
-    } catch {
-      showToast('Could not read JSON file');
+    } catch (err) {
+      // JSON.parse's SyntaxError means the file itself is bad; anything else (a failed save
+      // to the API or to browser storage) keeps its own message instead of being blamed on
+      // the file.
+      showToast(
+        err instanceof SyntaxError
+          ? 'Could not read JSON file'
+          : err instanceof Error
+          ? err.message
+          : 'Import failed'
+      );
     }
   };
 
