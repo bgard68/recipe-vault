@@ -6,6 +6,7 @@ import {
   signInWithEntra,
 } from '../api/authApi';
 import type { AuthSessionState, StorageMode } from '../types/recipe';
+import { errorMessage, reportError } from '../utils/errors';
 
 interface AuthScreenProps {
   storageMode: StorageMode;
@@ -28,9 +29,8 @@ export function AuthScreen({
     try {
       await signInWithEntra();
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : 'Could not open Microsoft Entra sign-in.'
-      );
+      reportError('Open Microsoft Entra sign-in', err);
+      setError(errorMessage(err, 'Could not open Microsoft Entra sign-in.'));
       setLoading(false);
     }
   };
@@ -68,7 +68,7 @@ export function AuthScreen({
             <button
               type="button"
               className="btn btn-primary auth-submit"
-              onClick={handleEntraSignIn}
+              onClick={() => void handleEntraSignIn()}
               disabled={loading}
             >
               <LogIn size={17} />

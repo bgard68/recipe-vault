@@ -8,6 +8,7 @@ import {
 import { useEffect, useState } from 'react';
 import { refreshEntraSession } from '../api/authApi';
 import type { AuthSessionState } from '../types/recipe';
+import { errorMessage as messageOf, reportError } from '../utils/errors';
 
 interface SecurityModalProps {
   session: AuthSessionState;
@@ -63,7 +64,8 @@ export function SecurityModal({
         setStatusMessage('Fresh signed token acquired silently from Microsoft Entra.');
       }
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : 'Token refresh failed.');
+      reportError('Refresh token', err);
+      setErrorMessage(messageOf(err, 'Token refresh failed.'));
     } finally {
       setRefreshing(false);
     }
@@ -112,7 +114,7 @@ export function SecurityModal({
                 <button
                   type="button"
                   className="btn btn-secondary small"
-                  onClick={handleRefresh}
+                  onClick={() => void handleRefresh()}
                   disabled={refreshing}
                 >
                   <RefreshCw size={14} className={refreshing ? 'spin' : ''} />

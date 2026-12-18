@@ -9,6 +9,7 @@ import {
   type RecipeDifficulty,
   type RecipeInput,
 } from '../types/recipe';
+import { errorMessage, reportError } from '../utils/errors';
 import { makeId, parseIngredientLine } from '../utils/format';
 
 interface RecipeFormModalProps {
@@ -132,7 +133,8 @@ export function RecipeFormModal({
         sourceUrl: sourceUrl.trim() || undefined,
       });
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not save recipe.');
+      reportError('Save recipe', err);
+      setError(errorMessage(err, 'Could not save recipe.'));
     }
   };
 
@@ -147,7 +149,7 @@ export function RecipeFormModal({
       <form
         className="modal-panel modal-large"
         onClick={(e) => e.stopPropagation()}
-        onSubmit={handleSubmit}
+        onSubmit={(e) => void handleSubmit(e)}
       >
         <div className="modal-header">
           <h2 id="form-modal-title" className="modal-heading">

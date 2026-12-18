@@ -1,4 +1,5 @@
 import {
+  AuthError,
   InteractionRequiredAuthError,
   PublicClientApplication,
   type AccountInfo,
@@ -6,6 +7,7 @@ import {
   type Configuration,
 } from '@azure/msal-browser';
 import type { AuthSessionState, StorageMode } from '../types/recipe';
+import { isDomException } from '../utils/errors';
 
 const ENTRA_CLIENT_ID = (import.meta.env.VITE_ENTRA_CLIENT_ID as string | undefined)?.trim() ?? '';
 const ENTRA_AUTHORITY = (import.meta.env.VITE_ENTRA_AUTHORITY as string | undefined)?.trim() ?? '';
@@ -22,10 +24,11 @@ function deriveKnownAuthorities(): string[] {
   if (ENTRA_KNOWN_AUTHORITY) return [ENTRA_KNOWN_AUTHORITY];
   try {
     return [new URL(ENTRA_AUTHORITY).hostname];
-  } catch {
+  } catch (err) {
     // new URL throws TypeError when VITE_ENTRA_AUTHORITY is empty or not a URL. With no
     // known authority MSAL refuses the external tenant and sign-in fails visibly, so an
     // empty list is the right answer rather than a crash at import time.
+    if (!(err instanceof TypeError)) throw err;
     return [];
   }
 }
@@ -80,10 +83,20 @@ function decodeJwtExpiry(jwt: string): string | null {
     return typeof payload.exp === 'number'
       ? new Date(payload.exp * 1000).toISOString()
       : null;
-  } catch {
-    // atob throws InvalidCharacterError and JSON.parse SyntaxError on a malformed token.
-    // The expiry is shown in the UI only; the API verifies the token itself, so "unknown"
-    // (null) is safe.
+  } catch (err) {
+    // atob throws an InvalidCharacterError DOMException, JSON.parse SyntaxError, and
+    // toISOString RangeError (an out-of-range exp) on a malformed token. The expiry is shown
+    // in the UI only; the API verifies the token itself, so "unknown" (null) is safe.
+    // Anything else is a bug and is rethrown.
+    if (
+      !(
+        err instanceof SyntaxError ||
+        err instanceof RangeError ||
+        isDomException(err, 'InvalidCharacterError')
+      )
+    ) {
+      throw err;
+    }
     return null;
   }
 }
@@ -132,10 +145,12 @@ export async function probeBackendStorage(): Promise<{
     }
     const data = (await res.json()) as { storage: 'cosmos' | 'local-file' };
     return { apiAvailable: true, storage: data.storage };
-  } catch {
+  } catch (err) {
     // fetch throws TypeError when the API is unreachable (offline, CORS, not deployed) and
     // res.json() SyntaxError on a non-JSON body. Both mean "no API": the app falls back to
     // browser-only preview storage by design, and the UI shows which storage is in use.
+    // Anything else is a bug and is rethrown.
+    if (!(err instanceof TypeError || err instanceof SyntaxError)) throw err;
     return { apiAvailable: false, storage: 'browser-local' };
   }
 }
@@ -185,8 +200,16 @@ export async function initializeAuth(): Promise<{
   // Local preview mode (only when Entra External ID env vars are not configured yet)
   const raw = sessionStorage.getItem(LOCAL_PREVIEW_KEY);
   if (raw) {
+    let saved: { displayName?: string } | null = null;
     try {
-      const saved = JSON.parse(raw) as { displayName: string };
+      saved = JSON.parse(raw) as { displayName?: string } | null;
+    } catch (err) {
+      // JSON.parse throws SyntaxError on a corrupt saved preview session; it is treated like
+      // a saved null below and dropped, which signs the preview user out, the safe outcome.
+      // Anything else is a bug and is rethrown.
+      if (!(err instanceof SyntaxError)) throw err;
+    }
+    if (saved !== null && typeof saved === 'object') {
       const session: AuthSessionState = {
         userId: probe.apiAvailable ? 'local-dev-user' : 'local-preview-user',
         email: 'local@recipevault.localhost',
@@ -197,11 +220,8 @@ export async function initializeAuth(): Promise<{
       };
       currentSession = session;
       return { session, storage: probe.storage };
-    } catch {
-      // JSON.parse throws SyntaxError on a corrupt saved preview session. Dropping it
-      // signs the preview user out, which is the safe outcome.
-      sessionStorage.removeItem(LOCAL_PREVIEW_KEY);
     }
+    sessionStorage.removeItem(LOCAL_PREVIEW_KEY);
   }
 
   return { session: null, storage: probe.storage };
@@ -255,6 +275,11 @@ export async function getApiBearerToken(forceRefresh = false): Promise<string | 
     }
     return ENTRA_API_SCOPE ? result.accessToken : result.idToken;
   } catch (err) {
+    // acquireTokenSilent throws an MSAL AuthError. InteractionRequiredAuthError starts a
+    // redirect sign-in; any other AuthError (network, cache) returns null, so the request goes
+    // out without a token and the API's 401 is what the user sees. A non-MSAL error is a bug
+    // (for example in buildSessionFromResult) and is rethrown.
+    if (!(err instanceof AuthError)) throw err;
     if (err instanceof InteractionRequiredAuthError) {
       await pca.acquireTokenRedirect({
         account: activeAccount,
@@ -267,7 +292,10 @@ export async function getApiBearerToken(forceRefresh = false): Promise<string | 
 
 export async function refreshEntraSession(): Promise<AuthSessionState | null> {
   if (!isEntraFrontendConfigured || !activeAccount) return currentSession;
-  await getApiBearerToken(true);
+  // getApiBearerToken returns null when MSAL could not get a token. Say so, rather than
+  // returning the old session and letting the caller report a refresh that did not happen.
+  const token = await getApiBearerToken(true);
+  if (!token) throw new Error('Could not refresh the sign-in token. Try signing in again.');
   return currentSession;
 }
 

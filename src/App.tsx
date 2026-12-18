@@ -26,6 +26,7 @@ import { RecipeCard } from './components/RecipeCard';
 import { RecipeDetailModal } from './components/RecipeDetailModal';
 import { RecipeFormModal } from './components/RecipeFormModal';
 import { SecurityModal } from './components/SecurityModal';
+import { errorMessage, reportError } from './utils/errors';
 import {
   RECIPE_CATEGORIES,
   type AuthSessionState,
@@ -85,9 +86,8 @@ export function App() {
       })
       .catch((err) => {
         if (!active) return;
-        setAlertMessage(
-          err instanceof Error ? err.message : 'Could not initialize sign-in.'
-        );
+        reportError('Initialize sign-in', err);
+        setAlertMessage(errorMessage(err, 'Could not initialize sign-in.'));
         setAuthReady(true);
       });
     return () => {
@@ -102,13 +102,10 @@ export function App() {
       setRecipes(res.recipes);
       setStorageMode(res.storage);
     } catch (err) {
+      reportError('Load recipes', err);
       setSession(null);
       setRecipes([]);
-      setAlertMessage(
-        err instanceof Error
-          ? err.message
-          : 'Your session expired. Please sign in again.'
-      );
+      setAlertMessage(errorMessage(err, 'Your session expired. Please sign in again.'));
     } finally {
       setLoading(false);
     }
@@ -121,7 +118,8 @@ export function App() {
       setLoading(false);
       return;
     }
-    fetchUserRecipes(session.storage);
+    // fetchUserRecipes catches and reports every error itself.
+    void fetchUserRecipes(session.storage);
   }, [authReady, session?.userId, session?.storage, fetchUserRecipes]);
 
   const showToast = (message: string) => {
@@ -145,7 +143,14 @@ export function App() {
     setShowSecurity(false);
     setRecipes([]);
     setSession(null);
-    await signOut();
+    try {
+      await signOut();
+    } catch (err) {
+      // The local session is already cleared above; tell the user the Entra sign-out
+      // itself did not complete, so they know their Microsoft session may still be open.
+      reportError('Sign out', err);
+      showToast(errorMessage(err, 'Could not finish signing out of Microsoft Entra'));
+    }
   };
 
   const filteredRecipes = useMemo(() => {
@@ -203,7 +208,9 @@ export function App() {
   };
 
   // These handlers run from click events, so a rejected promise would otherwise vanish as an
-  // unhandled rejection and the user would never learn that the change was not saved.
+  // unhandled rejection and the user would never learn that the change was not saved. They are
+  // the UI boundary, so they catch everything: nothing is swallowed, every error is logged with
+  // reportError and its message shown in a toast.
   const handleToggleFavorite = async (recipe: Recipe) => {
     try {
       const updated = await updateRecipe(
@@ -215,7 +222,8 @@ export function App() {
       setRecipes((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
       if (selectedRecipe?.id === updated.id) setSelectedRecipe(updated);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Could not update favorite');
+      reportError('Update favorite', err);
+      showToast(errorMessage(err, 'Could not update favorite'));
     }
   };
 
@@ -225,7 +233,8 @@ export function App() {
       setRecipes((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
       if (selectedRecipe?.id === updated.id) setSelectedRecipe(updated);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Could not save rating');
+      reportError('Save rating', err);
+      showToast(errorMessage(err, 'Could not save rating'));
     }
   };
 
@@ -233,7 +242,8 @@ export function App() {
     try {
       await duplicateRecipe(recipe);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Could not duplicate recipe');
+      reportError('Duplicate recipe', err);
+      showToast(errorMessage(err, 'Could not duplicate recipe'));
     }
   };
 
@@ -270,7 +280,8 @@ export function App() {
       setSelectedRecipe(null);
       showToast('Recipe deleted');
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Could not delete recipe');
+      reportError('Delete recipe', err);
+      showToast(errorMessage(err, 'Could not delete recipe'));
     }
   };
 
@@ -311,12 +322,9 @@ export function App() {
       // JSON.parse's SyntaxError means the file itself is bad; anything else (a failed save
       // to the API or to browser storage) keeps its own message instead of being blamed on
       // the file.
+      reportError('Import recipes', err);
       showToast(
-        err instanceof SyntaxError
-          ? 'Could not read JSON file'
-          : err instanceof Error
-          ? err.message
-          : 'Import failed'
+        err instanceof SyntaxError ? 'Could not read JSON file' : errorMessage(err, 'Import failed')
       );
     }
   };
@@ -383,7 +391,7 @@ export function App() {
               type="file"
               accept="application/json"
               className="sr-only"
-              onChange={handleImportFile}
+              onChange={(e) => void handleImportFile(e)}
             />
             <button
               type="button"
@@ -408,7 +416,7 @@ export function App() {
             <button
               type="button"
               className="icon-btn"
-              onClick={handleSignOut}
+              onClick={() => void handleSignOut()}
               title="Sign out"
               aria-label="Sign out"
             >
@@ -555,7 +563,7 @@ export function App() {
                 key={recipe.id}
                 recipe={recipe}
                 onOpen={setSelectedRecipe}
-                onToggleFavorite={handleToggleFavorite}
+                onToggleFavorite={(r) => void handleToggleFavorite(r)}
               />
             ))}
           </section>
@@ -579,10 +587,10 @@ export function App() {
             setEditingRecipe(r);
             setShowForm(true);
           }}
-          onDuplicate={handleDuplicate}
-          onDelete={handleDelete}
-          onToggleFavorite={handleToggleFavorite}
-          onRate={handleRate}
+          onDuplicate={(r) => void handleDuplicate(r)}
+          onDelete={(r) => void handleDelete(r)}
+          onToggleFavorite={(r) => void handleToggleFavorite(r)}
+          onRate={(r, rating) => void handleRate(r, rating)}
         />
       )}
 
@@ -603,7 +611,7 @@ export function App() {
           session={session}
           onClose={() => setShowSecurity(false)}
           onSessionUpdated={(next) => setSession(next)}
-          onSignOut={handleSignOut}
+          onSignOut={() => void handleSignOut()}
         />
       )}
 

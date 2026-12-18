@@ -104,9 +104,11 @@ export function safeExternalUrl(url?: string): string | undefined {
     return parsed.protocol === 'https:' || parsed.protocol === 'http:'
       ? parsed.toString()
       : undefined;
-  } catch {
+  } catch (err) {
     // new URL throws TypeError for a string that is not an absolute URL. Such a value is
     // simply not rendered as a link, the same outcome as a javascript: or data: URL above.
+    // Anything else is a bug and is rethrown.
+    if (!(err instanceof TypeError)) throw err;
     return undefined;
   }
 }

@@ -1,5 +1,6 @@
 import { INITIAL_RECIPES } from '../data/seedRecipes';
 import type { Recipe, RecipeInput, StorageMode } from '../types/recipe';
+import { isDomException } from '../utils/errors';
 import { makeId } from '../utils/format';
 import { getApiBearerToken, getCurrentSession } from './authApi';
 
@@ -25,12 +26,15 @@ function readLocalRecipes(userId: string): Recipe[] {
     }
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed)) return parsed as Recipe[];
-  } catch {
-    // localStorage.getItem/setItem throw a SecurityError when the browser blocks storage
-    // (some private modes) and setItem throws QuotaExceededError when it is full; JSON.parse
-    // throws SyntaxError on corrupt data. In each case browser-preview mode can only show the
-    // sample recipes, which is what happens below. Saving still fails loudly: see
-    // writeLocalRecipes.
+  } catch (err) {
+    // localStorage.getItem/setItem throw a SecurityError DOMException when the browser blocks
+    // storage (some private modes) and setItem throws QuotaExceededError when it is full;
+    // JSON.parse throws SyntaxError on corrupt data. In each case browser-preview mode can only
+    // show the sample recipes, which is what happens below. Saving still fails loudly: see
+    // writeLocalRecipes. Anything else is a bug and is rethrown.
+    if (!(err instanceof SyntaxError || isDomException(err, 'SecurityError', 'QuotaExceededError'))) {
+      throw err;
+    }
   }
   return INITIAL_RECIPES.map((r) => ({ ...r, userId }));
 }
@@ -73,11 +77,14 @@ async function authenticatedFetchJson<T>(
   if (!response.ok) {
     let message = `Request failed (${response.status})`;
     try {
-      const err = (await response.json()) as { error?: string };
-      if (err.error) message = err.error;
-    } catch {
-      // response.json() throws when the error body is not JSON (for example a gateway's HTML
-      // page). The status-code message set above is still thrown just below, so nothing is lost.
+      const err = (await response.json()) as { error?: string } | null;
+      if (err?.error) message = err.error;
+    } catch (err) {
+      // response.json() throws SyntaxError when the error body is not JSON (for example a
+      // gateway's HTML page) and TypeError when the body stream fails mid-read. The status-code
+      // message set above is still thrown just below, so nothing is lost. Anything else is a
+      // bug and is rethrown.
+      if (!(err instanceof SyntaxError || err instanceof TypeError)) throw err;
     }
     throw new Error(message);
   }
