@@ -1,13 +1,13 @@
 name: Deploy API
 
 # Fires ONLY for changes that can affect the deployed API. `paths` is an allowlist, so a
-# frontend-only or docs-only commit does not match and no deployment runs. The API deploys to a
-# standalone Flex Consumption Function App, not as Static Web Apps' built-in API.
+# frontend-only or docs-only commit does not match and no deployment runs. The API is an
+# ASP.NET Core app on a Linux App Service web app (F1), not Static Web Apps' built-in API.
 on:
   push:
     branches: [main]
     paths:
-      - 'api/**'
+      - 'server/**'
       - '.github/workflows/deploy-api.yml'
       - '.github/workflows/ci.yml'
   workflow_dispatch:
@@ -37,10 +37,7 @@ jobs:
       contents: read
       id-token: write
     env:
-      APP_NAME: ${{ vars.AZURE_FUNCTIONAPP_NAME }}
-    defaults:
-      run:
-        working-directory: api
+      APP_NAME: ${{ vars.AZURE_WEBAPP_NAME }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -48,39 +45,35 @@ jobs:
           # No later step pushes with the job token; keep it out of .git/config.
           persist-credentials: false
 
-      - name: Setup Node
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: '22'
-          cache: npm
-          cache-dependency-path: api/package-lock.json
-
       - name: Check the app name is set
         run: |
-          test -n "$APP_NAME" || { echo "::error::Actions variable AZURE_FUNCTIONAPP_NAME is not set"; exit 1; }
+          test -n "$APP_NAME" || { echo "::error::Actions variable AZURE_WEBAPP_NAME is not set"; exit 1; }
 
-      - name: Install
-        run: npm ci --no-audit --no-fund
+      - name: Setup .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: server/global.json
 
-      - name: Build
-        run: npm run build
+      # Publish to a directory OUTSIDE the workspace, so the package cannot pick up the
+      # repository. Deploying the repo would serve .cs sources and git history from wwwroot.
+      - name: Publish (Release)
+        run: dotnet publish server/src/RecipeVault.WebApi -c Release -o "${{ runner.temp }}/publish" --nologo
 
-      - name: Drop dev dependencies
-        run: npm prune --omit=dev
-
-      # Stage only what the Functions host runs, OUTSIDE the workspace, so the package cannot
-      # pick up TypeScript sources, tests, local.settings files or git metadata.
-      - name: Stage the deployment package
+      - name: Audit the publish output
         run: |
-          pkg="${{ runner.temp }}/api-package"
-          mkdir -p "$pkg"
-          cp -R host.json package.json package-lock.json dist node_modules "$pkg"/
-          test -f "$pkg/dist/index.js" || { echo "::error::dist/index.js missing (package.json main)"; exit 1; }
-          if find "$pkg" -path "$pkg/node_modules" -prune -o \( -name 'local.settings*.json' -o -name '.env*' -o -name '*.ts' \) -print | grep -q .; then
-            echo "::error::Deployment package contains files that must never be deployed"
+          cd "${{ runner.temp }}/publish"
+          bad=$(find . \( -name '*.cs' -o -name '*.csproj' -o -name '*.sln*' -o -name '.env*' \
+                          -o -name 'appsettings.Development*.json' \) -print)
+          for d in .git node_modules src tests server; do
+            [ -e "$d" ] && bad="$bad $d/"
+          done
+          if [ -n "$(printf '%s' "$bad" | tr -d '[:space:]')" ]; then
+            echo "::error::Publish output contains files that must never be deployed:"
+            printf '%s\n' "$bad"
             exit 1
           fi
-          echo "Staged $(find "$pkg" -type f | wc -l) files"
+          test -f RecipeVault.WebApi.dll || { echo "::error::RecipeVault.WebApi.dll missing"; exit 1; }
+          echo "Clean: $(find . -type f | wc -l) build-output files"
 
       - name: Azure login (OIDC - no stored credential)
         uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
@@ -89,21 +82,25 @@ jobs:
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
-      - name: Deploy to the Function App
-        uses: Azure/functions-action@c5060b3b8bb1ebbcb531abd00c822ecbaa8ea656 # v1.5.7
+      # Uses the azure/login session (no publish profile); works with basic-auth publishing
+      # disabled on the app.
+      - name: Deploy to the web app
+        uses: azure/webapps-deploy@02a81bead70021f5284939794bcec79c271ab383 # v3.0.8
         with:
           app-name: ${{ env.APP_NAME }}
-          package: ${{ runner.temp }}/api-package
-          sku: flexconsumption
+          package: ${{ runner.temp }}/publish
 
       # Fails the job unless the deployed app answers 200 on its health route. Retries cover the
-      # cold start after a Flex Consumption deployment.
+      # cold start after a deployment (F1 has no Always On).
       - name: Health check
         run: |
-          # Ask Azure for the real hostname: newer Flex Consumption apps can get a hashed default
-          # hostname, so <app>.azurewebsites.net is not guaranteed.
-          host=$(az functionapp list --query "[?name=='${APP_NAME}'].defaultHostName | [0]" -o tsv)
-          test -n "$host" || { echo "::error::Function App '${APP_NAME}' not found for this identity"; exit 1; }
+          # Ask Azure for the real hostname rather than assuming <app>.azurewebsites.net (newer
+          # apps can get a regional, hashed default hostname). `az webapp show` needs the
+          # resource group, so look that up first instead of adding another variable.
+          rg=$(az webapp list --query "[?name=='${APP_NAME}'].resourceGroup | [0]" -o tsv)
+          test -n "$rg" || { echo "::error::Web app '${APP_NAME}' not found for this identity"; exit 1; }
+          host=$(az webapp show --name "$APP_NAME" --resource-group "$rg" --query defaultHostName -o tsv)
+          test -n "$host" || { echo "::error::No defaultHostName for web app '${APP_NAME}'"; exit 1; }
           url="https://${host}/api/health"
           for i in $(seq 1 20); do
             code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$url") || code="curl-error-$?"

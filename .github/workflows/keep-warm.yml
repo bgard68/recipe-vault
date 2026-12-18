@@ -1,0 +1,56 @@
+name: Keep API warm
+
+# The SPA is on Static Web Apps (CDN-backed, always warm) but the API is on App Service F1,
+# which has no Always On and unloads the instance after roughly 20 minutes idle. A cold start
+# makes the first request after that slow. This ping keeps the instance loaded.
+#
+# It hits /api/health, the same route the deploy health check uses.
+#
+# Notes:
+#   - Reads the repo Variable VITE_API_BASE_URL (Settings > Secrets and variables > Actions >
+#     Variables), the same API origin the SPA build uses (infra output apiUrl). Unset means
+#     nothing to ping, and the run exits cleanly.
+#   - GitHub delays or drops scheduled runs under load, so treat the interval as "roughly".
+#     Missing one ping costs a cold start, not correctness.
+#   - Actions minutes are unlimited on public repos; on a private repo this bills against the
+#     monthly allowance - widen the interval there.
+#   - Each ping uses some of the F1 daily CPU quota; a health ping is cheap, but it is not free.
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'   # roughly every 15 minutes, inside the ~20 min idle unload
+  workflow_dispatch:          # manual "wake it now"
+
+concurrency:
+  group: keep-warm
+  cancel-in-progress: true
+
+permissions: {}              # no repo access needed - this only makes an HTTP call
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Ping /api/health
+        env:
+          API_URL: ${{ vars.VITE_API_BASE_URL }}
+        run: |
+          if [ -z "$API_URL" ]; then
+            echo "VITE_API_BASE_URL is not set - nothing to ping. Skipping."
+            exit 0
+          fi
+          url="${API_URL%/}/api/health"
+          echo "Pinging $url"
+          # --retry-all-errors so a cold start that times out once still gets a second chance in
+          # the same run; the instance is usually up by the retry. A failed curl is recorded as
+          # 000 and reported below rather than failing the run.
+          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 60 --retry 3 --retry-all-errors "$url" || echo "000")
+          echo "HTTP $code"
+          # 200 is the goal. Anything else is logged as a warning, not a failure: the deploy
+          # health gate owns correctness, and a red schedule every 15 minutes is alert noise.
+          case "$code" in
+            200) echo "Warm." ;;
+            000) echo "::warning::No response within the timeout; the next ping will try again." ;;
+            *)   echo "::warning::Unexpected status $code." ;;
+          esac

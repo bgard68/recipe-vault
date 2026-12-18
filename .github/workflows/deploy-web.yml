@@ -2,7 +2,7 @@ name: Deploy web
 
 # Fires ONLY for changes that can affect the built SPA. `paths` is an allowlist, so an API-only
 # or docs-only commit does not match and no deployment runs. The API deploys separately, to its
-# own Function App (deploy-api.yml) - never as Static Web Apps' built-in API.
+# own App Service web app (deploy-api.yml) - never as Static Web Apps' built-in API.
 on:
   push:
     branches: [main]

@@ -32,9 +32,10 @@ updates:
         applies-to: security-updates
         patterns: ["*"]
 
-  # ---- API (Azure Functions, /api) ----
-  - package-ecosystem: "npm"
-    directory: "/api"
+  # ---- API (ASP.NET Core, /server) ----
+  # Grouped by update type only: minor/patch bumps batch together, majors arrive one per PR.
+  - package-ecosystem: "nuget"
+    directory: "/server"
     schedule:
       interval: "weekly"
       day: "monday"
@@ -42,17 +43,11 @@ updates:
     labels: ["dependencies", "api"]
     commit-message:
       prefix: "chore(deps)"
-      prefix-development: "chore(dev-deps)"
     groups:
-      api-production:
+      nuget-minor-patch:
         applies-to: version-updates
-        dependency-type: production
         update-types: ["minor", "patch"]
-      api-development:
-        applies-to: version-updates
-        dependency-type: development
-        update-types: ["minor", "patch"]
-      api-security:
+      nuget-security:
         applies-to: security-updates
         patterns: ["*"]
 

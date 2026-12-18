@@ -18,22 +18,22 @@ param entraClientId string
 @description('Optional custom API audience URI if you exposed a scope (defaults to entraClientId).')
 param entraApiAudience string = ''
 
+@description('App Service plan SKU for the API. F1 (Free) by default; B1 or higher enables Always On and health checks.')
+param appServiceSkuName string = 'F1'
+
 var uniqueSuffix = uniqueString(resourceGroup().id)
 var cosmosAccountName = toLower('${appName}-cosmos-${uniqueSuffix}')
-var storageAccountName = take(toLower(replace('${appName}st${uniqueSuffix}', '-', '')), 24)
 var hostingPlanName = toLower('${appName}-plan-${uniqueSuffix}')
-var functionAppName = toLower('${appName}-api-${uniqueSuffix}')
+var webAppName = toLower('${appName}-api-${uniqueSuffix}')
+// Free and Shared tiers cannot keep the app loaded (Always On needs Basic or higher).
+var isFreeOrSharedSku = contains(['F1', 'D1'], toUpper(appServiceSkuName))
 var swaName = toLower('${appName}-web-${uniqueSuffix}')
 var logAnalyticsName = toLower('${appName}-logs-${uniqueSuffix}')
 var appInsightsName = toLower('${appName}-ai-${uniqueSuffix}')
 var databaseName = 'RecipeVaultDb'
 var containerName = 'Recipes'
-// Blob container that holds the Flex Consumption deployment package (read via managed identity, no keys)
-var deploymentContainerName = 'app-package-${take(functionAppName, 32)}'
 
 // Built-in RBAC role definition IDs (zero passwords, zero keys, zero connection strings)
-var storageBlobDataOwnerRoleId = 'b7e6dc6d-f1e8-4753-8033-0f276bb0955b'
-var storageTableDataContributorRoleId = '0a9a7e1f-b9d0-4cc4-a60d-0319b160aaa3'
 var cosmosDataContributorRoleId = '00000000-0000-0000-0000-000000000002'
 var monitoringMetricsPublisherRoleId = '3913510d-42f4-4e42-8a64-420c390055eb'
 
@@ -105,44 +105,19 @@ resource cosmosContainer 'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/con
   }
 }
 
-// 2. Azure Storage Account for Functions runtime — Shared Key access DISABLED
-resource storageAccount 'Microsoft.Storage/storageAccounts@2023-05-01' = {
-  name: storageAccountName
-  location: location
-  kind: 'StorageV2'
-  sku: {
-    name: 'Standard_LRS'
-  }
-  properties: {
-    allowSharedKeyAccess: false
-    allowBlobPublicAccess: false
-    minimumTlsVersion: 'TLS1_2'
-    supportsHttpsTrafficOnly: true
-  }
-}
+// 2. No storage account. The previous storage account, blob service, deployment container and
+// its Blob Data Owner / Table Data Contributor role assignments existed only for the Azure
+// Functions host (AzureWebJobsStorage) and the Flex Consumption deployment package. An App
+// Service web app needs neither: the zip deploy lands on the app's own file system.
 
-resource blobService 'Microsoft.Storage/storageAccounts/blobServices@2023-05-01' = {
-  parent: storageAccount
-  name: 'default'
-}
-
-resource deploymentContainer 'Microsoft.Storage/storageAccounts/blobServices/containers@2023-05-01' = {
-  parent: blobService
-  name: deploymentContainerName
-  properties: {
-    publicAccess: 'None'
-  }
-}
-
-// 3. Azure Functions Flex Consumption Plan (Linux only, one app per plan) with Managed Identity
+// 3. Linux App Service plan — F1 (Free) by default. `reserved: true` makes it a Linux plan.
 resource hostingPlan 'Microsoft.Web/serverfarms@2024-04-01' = {
   name: hostingPlanName
   location: location
   sku: {
-    name: 'FC1'
-    tier: 'FlexConsumption'
+    name: appServiceSkuName
   }
-  kind: 'functionapp'
+  kind: 'linux'
   properties: {
     reserved: true
   }
@@ -195,73 +170,60 @@ resource appInsights 'Microsoft.Insights/components@2020-02-02' = {
   }
 }
 
-// 5. Keyless Azure Functions API (System-Assigned Managed Identity — zero secrets in app settings)
-resource functionApp 'Microsoft.Web/sites@2024-04-01' = {
-  name: functionAppName
+// 5. Keyless ASP.NET Core API on App Service (System-Assigned Managed Identity — zero secrets
+// in app settings). Settings use `__` for config sections, which is how ASP.NET Core on Linux
+// maps an environment variable onto a nested key (Cosmos__Endpoint -> Cosmos:Endpoint).
+// ASPNETCORE_ENVIRONMENT is deliberately NOT set: unset means Production. LocalDevAuth is
+// never enabled here.
+resource webApp 'Microsoft.Web/sites@2024-04-01' = {
+  name: webAppName
   location: location
-  kind: 'functionapp,linux'
+  kind: 'app,linux'
   identity: {
     type: 'SystemAssigned'
   }
   properties: {
     serverFarmId: hostingPlan.id
     httpsOnly: true
-    functionAppConfig: {
-      deployment: {
-        storage: {
-          type: 'blobContainer'
-          value: '${storageAccount.properties.primaryEndpoints.blob}${deploymentContainer.name}'
-          authentication: {
-            type: 'SystemAssignedIdentity'
-          }
-        }
-      }
-      scaleAndConcurrency: {
-        maximumInstanceCount: 100
-        instanceMemoryMB: 2048
-      }
-      // Flex Consumption supports Node.js 22/24 (20 is not offered on Flex)
-      runtime: {
-        name: 'node'
-        version: '22'
-      }
-    }
     siteConfig: {
+      linuxFxVersion: 'DOTNETCORE|10.0'
       minTlsVersion: '1.2'
-      cors: {
-        allowedOrigins: [
-          'https://${staticWebApp.properties.defaultHostname}'
-        ]
-        supportCredentials: false
-      }
+      ftpsState: 'Disabled'
+      http20Enabled: true
+      // F1/D1 cannot keep the app loaded; .github/workflows/keep-warm.yml pings it instead.
+      alwaysOn: !isFreeOrSharedSku
+      // No platform CORS (siteConfig.cors) on purpose: the API applies its own CORS policy from
+      // Cors__AllowedOrigins__0 below, limited to the Static Web App origin. App Service CORS
+      // takes precedence over the app's and would silently disable it when both are set
+      // (https://learn.microsoft.com/azure/app-service/app-service-web-tutorial-rest-api).
       appSettings: [
         {
-          name: 'AzureWebJobsStorage__accountName'
-          value: storageAccount.name
-        }
-        {
-          name: 'COSMOS_ENDPOINT'
+          name: 'Cosmos__Endpoint'
           value: cosmosAccount.properties.documentEndpoint
         }
         {
-          name: 'COSMOS_DATABASE_ID'
+          name: 'Cosmos__DatabaseId'
           value: databaseName
         }
         {
-          name: 'COSMOS_CONTAINER_ID'
+          name: 'Cosmos__ContainerId'
           value: containerName
         }
         {
-          name: 'ENTRA_AUTHORITY'
+          name: 'Entra__Authority'
           value: entraAuthority
         }
         {
-          name: 'ENTRA_CLIENT_ID'
+          name: 'Entra__ClientId'
           value: entraClientId
         }
         {
-          name: 'ENTRA_API_AUDIENCE'
+          name: 'Entra__ApiAudience'
           value: !empty(entraApiAudience) ? entraApiAudience : entraClientId
+        }
+        {
+          name: 'Cors__AllowedOrigins__0'
+          value: 'https://${staticWebApp.properties.defaultHostname}'
         }
         {
           // Connection string identifies the component only; ingestion is authorized by the identity below
@@ -280,9 +242,8 @@ resource functionApp 'Microsoft.Web/sites@2024-04-01' = {
 // Basic-auth (username/password) publishing is turned off for both FTP and the SCM site
 // (Web Deploy, Git). Deployments go through GitHub Actions with OIDC, which these do not
 // affect. See https://learn.microsoft.com/azure/app-service/configure-basic-auth-disable
-// (Flex Consumption's own docs do not mention these policies; unproven until first deploy.)
 resource ftpBasicAuth 'Microsoft.Web/sites/basicPublishingCredentialsPolicies@2024-04-01' = {
-  parent: functionApp
+  parent: webApp
   name: 'ftp'
   properties: {
     allow: false
@@ -290,46 +251,19 @@ resource ftpBasicAuth 'Microsoft.Web/sites/basicPublishingCredentialsPolicies@20
 }
 
 resource scmBasicAuth 'Microsoft.Web/sites/basicPublishingCredentialsPolicies@2024-04-01' = {
-  parent: functionApp
+  parent: webApp
   name: 'scm'
   properties: {
     allow: false
   }
 }
 
-// 6. RBAC Role Assignments (Passwordless Managed Identity -> Storage, Cosmos DB & Application Insights)
-// Storage roles follow the documented minimum for identity-based host storage
-// (https://learn.microsoft.com/azure/azure-functions/manage-connections?pivots=functions-auth-identity&tabs=host):
-// - Blob Data Owner on the account: the host keeps its own blobs (keys, leases) there, and the
-//   deployment package container is in the same account. Not narrowed: Owner is the minimum.
-// - Table Data Contributor: the host writes diagnostic events; without it it logs warnings.
-// - No Queue Data Contributor: only blob triggers and Durable Functions need it, and this API
-//   has HTTP triggers only. Add it back if either is introduced.
-resource blobRoleAssignment 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
-  name: guid(storageAccount.id, functionApp.id, storageBlobDataOwnerRoleId)
-  scope: storageAccount
-  properties: {
-    principalId: functionApp.identity.principalId
-    principalType: 'ServicePrincipal'
-    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', storageBlobDataOwnerRoleId)
-  }
-}
-
-resource tableRoleAssignment 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
-  name: guid(storageAccount.id, functionApp.id, storageTableDataContributorRoleId)
-  scope: storageAccount
-  properties: {
-    principalId: functionApp.identity.principalId
-    principalType: 'ServicePrincipal'
-    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', storageTableDataContributorRoleId)
-  }
-}
-
+// 6. RBAC Role Assignments (Passwordless Managed Identity -> Cosmos DB & Application Insights)
 resource appInsightsRoleAssignment 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
-  name: guid(appInsights.id, functionApp.id, monitoringMetricsPublisherRoleId)
+  name: guid(appInsights.id, webApp.id, monitoringMetricsPublisherRoleId)
   scope: appInsights
   properties: {
-    principalId: functionApp.identity.principalId
+    principalId: webApp.identity.principalId
     principalType: 'ServicePrincipal'
     roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', monitoringMetricsPublisherRoleId)
   }
@@ -337,17 +271,17 @@ resource appInsightsRoleAssignment 'Microsoft.Authorization/roleAssignments@2022
 
 resource cosmosRoleAssignment 'Microsoft.DocumentDB/databaseAccounts/sqlRoleAssignments@2024-05-15' = {
   parent: cosmosAccount
-  name: guid(cosmosAccount.id, functionApp.id, cosmosDataContributorRoleId)
+  name: guid(cosmosAccount.id, webApp.id, cosmosDataContributorRoleId)
   properties: {
     roleDefinitionId: '${cosmosAccount.id}/sqlRoleDefinitions/${cosmosDataContributorRoleId}'
-    principalId: functionApp.identity.principalId
+    principalId: webApp.identity.principalId
     scope: cosmosAccount.id
   }
 }
 
 output staticWebAppName string = staticWebApp.name
 output staticWebAppUrl string = 'https://${staticWebApp.properties.defaultHostname}'
-output functionAppName string = functionApp.name
-output functionAppUrl string = 'https://${functionApp.properties.defaultHostName}'
+output webAppName string = webApp.name
+output apiUrl string = 'https://${webApp.properties.defaultHostName}'
 output cosmosAccountName string = cosmosAccount.name
 output cosmosEndpoint string = cosmosAccount.properties.documentEndpoint

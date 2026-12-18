@@ -40,7 +40,7 @@ jobs:
       - name: Install
         run: npm ci --no-audit --no-fund
 
-      # ESLint no-empty (empty catch blocks included) over src/, api/src/ and api/test/.
+      # ESLint no-empty (empty catch blocks included) over the frontend (src/).
       # CodeQL has no empty-block query for JS/TS, so this is that gate.
       - name: Lint
         run: npm run lint
@@ -50,12 +50,9 @@ jobs:
         run: npm run build
 
   api:
-    name: API tests (Azure Functions)
+    name: API build & test (.NET)
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    defaults:
-      run:
-        working-directory: api
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -63,16 +60,17 @@ jobs:
           # No later step pushes with the job token; keep it out of .git/config.
           persist-credentials: false
 
-      - name: Setup Node
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      # The SDK version comes from server/global.json, so CI and local builds cannot drift.
+      - name: Setup .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
-          node-version: '22'
-          cache: npm
-          cache-dependency-path: api/package-lock.json
+          global-json-file: server/global.json
 
-      - name: Install
-        run: npm ci --no-audit --no-fund
+      - name: Restore
+        run: dotnet restore server/RecipeVault.slnx
 
-      # `npm test` compiles with tsc and then runs node --test.
+      - name: Build (warnings as errors)
+        run: dotnet build server/RecipeVault.slnx --no-restore -c Release -warnaserror
+
       - name: Test
-        run: npm test
+        run: dotnet test server/RecipeVault.slnx --no-build -c Release

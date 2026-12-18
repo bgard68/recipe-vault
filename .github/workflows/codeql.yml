@@ -43,8 +43,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Covers both the SPA (repo root) and the Functions API (api/). build-mode: none uses
-          # CodeQL's own extractor and needs no npm install.
+          # The ASP.NET Core API (server/). build-mode: none extracts C# from source without
+          # building, so it does not depend on autobuild finding and building the .slnx, and
+          # needs no SDK setup. Trade-off: slightly less precise than a traced build.
+          - language: csharp
+            build-mode: none
+          # The SPA (repo root) and any remaining TypeScript. build-mode: none uses CodeQL's own
+          # extractor and needs no npm install.
           - language: javascript-typescript
             build-mode: none
     steps:
