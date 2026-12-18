@@ -1,5 +1,5 @@
 import { Plus, Star, Trash2, X } from 'lucide-react';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   RECIPE_CATEGORIES,
   RECIPE_DIFFICULTIES,
@@ -57,13 +57,27 @@ export function RecipeFormModal({
   const [bulkText, setBulkText] = useState('');
   const [error, setError] = useState('');
 
+  // Every way out of the form goes through here. While a save is in flight the form stays
+  // open, so a failed save can still show its error and a late success cannot close a form
+  // opened after it. Typed changes are only thrown away after the user confirms.
+  const [dirty, setDirty] = useState(false);
+  const requestClose = useCallback(() => {
+    if (saving) return;
+    if (dirty && !window.confirm('Discard your changes to this recipe?')) return;
+    onCancel();
+  }, [saving, dirty, onCancel]);
+
+  // A click only closes the form when it both starts and ends on the backdrop: dragging a text
+  // selection out of a field and releasing over the backdrop is not a request to close.
+  const pressStartedOnBackdrop = useRef(false);
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onCancel();
+      if (e.key === 'Escape') requestClose();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onCancel]);
+  }, [requestClose]);
 
   const updateIngredient = (id: string, field: keyof Omit<Ingredient, 'id'>, value: string) => {
     setIngredients((prev) =>
@@ -144,11 +158,17 @@ export function RecipeFormModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="form-modal-title"
-      onClick={onCancel}
+      onMouseDown={(e) => {
+        pressStartedOnBackdrop.current = e.target === e.currentTarget;
+      }}
+      onClick={(e) => {
+        if (pressStartedOnBackdrop.current && e.target === e.currentTarget) requestClose();
+      }}
     >
       <form
         className="modal-panel modal-large"
         onClick={(e) => e.stopPropagation()}
+        onChange={() => setDirty(true)}
         onSubmit={(e) => void handleSubmit(e)}
       >
         <div className="modal-header">
@@ -158,7 +178,7 @@ export function RecipeFormModal({
           <button
             type="button"
             className="icon-btn"
-            onClick={onCancel}
+            onClick={requestClose}
             aria-label="Close form"
           >
             <X size={20} />
@@ -436,7 +456,7 @@ export function RecipeFormModal({
         </div>
 
         <div className="modal-footer">
-          <button type="button" className="btn btn-ghost" onClick={onCancel}>
+          <button type="button" className="btn btn-ghost" onClick={requestClose} disabled={saving}>
             Cancel
           </button>
           <button type="submit" className="btn btn-primary" disabled={saving}>

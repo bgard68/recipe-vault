@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "lint": "eslint --max-warnings 0 .",
+    "test": "node --test \"test/**/*.test.mjs\"",
     "api:start": "dotnet run --project server/src/RecipeVault.WebApi",
     "api:test": "dotnet test server/RecipeVault.slnx",
     "swa:start": "npx @azure/static-web-apps-cli start"

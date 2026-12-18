@@ -1,8 +1,13 @@
 import { INITIAL_RECIPES } from '../data/seedRecipes';
-import type { Ingredient, Recipe, RecipeInput, StorageMode } from '../types/recipe';
+import type { Recipe, RecipeInput, StorageMode } from '../types/recipe';
 import { isDomException } from '../utils/errors';
 import { makeId } from '../utils/format';
 import { getApiBearerToken, getCurrentSession } from './authApi';
+import { sanitizeRecipe } from './recipeSanitize';
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
 
 const API_BASE_URL = ((import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim() ?? '').replace(/\/+$/, '');
 
@@ -24,8 +29,13 @@ function readLocalRecipes(userId: string): Recipe[] {
       localStorage.setItem(key, JSON.stringify(seeded));
       return seeded;
     }
-    const parsed = JSON.parse(raw);
-    if (Array.isArray(parsed)) return parsed as Recipe[];
+    const parsed: unknown = JSON.parse(raw);
+    // Stored records were written by older versions or by imports that were not checked, so
+    // they are checked on the way out too; a record with no title is left out.
+    if (Array.isArray(parsed)) {
+      const now = new Date().toISOString();
+      return parsed.flatMap((r) => sanitizeRecipe(r, localIds(userId), now) ?? []);
+    }
   } catch (err) {
     // localStorage.getItem/setItem throw a SecurityError DOMException when the browser blocks
     // storage (some private modes) and setItem throws QuotaExceededError when it is full;
@@ -178,25 +188,8 @@ export async function deleteRecipe(id: string, mode: StorageMode): Promise<void>
   writeLocalRecipes(userId, next);
 }
 
-function text(value: unknown): string {
-  return typeof value === 'string' ? value.trim() : '';
-}
-
-/**
- * Ingredients from an imported file, which is untrusted JSON despite its type: the same rule as
- * the API, so both storage modes import a file alike. The text comes from `item`, or from `name`
- * (common in other apps' exports) when `item` is blank; entries with neither are dropped.
- * Without this, a `name`-only ingredient was stored with no `item` and broke search.
- */
-function importedIngredients(value: unknown): Ingredient[] {
-  if (!Array.isArray(value)) return [];
-  return value.flatMap((entry: unknown) => {
-    if (typeof entry !== 'object' || entry === null) return [];
-    const raw = entry as Record<string, unknown>;
-    const item = text(raw.item) || text(raw.name);
-    if (!item) return [];
-    return [{ id: text(raw.id) || makeId('ing'), amount: text(raw.amount), unit: text(raw.unit), item }];
-  });
+function localIds(userId: string) {
+  return { userId, recipeId: () => makeId('recipe'), ingredientId: () => makeId('ing') };
 }
 
 export async function importRecipes(
@@ -216,16 +209,13 @@ export async function importRecipes(
 
   const userId = currentLocalUserId();
   const now = new Date().toISOString();
-  const created: Recipe[] = inputs
-    .filter((i) => i.title?.trim())
-    .map((input) => ({
-      ...input,
-      ingredients: importedIngredients(input.ingredients),
-      id: makeId('recipe'),
-      userId,
-      createdAt: now,
-      updatedAt: now,
-    }));
+  // The file is untrusted JSON despite its type. Each entry is rebuilt field by field, as a new
+  // recipe: an id or timestamps in the file are not kept. Untitled entries are skipped.
+  const created: Recipe[] = (inputs as unknown[]).flatMap((entry) => {
+    const fresh = isPlainObject(entry) ? { ...entry, id: undefined, createdAt: now, updatedAt: now } : entry;
+    const recipe = sanitizeRecipe(fresh, localIds(userId), now);
+    return recipe ? [recipe] : [];
+  });
 
   writeLocalRecipes(userId, [...created, ...readLocalRecipes(userId)]);
   return created;

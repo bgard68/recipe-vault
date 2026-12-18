@@ -26,7 +26,7 @@ import { RecipeCard } from './components/RecipeCard';
 import { RecipeDetailModal } from './components/RecipeDetailModal';
 import { RecipeFormModal } from './components/RecipeFormModal';
 import { SecurityModal } from './components/SecurityModal';
-import { errorMessage, reportError } from './utils/errors';
+import { errorMessage, isDomException, reportError } from './utils/errors';
 import {
   RECIPE_CATEGORIES,
   type AuthSessionState,
@@ -43,6 +43,29 @@ const STORAGE_LABELS: Record<StorageMode, string> = {
   'browser-local': 'Local Browser Mode',
 };
 
+const THEME_KEY = 'recipe-vault.theme';
+
+// The theme is a convenience. When the browser blocks storage (SecurityError, some private
+// modes) or it is full (QuotaExceededError), the app must still start: the theme just isn't
+// remembered. Before, the blocked read threw during the first render and left a blank page.
+// Any other error is a bug and is rethrown.
+function readSavedTheme(): string | null {
+  try {
+    return localStorage.getItem(THEME_KEY);
+  } catch (err) {
+    if (!isDomException(err, 'SecurityError')) throw err;
+    return null;
+  }
+}
+
+function saveTheme(theme: string): void {
+  try {
+    localStorage.setItem(THEME_KEY, theme);
+  } catch (err) {
+    if (!isDomException(err, 'SecurityError', 'QuotaExceededError')) throw err;
+  }
+}
+
 export function App() {
   const [authReady, setAuthReady] = useState(false);
   const [session, setSession] = useState<AuthSessionState | null>(null);
@@ -57,10 +80,7 @@ export function App() {
   const [category, setCategory] = useState<'All' | RecipeCategory>('All');
   const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [sortBy, setSortBy] = useState<SortOption>('updated');
-  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
-    const saved = localStorage.getItem('recipe-vault.theme');
-    return saved === 'dark' ? 'dark' : 'light';
-  });
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => (readSavedTheme() === 'dark' ? 'dark' : 'light'));
 
   const [selectedRecipe, setSelectedRecipe] = useState<Recipe | null>(null);
   const [editingRecipe, setEditingRecipe] = useState<Recipe | null>(null);
@@ -72,7 +92,7 @@ export function App() {
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
-    localStorage.setItem('recipe-vault.theme', theme);
+    saveTheme(theme);
   }, [theme]);
 
   useEffect(() => {
@@ -220,7 +240,9 @@ export function App() {
         storageMode
       );
       setRecipes((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
-      if (selectedRecipe?.id === updated.id) setSelectedRecipe(updated);
+      // Functional update: the dialog may have been closed (or another recipe opened) while
+      // the request was in flight; only refresh it if it still shows this recipe.
+      setSelectedRecipe((cur) => (cur?.id === updated.id ? updated : cur));
     } catch (err) {
       reportError('Update favorite', err);
       showToast(errorMessage(err, 'Could not update favorite'));
@@ -231,7 +253,9 @@ export function App() {
     try {
       const updated = await updateRecipe(recipe.id, { rating }, recipe, storageMode);
       setRecipes((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
-      if (selectedRecipe?.id === updated.id) setSelectedRecipe(updated);
+      // Functional update: the dialog may have been closed (or another recipe opened) while
+      // the request was in flight; only refresh it if it still shows this recipe.
+      setSelectedRecipe((cur) => (cur?.id === updated.id ? updated : cur));
     } catch (err) {
       reportError('Save rating', err);
       showToast(errorMessage(err, 'Could not save rating'));
@@ -277,7 +301,7 @@ export function App() {
     try {
       await deleteRecipe(recipe.id, storageMode);
       setRecipes((prev) => prev.filter((r) => r.id !== recipe.id));
-      setSelectedRecipe(null);
+      setSelectedRecipe((cur) => (cur?.id === recipe.id ? null : cur));
       showToast('Recipe deleted');
     } catch (err) {
       reportError('Delete recipe', err);

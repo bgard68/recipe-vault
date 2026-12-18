@@ -159,12 +159,23 @@ export function getCurrentSession(): AuthSessionState | null {
   return currentSession;
 }
 
+/** Delays between health checks while the API starts: about 30 seconds in all. */
+const API_START_RETRY_DELAYS_MS = [2000, 4000, 8000, 16000];
+
+async function probeUntilAvailable(): Promise<{ apiAvailable: boolean; storage: StorageMode }> {
+  let probe = await probeBackendStorage();
+  for (const delayMs of API_START_RETRY_DELAYS_MS) {
+    if (probe.apiAvailable) break;
+    await new Promise((resolve) => setTimeout(resolve, delayMs));
+    probe = await probeBackendStorage();
+  }
+  return probe;
+}
+
 export async function initializeAuth(): Promise<{
   session: AuthSessionState | null;
   storage: StorageMode;
 }> {
-  const probe = await probeBackendStorage();
-
   if (isEntraFrontendConfigured) {
     const pca = await getMsal();
     const redirectResult = await pca.handleRedirectPromise();
@@ -173,7 +184,16 @@ export async function initializeAuth(): Promise<{
     if (!account) {
       activeAccount = null;
       currentSession = null;
-      return { session: null, storage: probe.storage };
+      return { session: null, storage: (await probeBackendStorage()).storage };
+    }
+
+    // A signed-in user's recipes live behind the API, so falling back to browser-only storage
+    // here would save their changes where they never reach their account. The API on App
+    // Service F1 unloads when idle and can be slow to answer its first request, so wait for it
+    // before giving up, and then fail loudly instead.
+    const probe = await probeUntilAvailable();
+    if (!probe.apiAvailable) {
+      throw new Error('The recipe service is not responding. Wait a minute, then reload the page to try again.');
     }
 
     pca.setActiveAccount(account);
@@ -196,6 +216,8 @@ export async function initializeAuth(): Promise<{
       throw err;
     }
   }
+
+  const probe = await probeBackendStorage();
 
   // Local preview mode (only when Entra External ID env vars are not configured yet)
   const raw = sessionStorage.getItem(LOCAL_PREVIEW_KEY);

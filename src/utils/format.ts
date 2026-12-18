@@ -75,8 +75,10 @@ export function formatMinutes(totalMinutes: number): string {
 export function parseIngredientLine(line: string, id: string) {
   const trimmed = line.trim();
   const match = trimmed.match(
-    /^(\d+(?:\s+\d+\/\d+|\/\d+|\.\d+)?)\s*(tbsp|tsp|cups?|oz|lb|lbs|g|kg|ml|l|cloves?|cans?|bunch|fillets?|large|medium|small|pinch|dash|slices?)?\s*(.*)$/i
+    /^(\d+(?:\s+\d+\/\d+|\/\d+|\.\d+)?)\s*(tbsp|tsp|cups?|oz|lb|lbs|g|kg|ml|l|cloves?|cans?|bunch|fillets?|large|medium|small|pinch|dash|slices?)?\b\s*(.*)$/i
   );
+  // The \b makes a unit end at a word boundary. Without it "2 large eggs" matched unit "l"
+  // and item "arge eggs", and "2 lbs flour" matched "lb" + "s flour".
 
   if (match && match[3]) {
     return {
