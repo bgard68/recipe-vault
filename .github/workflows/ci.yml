@@ -40,6 +40,11 @@ jobs:
       - name: Install
         run: npm ci --no-audit --no-fund
 
+      # ESLint no-empty (empty catch blocks included) over src/, api/src/ and api/test/.
+      # CodeQL has no empty-block query for JS/TS, so this is that gate.
+      - name: Lint
+        run: npm run lint
+
       # `npm run build` type-checks (tsc --noEmit) before bundling.
       - name: Build (type-check + bundle)
         run: npm run build
