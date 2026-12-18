@@ -23,6 +23,7 @@ builder.Services.AddRecipeVaultAuthentication();
 builder.Services.AddRecipeVaultAuthorization();
 builder.Services.AddRecipeVaultCors(builder.Configuration, builder.Environment);
 builder.Services.AddRecipeVaultTelemetry(builder.Configuration, credential);
+builder.Services.AddRecipeVaultRateLimiting();
 
 // Errors use the API's own { "error": "..." } shape; ProblemDetails is deliberately not registered.
 builder.Services.ConfigureHttpJsonOptions(json =>
@@ -55,6 +56,12 @@ app.Use((context, next) =>
 });
 
 app.UseCors();
+
+// After CORS, so preflights are answered without spending a budget and a 429 still carries the
+// CORS headers the browser needs to read it; before authentication, so a flood is refused
+// before any token is checked (see RateLimitingSetup).
+app.UseRecipeVaultRateLimiting();
+
 app.UseAuthentication();
 
 // Sign-in required unless an endpoint is marked AllowAnonymous (see AuthorizationSetup).

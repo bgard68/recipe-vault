@@ -2,6 +2,7 @@ using System.Text.Json;
 using RecipeVault.Application.Recipes;
 using RecipeVault.Domain.Recipes;
 using RecipeVault.WebApi.Auth;
+using RecipeVault.WebApi.Hosting;
 using RecipeVault.WebApi.Http;
 
 namespace RecipeVault.WebApi.Endpoints;
@@ -28,7 +29,7 @@ internal static class RecipeEndpoints
         recipes.MapPost("/", CreateAsync);
         recipes.MapPut("/{id}", UpdateAsync);
         recipes.MapDelete("/{id}", DeleteAsync);
-        recipes.MapPost("/import", ImportAsync);
+        recipes.MapPost("/import", ImportAsync).RequireRateLimiting(RateLimitingSetup.ImportPolicy);
         return app;
     }
 
