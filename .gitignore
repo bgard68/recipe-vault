@@ -21,3 +21,6 @@ api/.data
 .DS_Store
 Thumbs.db
 .vscode
+
+# Claude Code local files (agents, settings, session data): never committed
+.claude/
