@@ -34,6 +34,14 @@ const CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour (auto-refreshes earlier if an unk
  * newly rotated key is picked up is harmless.
  */
 const MIN_REFRESH_INTERVAL_MS = 5 * 60 * 1000;
+
+/**
+ * Oldest a set of signing keys may be and still be used. Normally keys are refreshed every
+ * CACHE_TTL_MS; this cap only matters while refreshes keep failing (an Entra outage). Without
+ * it, a key Microsoft revoked could stay trusted for the whole outage. Past this age the API
+ * fails closed: requests that need a token get a 500 until a refresh succeeds.
+ */
+const MAX_STALE_MS = 24 * 60 * 60 * 1000;
 const CLOCK_SKEW_SECONDS = 60;
 
 let metadataCache: CachedMetadata | null = null;
@@ -126,6 +134,10 @@ async function fetchMetadata(authority: string): Promise<CachedMetadata> {
   };
 }
 
+function isTooStale(metadata: CachedMetadata): boolean {
+  return Date.now() - metadata.fetchedAt > MAX_STALE_MS;
+}
+
 function canRefresh(): boolean {
   return Date.now() - lastRefreshAttemptAt >= MIN_REFRESH_INTERVAL_MS;
 }
@@ -148,8 +160,8 @@ function refreshMetadata(authority: string): Promise<CachedMetadata> {
 
 /**
  * Refreshes the metadata, falling back to the previous cache when the refresh fails
- * (stale-if-error). Throws only when there is no cache at all: then no signature can be
- * verified and the outage must surface as a server error, not as "signed out".
+ * (stale-if-error). Throws when there is no cache at all, or the cache is older than
+ * MAX_STALE_MS: then the outage must surface as a server error, not as "signed out".
  */
 async function loadMetadata(authority: string): Promise<CachedMetadata> {
   try {
@@ -159,7 +171,8 @@ async function loadMetadata(authority: string): Promise<CachedMetadata> {
     // With a previous cache those keys are still Entra's real keys, so carrying on with them
     // is correct and stays fail-closed: every token is still signature-checked. Without a
     // cache there is nothing to fall back on, so the error is rethrown unchanged.
-    if (!metadataCache) throw error;
+    // Keys older than MAX_STALE_MS are not reused either: the error is rethrown unchanged.
+    if (!metadataCache || isTooStale(metadataCache)) throw error;
     // Read in Application Insights (console output is collected as traces in Azure Functions).
     console.warn('Entra metadata refresh failed; using cached signing keys.', error);
     return metadataCache;
@@ -175,6 +188,11 @@ async function getSigningKey(
     metadata = await loadMetadata(authority);
   } else if (Date.now() - metadata.fetchedAt > CACHE_TTL_MS && canRefresh()) {
     metadata = await loadMetadata(authority);
+  }
+
+  // Covers the rate-limited path too, where no refresh was attempted above.
+  if (isTooStale(metadata)) {
+    throw new Error('Entra signing keys are past their maximum age and could not be refreshed.');
   }
 
   let key = metadata.keys.get(kid);
@@ -195,7 +213,7 @@ async function getSigningKey(
  *
  * Returns null for any token that is malformed, unsigned, expired or for another
  * audience/issuer. Throws if the tenant's OIDC metadata or JWKS cannot be fetched and no
- * previously fetched keys are cached, so an
+ * previously fetched keys under MAX_STALE_MS old are cached, so an
  * Entra outage surfaces as a server error instead of silently treating every caller as
  * signed out. (crypto.verify returns false, not throws, on a malformed signature.)
  */
