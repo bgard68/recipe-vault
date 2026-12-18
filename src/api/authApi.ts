@@ -1,0 +1,277 @@
+import {
+  InteractionRequiredAuthError,
+  PublicClientApplication,
+  type AccountInfo,
+  type AuthenticationResult,
+  type Configuration,
+} from '@azure/msal-browser';
+import type { AuthSessionState, StorageMode } from '../types/recipe';
+
+const ENTRA_CLIENT_ID = (import.meta.env.VITE_ENTRA_CLIENT_ID as string | undefined)?.trim() ?? '';
+const ENTRA_AUTHORITY = (import.meta.env.VITE_ENTRA_AUTHORITY as string | undefined)?.trim() ?? '';
+const ENTRA_KNOWN_AUTHORITY =
+  (import.meta.env.VITE_ENTRA_KNOWN_AUTHORITY as string | undefined)?.trim() ?? '';
+const ENTRA_API_SCOPE = (import.meta.env.VITE_ENTRA_API_SCOPE as string | undefined)?.trim() ?? '';
+const API_BASE_URL = ((import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim() ?? '').replace(/\/+$/, '');
+
+const LOCAL_PREVIEW_KEY = 'recipe-vault.local-preview.v1';
+
+export const isEntraFrontendConfigured = Boolean(ENTRA_CLIENT_ID && ENTRA_AUTHORITY);
+
+function deriveKnownAuthorities(): string[] {
+  if (ENTRA_KNOWN_AUTHORITY) return [ENTRA_KNOWN_AUTHORITY];
+  try {
+    return [new URL(ENTRA_AUTHORITY).hostname];
+  } catch {
+    return [];
+  }
+}
+
+function getRequestScopes(): string[] {
+  if (ENTRA_API_SCOPE) {
+    return ['openid', 'profile', 'email', ENTRA_API_SCOPE];
+  }
+  return ['openid', 'profile', 'email'];
+}
+
+let msalInstance: PublicClientApplication | null = null;
+let initPromise: Promise<PublicClientApplication> | null = null;
+let activeAccount: AccountInfo | null = null;
+let currentSession: AuthSessionState | null = null;
+
+async function getMsal(): Promise<PublicClientApplication> {
+  if (msalInstance) return msalInstance;
+  if (initPromise) return initPromise;
+
+  const config: Configuration = {
+    auth: {
+      clientId: ENTRA_CLIENT_ID,
+      authority: ENTRA_AUTHORITY,
+      knownAuthorities: deriveKnownAuthorities(),
+      redirectUri: window.location.origin,
+      postLogoutRedirectUri: window.location.origin,
+    },
+    cache: {
+      // memoryStorage keeps ALL tokens strictly in RAM — never written to sessionStorage or localStorage.
+      cacheLocation: 'memoryStorage',
+      storeAuthStateInCookie: false,
+    },
+  };
+
+  initPromise = (async () => {
+    const pca = new PublicClientApplication(config);
+    await pca.initialize();
+    msalInstance = pca;
+    return pca;
+  })();
+
+  return initPromise;
+}
+
+function decodeJwtExpiry(jwt: string): string | null {
+  try {
+    const payloadSeg = jwt.split('.')[1];
+    if (!payloadSeg) return null;
+    const json = atob(payloadSeg.replace(/-/g, '+').replace(/_/g, '/'));
+    const payload = JSON.parse(json) as { exp?: number };
+    return typeof payload.exp === 'number'
+      ? new Date(payload.exp * 1000).toISOString()
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function buildSessionFromResult(
+  account: AccountInfo,
+  result: AuthenticationResult,
+  storage: StorageMode
+): AuthSessionState {
+  const claims = (account.idTokenClaims ?? {}) as {
+    oid?: string;
+    sub?: string;
+    email?: string;
+    emails?: string[];
+  };
+  const email =
+    claims.email ||
+    (Array.isArray(claims.emails) ? claims.emails[0] : '') ||
+    account.username ||
+    '';
+  const token = ENTRA_API_SCOPE ? result.accessToken : result.idToken;
+  const expiresAt =
+    (result.expiresOn ? result.expiresOn.toISOString() : null) ??
+    decodeJwtExpiry(token);
+
+  return {
+    userId: claims.oid || claims.sub || account.localAccountId,
+    email,
+    displayName: account.name || email.split('@')[0] || 'Chef',
+    provider: 'entra-external-id',
+    storage,
+    tokenExpiresAt: expiresAt,
+  };
+}
+
+export async function probeBackendStorage(): Promise<{
+  apiAvailable: boolean;
+  storage: StorageMode;
+}> {
+  try {
+    const res = await fetch(`${API_BASE_URL}/api/health`);
+    if (!res.ok) return { apiAvailable: false, storage: 'browser-local' };
+    const ct = res.headers.get('content-type') || '';
+    if (!ct.includes('application/json')) {
+      return { apiAvailable: false, storage: 'browser-local' };
+    }
+    const data = (await res.json()) as { storage: 'cosmos' | 'local-file' };
+    return { apiAvailable: true, storage: data.storage };
+  } catch {
+    return { apiAvailable: false, storage: 'browser-local' };
+  }
+}
+
+export function getCurrentSession(): AuthSessionState | null {
+  return currentSession;
+}
+
+export async function initializeAuth(): Promise<{
+  session: AuthSessionState | null;
+  storage: StorageMode;
+}> {
+  const probe = await probeBackendStorage();
+
+  if (isEntraFrontendConfigured) {
+    const pca = await getMsal();
+    const redirectResult = await pca.handleRedirectPromise();
+    const account = redirectResult?.account ?? pca.getAllAccounts()[0] ?? null;
+
+    if (!account) {
+      activeAccount = null;
+      currentSession = null;
+      return { session: null, storage: probe.storage };
+    }
+
+    pca.setActiveAccount(account);
+    activeAccount = account;
+
+    try {
+      const tokenResult =
+        redirectResult ??
+        (await pca.acquireTokenSilent({
+          account,
+          scopes: getRequestScopes(),
+        }));
+      const session = buildSessionFromResult(account, tokenResult, probe.storage);
+      currentSession = session;
+      return { session, storage: probe.storage };
+    } catch (err) {
+      if (err instanceof InteractionRequiredAuthError) {
+        return { session: null, storage: probe.storage };
+      }
+      throw err;
+    }
+  }
+
+  // Local preview mode (only when Entra External ID env vars are not configured yet)
+  const raw = sessionStorage.getItem(LOCAL_PREVIEW_KEY);
+  if (raw) {
+    try {
+      const saved = JSON.parse(raw) as { displayName: string };
+      const session: AuthSessionState = {
+        userId: probe.apiAvailable ? 'local-dev-user' : 'local-preview-user',
+        email: 'local@recipevault.localhost',
+        displayName: saved.displayName || 'Local Kitchen',
+        provider: 'local-preview',
+        storage: probe.storage,
+        tokenExpiresAt: null,
+      };
+      currentSession = session;
+      return { session, storage: probe.storage };
+    } catch {
+      sessionStorage.removeItem(LOCAL_PREVIEW_KEY);
+    }
+  }
+
+  return { session: null, storage: probe.storage };
+}
+
+export async function signInWithEntra(): Promise<void> {
+  const pca = await getMsal();
+  await pca.loginRedirect({
+    scopes: getRequestScopes(),
+  });
+}
+
+export function enterLocalPreview(
+  displayName: string,
+  storage: StorageMode
+): AuthSessionState {
+  const cleanName = displayName.trim() || 'Local Kitchen';
+  sessionStorage.setItem(LOCAL_PREVIEW_KEY, JSON.stringify({ displayName: cleanName }));
+  const session: AuthSessionState = {
+    userId: storage === 'browser-local' ? 'local-preview-user' : 'local-dev-user',
+    email: 'local@recipevault.localhost',
+    displayName: cleanName,
+    provider: 'local-preview',
+    storage,
+    tokenExpiresAt: null,
+  };
+  currentSession = session;
+  return session;
+}
+
+/**
+ * Returns a fresh Bearer JWT from Microsoft Entra External ID.
+ * MSAL automatically rotates tokens silently using its PKCE refresh flow.
+ */
+export async function getApiBearerToken(forceRefresh = false): Promise<string | null> {
+  if (!isEntraFrontendConfigured || !activeAccount) return null;
+
+  const pca = await getMsal();
+  try {
+    const result = await pca.acquireTokenSilent({
+      account: activeAccount,
+      scopes: getRequestScopes(),
+      forceRefresh,
+    });
+    if (currentSession) {
+      currentSession = buildSessionFromResult(
+        activeAccount,
+        result,
+        currentSession.storage
+      );
+    }
+    return ENTRA_API_SCOPE ? result.accessToken : result.idToken;
+  } catch (err) {
+    if (err instanceof InteractionRequiredAuthError) {
+      await pca.acquireTokenRedirect({
+        account: activeAccount,
+        scopes: getRequestScopes(),
+      });
+    }
+    return null;
+  }
+}
+
+export async function refreshEntraSession(): Promise<AuthSessionState | null> {
+  if (!isEntraFrontendConfigured || !activeAccount) return currentSession;
+  await getApiBearerToken(true);
+  return currentSession;
+}
+
+export async function signOut(): Promise<void> {
+  sessionStorage.removeItem(LOCAL_PREVIEW_KEY);
+  const wasEntra = currentSession?.provider === 'entra-external-id';
+  currentSession = null;
+
+  if (wasEntra && isEntraFrontendConfigured) {
+    const pca = await getMsal();
+    const account = activeAccount ?? pca.getAllAccounts()[0] ?? undefined;
+    activeAccount = null;
+    await pca.logoutRedirect({
+      account,
+      postLogoutRedirectUri: window.location.origin,
+    });
+  }
+}

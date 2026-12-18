@@ -1,0 +1,22 @@
+{
+  "name": "recipe-vault-api",
+  "version": "1.0.0",
+  "description": "Azure Functions v4 API for RecipeVault with Cosmos DB Free Tier and local JSON fallback",
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "tsc",
+    "watch": "tsc -w",
+    "clean": "rimraf dist",
+    "prestart": "npm run build",
+    "start": "func start"
+  },
+  "dependencies": {
+    "@azure/cosmos": "^4.2.0",
+    "@azure/functions": "^4.6.0",
+    "@azure/identity": "^4.5.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.17.10",
+    "typescript": "^5.7.3"
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "IsEncrypted": false,
+  "Values": {
+    "AzureWebJobsStorage": "",
+    "FUNCTIONS_WORKER_RUNTIME": "node",
+    "COSMOS_ENDPOINT": "",
+    "COSMOS_DATABASE_ID": "RecipeVaultDb",
+    "COSMOS_CONTAINER_ID": "Recipes",
+    "ENTRA_AUTHORITY": "",
+    "ENTRA_CLIENT_ID": "",
+    "ENTRA_API_AUDIENCE": "",
+    "LOCAL_DEV_AUTH_BYPASS": "true"
+  },
+  "Host": {
+    "CORS": "*"
+  }
+}

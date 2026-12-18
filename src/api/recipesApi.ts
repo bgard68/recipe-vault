@@ -1,0 +1,200 @@
+import { INITIAL_RECIPES } from '../data/seedRecipes';
+import type { Recipe, RecipeInput, StorageMode } from '../types/recipe';
+import { makeId } from '../utils/format';
+import { getApiBearerToken, getCurrentSession } from './authApi';
+
+const API_BASE_URL = ((import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim() ?? '').replace(/\/+$/, '');
+
+function storageKeyForUser(userId: string): string {
+  return `recipe-vault.recipes.v3.${userId}`;
+}
+
+export interface LoadResult {
+  recipes: Recipe[];
+  storage: StorageMode;
+}
+
+function readLocalRecipes(userId: string): Recipe[] {
+  const key = storageKeyForUser(userId);
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) {
+      const seeded = INITIAL_RECIPES.map((r) => ({ ...r, userId }));
+      localStorage.setItem(key, JSON.stringify(seeded));
+      return seeded;
+    }
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) return parsed as Recipe[];
+  } catch {
+    // Fall through to defaults.
+  }
+  return INITIAL_RECIPES.map((r) => ({ ...r, userId }));
+}
+
+function writeLocalRecipes(userId: string, recipes: Recipe[]): void {
+  try {
+    localStorage.setItem(storageKeyForUser(userId), JSON.stringify(recipes));
+  } catch {
+    // Ignore quota errors.
+  }
+}
+
+function currentLocalUserId(): string {
+  return getCurrentSession()?.userId ?? 'local-preview-user';
+}
+
+async function authenticatedFetchJson<T>(
+  url: string,
+  init?: RequestInit,
+  retried = false
+): Promise<T> {
+  const headers = new Headers(init?.headers);
+  if (!headers.has('Content-Type') && init?.body) {
+    headers.set('Content-Type', 'application/json');
+  }
+
+  const token = await getApiBearerToken(retried);
+  if (token) {
+    headers.set('Authorization', `Bearer ${token}`);
+  }
+
+  const response = await fetch(url, {
+    ...init,
+    headers,
+  });
+
+  // Automatically force a silent Entra token refresh once if the API returned 401.
+  if (response.status === 401 && !retried && token) {
+    return authenticatedFetchJson<T>(url, init, true);
+  }
+
+  if (!response.ok) {
+    let message = `Request failed (${response.status})`;
+    try {
+      const err = (await response.json()) as { error?: string };
+      if (err.error) message = err.error;
+    } catch {
+      // Keep status message.
+    }
+    throw new Error(message);
+  }
+
+  return (await response.json()) as T;
+}
+
+export async function loadRecipes(mode: StorageMode): Promise<LoadResult> {
+  const userId = currentLocalUserId();
+
+  if (mode === 'browser-local') {
+    return {
+      recipes: readLocalRecipes(userId),
+      storage: 'browser-local',
+    };
+  }
+
+  const data = await authenticatedFetchJson<{
+    storage: 'cosmos' | 'local-file';
+    recipes: Recipe[];
+  }>(`${API_BASE_URL}/api/recipes`);
+
+  return {
+    recipes: data.recipes,
+    storage: data.storage,
+  };
+}
+
+export async function createRecipe(
+  input: RecipeInput,
+  mode: StorageMode
+): Promise<Recipe> {
+  if (mode !== 'browser-local') {
+    return authenticatedFetchJson<Recipe>(`${API_BASE_URL}/api/recipes`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  }
+
+  const userId = currentLocalUserId();
+  const now = new Date().toISOString();
+  const recipe: Recipe = {
+    ...input,
+    id: makeId('recipe'),
+    userId,
+    createdAt: now,
+    updatedAt: now,
+  };
+  const next = [recipe, ...readLocalRecipes(userId)];
+  writeLocalRecipes(userId, next);
+  return recipe;
+}
+
+export async function updateRecipe(
+  id: string,
+  input: Partial<RecipeInput>,
+  current: Recipe,
+  mode: StorageMode
+): Promise<Recipe> {
+  if (mode !== 'browser-local') {
+    return authenticatedFetchJson<Recipe>(`${API_BASE_URL}/api/recipes/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(input),
+    });
+  }
+
+  const userId = currentLocalUserId();
+  const updated: Recipe = {
+    ...current,
+    ...input,
+    id: current.id,
+    userId: current.userId,
+    updatedAt: new Date().toISOString(),
+  };
+  const next = readLocalRecipes(userId).map((r) => (r.id === id ? updated : r));
+  writeLocalRecipes(userId, next);
+  return updated;
+}
+
+export async function deleteRecipe(id: string, mode: StorageMode): Promise<void> {
+  if (mode !== 'browser-local') {
+    await authenticatedFetchJson<{ deleted: boolean }>(
+      `${API_BASE_URL}/api/recipes/${encodeURIComponent(id)}`,
+      { method: 'DELETE' }
+    );
+    return;
+  }
+
+  const userId = currentLocalUserId();
+  const next = readLocalRecipes(userId).filter((r) => r.id !== id);
+  writeLocalRecipes(userId, next);
+}
+
+export async function importRecipes(
+  inputs: RecipeInput[],
+  mode: StorageMode
+): Promise<Recipe[]> {
+  if (mode !== 'browser-local') {
+    const result = await authenticatedFetchJson<{
+      importedCount: number;
+      recipes: Recipe[];
+    }>(`${API_BASE_URL}/api/recipes/import`, {
+      method: 'POST',
+      body: JSON.stringify({ recipes: inputs }),
+    });
+    return result.recipes;
+  }
+
+  const userId = currentLocalUserId();
+  const now = new Date().toISOString();
+  const created: Recipe[] = inputs
+    .filter((i) => i.title?.trim())
+    .map((input) => ({
+      ...input,
+      id: makeId('recipe'),
+      userId,
+      createdAt: now,
+      updatedAt: now,
+    }));
+
+  writeLocalRecipes(userId, [...created, ...readLocalRecipes(userId)]);
+  return created;
+}

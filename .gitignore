@@ -1,0 +1,23 @@
+# Dependencies
+node_modules
+api/node_modules
+
+# Build outputs
+dist
+api/dist
+
+# Local data, environment overrides, keys & certificates
+.env
+.env.*
+!.env.example
+api/local.settings.json
+api/.data
+*.pem
+*.key
+*.pfx
+*.p12
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode

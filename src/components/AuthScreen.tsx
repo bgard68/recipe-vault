@@ -1,0 +1,132 @@
+import { ChefHat, KeyRound, LogIn, ShieldCheck, User } from 'lucide-react';
+import { useState, type FormEvent } from 'react';
+import {
+  enterLocalPreview,
+  isEntraFrontendConfigured,
+  signInWithEntra,
+} from '../api/authApi';
+import type { AuthSessionState, StorageMode } from '../types/recipe';
+
+interface AuthScreenProps {
+  storageMode: StorageMode;
+  alertMessage?: string | null;
+  onAuthenticated: (session: AuthSessionState) => void;
+}
+
+export function AuthScreen({
+  storageMode,
+  alertMessage,
+  onAuthenticated,
+}: AuthScreenProps) {
+  const [name, setName] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+
+  const handleEntraSignIn = async () => {
+    setError('');
+    setLoading(true);
+    try {
+      await signInWithEntra();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Could not open Microsoft Entra sign-in.'
+      );
+      setLoading(false);
+    }
+  };
+
+  const handleLocalPreview = (e: FormEvent) => {
+    e.preventDefault();
+    const session = enterLocalPreview(name, storageMode);
+    onAuthenticated(session);
+  };
+
+  return (
+    <div className="auth-page">
+      <div className="auth-card">
+        <div className="auth-brand">
+          <div className="brand-mark large">
+            <ChefHat size={26} />
+          </div>
+          <div>
+            <h1 className="auth-title">RecipeVault</h1>
+            <p className="auth-subtitle">Your private kitchen notebook</p>
+          </div>
+        </div>
+
+        {alertMessage && (
+          <div className="alert-banner alert-danger" role="alert">
+            <ShieldCheck size={18} />
+            <span>{alertMessage}</span>
+          </div>
+        )}
+
+        {error && <div className="form-error">{error}</div>}
+
+        {isEntraFrontendConfigured ? (
+          <div className="auth-form">
+            <button
+              type="button"
+              className="btn btn-primary auth-submit"
+              onClick={handleEntraSignIn}
+              disabled={loading}
+            >
+              <LogIn size={17} />
+              {loading ? 'Redirecting to Sign In...' : 'Sign In / Create Account'}
+            </button>
+            <p className="muted-copy" style={{ textAlign: 'center' }}>
+              Protected by <strong>Microsoft Entra External ID</strong> (email passcode,
+              password, or social sign-in).
+            </p>
+          </div>
+        ) : (
+          <>
+            <div className="alert-banner alert-info">
+              <KeyRound size={18} />
+              <span>
+                <strong>Entra External ID not configured yet.</strong> Set{' '}
+                <code>VITE_ENTRA_CLIENT_ID</code> and <code>VITE_ENTRA_AUTHORITY</code> in{' '}
+                <code>.env</code> to enable Microsoft sign-in, or explore locally below.
+              </span>
+            </div>
+
+            <form className="auth-form" onSubmit={handleLocalPreview}>
+              <label className="field">
+                <span>Display Name (Local Preview)</span>
+                <div className="input-with-icon">
+                  <User size={16} />
+                  <input
+                    type="text"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="Chef Alex"
+                  />
+                </div>
+              </label>
+
+              <button type="submit" className="btn btn-primary auth-submit">
+                <LogIn size={17} />
+                Open Local Kitchen Preview
+              </button>
+            </form>
+          </>
+        )}
+
+        <div className="auth-security-notes">
+          <div className="sec-point">
+            <ShieldCheck size={15} />
+            <span>Zero passwords stored in your Cosmos DB database</span>
+          </div>
+          <div className="sec-point">
+            <ShieldCheck size={15} />
+            <span>Auto-rotated OIDC signing keys (RS256 JWKS)</span>
+          </div>
+          <div className="sec-point">
+            <ShieldCheck size={15} />
+            <span>Each user&apos;s recipes isolated by Cosmos partition key</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

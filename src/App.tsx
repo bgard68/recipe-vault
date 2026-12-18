@@ -1,0 +1,586 @@
+import {
+  ChefHat,
+  Cloud,
+  Download,
+  Heart,
+  LogOut,
+  Moon,
+  Plus,
+  Search,
+  ShieldCheck,
+  Sun,
+  Upload,
+  X,
+} from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
+import { initializeAuth, signOut } from './api/authApi';
+import {
+  createRecipe,
+  deleteRecipe,
+  importRecipes,
+  loadRecipes,
+  updateRecipe,
+} from './api/recipesApi';
+import { AuthScreen } from './components/AuthScreen';
+import { RecipeCard } from './components/RecipeCard';
+import { RecipeDetailModal } from './components/RecipeDetailModal';
+import { RecipeFormModal } from './components/RecipeFormModal';
+import { SecurityModal } from './components/SecurityModal';
+import {
+  RECIPE_CATEGORIES,
+  type AuthSessionState,
+  type Recipe,
+  type RecipeCategory,
+  type RecipeInput,
+  type SortOption,
+  type StorageMode,
+} from './types/recipe';
+
+const STORAGE_LABELS: Record<StorageMode, string> = {
+  cosmos: 'Azure Cosmos DB (Free Tier)',
+  'local-file': 'Local Functions API',
+  'browser-local': 'Local Browser Mode',
+};
+
+export function App() {
+  const [authReady, setAuthReady] = useState(false);
+  const [session, setSession] = useState<AuthSessionState | null>(null);
+  const [alertMessage, setAlertMessage] = useState<string | null>(null);
+  const [showSecurity, setShowSecurity] = useState(false);
+
+  const [recipes, setRecipes] = useState<Recipe[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [storageMode, setStorageMode] = useState<StorageMode>('browser-local');
+
+  const [search, setSearch] = useState('');
+  const [category, setCategory] = useState<'All' | RecipeCategory>('All');
+  const [favoritesOnly, setFavoritesOnly] = useState(false);
+  const [sortBy, setSortBy] = useState<SortOption>('updated');
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    const saved = localStorage.getItem('recipe-vault.theme');
+    return saved === 'dark' ? 'dark' : 'light';
+  });
+
+  const [selectedRecipe, setSelectedRecipe] = useState<Recipe | null>(null);
+  const [editingRecipe, setEditingRecipe] = useState<Recipe | null>(null);
+  const [showForm, setShowForm] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    localStorage.setItem('recipe-vault.theme', theme);
+  }, [theme]);
+
+  useEffect(() => {
+    let active = true;
+    initializeAuth()
+      .then((res) => {
+        if (!active) return;
+        setStorageMode(res.storage);
+        setSession(res.session);
+        setAuthReady(true);
+      })
+      .catch((err) => {
+        if (!active) return;
+        setAlertMessage(
+          err instanceof Error ? err.message : 'Could not initialize sign-in.'
+        );
+        setAuthReady(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const fetchUserRecipes = useCallback(async (mode: StorageMode) => {
+    setLoading(true);
+    try {
+      const res = await loadRecipes(mode);
+      setRecipes(res.recipes);
+      setStorageMode(res.storage);
+    } catch (err) {
+      setSession(null);
+      setRecipes([]);
+      setAlertMessage(
+        err instanceof Error
+          ? err.message
+          : 'Your session expired. Please sign in again.'
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!authReady) return;
+    if (!session) {
+      setRecipes([]);
+      setLoading(false);
+      return;
+    }
+    fetchUserRecipes(session.storage);
+  }, [authReady, session?.userId, session?.storage, fetchUserRecipes]);
+
+  const showToast = (message: string) => {
+    setToast(message);
+    window.setTimeout(() => {
+      setToast((prev) => (prev === message ? null : prev));
+    }, 3200);
+  };
+
+  const handleAuthenticated = (nextSession: AuthSessionState) => {
+    setAlertMessage(null);
+    setStorageMode(nextSession.storage);
+    setSession(nextSession);
+    showToast(`Welcome, ${nextSession.displayName}`);
+  };
+
+  const handleSignOut = async () => {
+    setSelectedRecipe(null);
+    setEditingRecipe(null);
+    setShowForm(false);
+    setShowSecurity(false);
+    setRecipes([]);
+    setSession(null);
+    await signOut();
+  };
+
+  const filteredRecipes = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const list = recipes.filter((r) => {
+      if (category !== 'All' && r.category !== category) return false;
+      if (favoritesOnly && !r.favorite) return false;
+      if (!q) return true;
+      return (
+        r.title.toLowerCase().includes(q) ||
+        r.description.toLowerCase().includes(q) ||
+        r.tags.some((t) => t.toLowerCase().includes(q)) ||
+        r.ingredients.some((i) => i.item.toLowerCase().includes(q))
+      );
+    });
+
+    return [...list].sort((a, b) => {
+      switch (sortBy) {
+        case 'title':
+          return a.title.localeCompare(b.title);
+        case 'quickest':
+          return a.prepTime + a.cookTime - (b.prepTime + b.cookTime);
+        case 'rating':
+          return b.rating - a.rating || b.updatedAt.localeCompare(a.updatedAt);
+        case 'updated':
+        default:
+          return b.updatedAt.localeCompare(a.updatedAt);
+      }
+    });
+  }, [recipes, search, category, favoritesOnly, sortBy]);
+
+  const favoriteCount = useMemo(
+    () => recipes.filter((r) => r.favorite).length,
+    [recipes]
+  );
+
+  const handleSave = async (input: RecipeInput) => {
+    setSaving(true);
+    try {
+      if (editingRecipe) {
+        const updated = await updateRecipe(editingRecipe.id, input, editingRecipe, storageMode);
+        setRecipes((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+        setSelectedRecipe(updated);
+        showToast('Recipe updated');
+      } else {
+        const created = await createRecipe(input, storageMode);
+        setRecipes((prev) => [created, ...prev]);
+        showToast('Recipe saved');
+      }
+      setShowForm(false);
+      setEditingRecipe(null);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleToggleFavorite = async (recipe: Recipe) => {
+    const updated = await updateRecipe(
+      recipe.id,
+      { favorite: !recipe.favorite },
+      recipe,
+      storageMode
+    );
+    setRecipes((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+    if (selectedRecipe?.id === updated.id) setSelectedRecipe(updated);
+  };
+
+  const handleRate = async (recipe: Recipe, rating: number) => {
+    const updated = await updateRecipe(recipe.id, { rating }, recipe, storageMode);
+    setRecipes((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+    if (selectedRecipe?.id === updated.id) setSelectedRecipe(updated);
+  };
+
+  const handleDuplicate = async (recipe: Recipe) => {
+    const copy = await createRecipe(
+      {
+        title: `${recipe.title} (Copy)`,
+        description: recipe.description,
+        category: recipe.category,
+        difficulty: recipe.difficulty,
+        prepTime: recipe.prepTime,
+        cookTime: recipe.cookTime,
+        servings: recipe.servings,
+        rating: recipe.rating,
+        favorite: false,
+        tags: [...recipe.tags],
+        ingredients: recipe.ingredients.map((i) => ({ ...i })),
+        steps: [...recipe.steps],
+        notes: recipe.notes,
+        imageUrl: recipe.imageUrl,
+        sourceUrl: recipe.sourceUrl,
+      },
+      storageMode
+    );
+    setRecipes((prev) => [copy, ...prev]);
+    setSelectedRecipe(copy);
+    showToast('Recipe duplicated');
+  };
+
+  const handleDelete = async (recipe: Recipe) => {
+    await deleteRecipe(recipe.id, storageMode);
+    setRecipes((prev) => prev.filter((r) => r.id !== recipe.id));
+    setSelectedRecipe(null);
+    showToast('Recipe deleted');
+  };
+
+  const handleExport = () => {
+    const blob = new Blob([JSON.stringify(recipes, null, 2)], {
+      type: 'application/json',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `recipe-vault-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast(`Exported ${recipes.length} recipes`);
+  };
+
+  const handleImportFile = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      const list = Array.isArray(parsed)
+        ? parsed
+        : Array.isArray(parsed?.recipes)
+        ? parsed.recipes
+        : null;
+      if (!list) {
+        showToast('Invalid JSON backup format');
+        return;
+      }
+      const created = await importRecipes(list as RecipeInput[], storageMode);
+      setRecipes((prev) => [...created, ...prev]);
+      showToast(`Imported ${created.length} recipe${created.length === 1 ? '' : 's'}`);
+    } catch {
+      showToast('Could not read JSON file');
+    }
+  };
+
+  if (!authReady) {
+    return (
+      <div className="auth-page">
+        <div className="empty-state">
+          <ChefHat size={38} />
+          <p>Checking session...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!session) {
+    return (
+      <AuthScreen
+        storageMode={storageMode}
+        alertMessage={alertMessage}
+        onAuthenticated={handleAuthenticated}
+      />
+    );
+  }
+
+  return (
+    <div className="app-shell">
+      <header className="top-nav no-print">
+        <div className="nav-inner">
+          <div className="brand">
+            <div className="brand-mark">
+              <ChefHat size={22} />
+            </div>
+            <div>
+              <h1 className="brand-name">RecipeVault</h1>
+              <span className={`storage-badge mode-${storageMode}`}>
+                <Cloud size={12} />
+                {STORAGE_LABELS[storageMode]}
+              </span>
+            </div>
+          </div>
+
+          <div className="nav-actions">
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={handleExport}
+              title="Export recipes as JSON"
+              aria-label="Export recipes"
+            >
+              <Download size={18} />
+            </button>
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={() => fileInputRef.current?.click()}
+              title="Import recipes from JSON"
+              aria-label="Import recipes"
+            >
+              <Upload size={18} />
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="application/json"
+              className="sr-only"
+              onChange={handleImportFile}
+            />
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
+              title="Toggle theme"
+              aria-label="Toggle color theme"
+            >
+              {theme === 'light' ? <Moon size={18} /> : <Sun size={18} />}
+            </button>
+
+            <button
+              type="button"
+              className="btn btn-ghost small"
+              onClick={() => setShowSecurity(true)}
+              title="Account identity & token status"
+            >
+              <ShieldCheck size={15} />
+              Account
+            </button>
+
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={handleSignOut}
+              title="Sign out"
+              aria-label="Sign out"
+            >
+              <LogOut size={18} />
+            </button>
+
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => {
+                setEditingRecipe(null);
+                setShowForm(true);
+              }}
+            >
+              <Plus size={18} />
+              New Recipe
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="main-content no-print">
+        <section className="hero-bar">
+          <div>
+            <h2 className="hero-title">{session.displayName}&apos;s kitchen notebook</h2>
+            <p className="hero-subtitle">
+              {recipes.length} saved {recipes.length === 1 ? 'recipe' : 'recipes'} ·{' '}
+              {favoriteCount} favorite{favoriteCount === 1 ? '' : 's'}
+            </p>
+          </div>
+
+          <div className="search-wrap">
+            <Search size={18} className="search-icon" />
+            <input
+              type="search"
+              className="search-input"
+              placeholder="Search recipes, ingredients, or #tags..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              aria-label="Search recipes"
+            />
+            {search && (
+              <button
+                type="button"
+                className="search-clear"
+                onClick={() => setSearch('')}
+                aria-label="Clear search"
+              >
+                <X size={15} />
+              </button>
+            )}
+          </div>
+        </section>
+
+        <section className="filter-bar" aria-label="Filter recipes">
+          <div className="pill-scroll">
+            <button
+              type="button"
+              className={`filter-pill ${category === 'All' ? 'is-active' : ''}`}
+              onClick={() => setCategory('All')}
+            >
+              All
+            </button>
+            {RECIPE_CATEGORIES.map((cat) => (
+              <button
+                key={cat}
+                type="button"
+                className={`filter-pill ${category === cat ? 'is-active' : ''}`}
+                onClick={() => setCategory(cat)}
+              >
+                {cat}
+              </button>
+            ))}
+          </div>
+
+          <div className="filter-right">
+            <button
+              type="button"
+              className={`filter-pill fav-toggle ${favoritesOnly ? 'is-active' : ''}`}
+              onClick={() => setFavoritesOnly((v) => !v)}
+            >
+              <Heart size={14} fill={favoritesOnly ? 'currentColor' : 'none'} />
+              Favorites
+            </button>
+
+            <select
+              className="sort-select"
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as SortOption)}
+              aria-label="Sort recipes"
+            >
+              <option value="updated">Recently Updated</option>
+              <option value="title">Title (A–Z)</option>
+              <option value="quickest">Quickest First</option>
+              <option value="rating">Highest Rated</option>
+            </select>
+          </div>
+        </section>
+
+        {loading ? (
+          <div className="recipe-grid">
+            {[1, 2, 3, 4].map((n) => (
+              <div key={n} className="skeleton-card" />
+            ))}
+          </div>
+        ) : filteredRecipes.length === 0 ? (
+          <div className="empty-state">
+            <ChefHat size={40} />
+            <h3>No recipes found</h3>
+            <p>
+              {recipes.length === 0
+                ? 'Start your collection by adding your first favorite dish.'
+                : 'Try adjusting your search or clearing your active filters.'}
+            </p>
+            {recipes.length === 0 ? (
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => {
+                  setEditingRecipe(null);
+                  setShowForm(true);
+                }}
+              >
+                <Plus size={16} /> Add First Recipe
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => {
+                  setSearch('');
+                  setCategory('All');
+                  setFavoritesOnly(false);
+                }}
+              >
+                Clear Filters
+              </button>
+            )}
+          </div>
+        ) : (
+          <section className="recipe-grid" aria-label="Recipes">
+            {filteredRecipes.map((recipe) => (
+              <RecipeCard
+                key={recipe.id}
+                recipe={recipe}
+                onOpen={setSelectedRecipe}
+                onToggleFavorite={handleToggleFavorite}
+              />
+            ))}
+          </section>
+        )}
+      </main>
+
+      <footer className="app-footer no-print">
+        <p>
+          RecipeVault · <strong>Microsoft Entra External ID</strong> +{' '}
+          <strong>Azure Static Web Apps (Free)</strong> +{' '}
+          <strong>Cosmos DB (Free Tier)</strong>
+        </p>
+      </footer>
+
+      {selectedRecipe && (
+        <RecipeDetailModal
+          recipe={selectedRecipe}
+          onClose={() => setSelectedRecipe(null)}
+          onEdit={(r) => {
+            setSelectedRecipe(null);
+            setEditingRecipe(r);
+            setShowForm(true);
+          }}
+          onDuplicate={handleDuplicate}
+          onDelete={handleDelete}
+          onToggleFavorite={handleToggleFavorite}
+          onRate={handleRate}
+        />
+      )}
+
+      {showForm && (
+        <RecipeFormModal
+          initial={editingRecipe}
+          saving={saving}
+          onCancel={() => {
+            setShowForm(false);
+            setEditingRecipe(null);
+          }}
+          onSubmit={handleSave}
+        />
+      )}
+
+      {showSecurity && (
+        <SecurityModal
+          session={session}
+          onClose={() => setShowSecurity(false)}
+          onSessionUpdated={(next) => setSession(next)}
+          onSignOut={handleSignOut}
+        />
+      )}
+
+      {toast && (
+        <div className="toast no-print" role="status">
+          {toast}
+        </div>
+      )}
+    </div>
+  );
+}

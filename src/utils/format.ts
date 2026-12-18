@@ -1,0 +1,110 @@
+/**
+ * Formats and scales ingredient quantity strings (supports integers, decimals,
+ * simple fractions like "1/2", and mixed fractions like "1 1/2").
+ */
+export function scaleAmount(rawAmount: string, factor: number): string {
+  const trimmed = rawAmount.trim();
+  if (!trimmed || factor === 1) return trimmed;
+
+  const value = parseQuantity(trimmed);
+  if (value === null) return trimmed;
+
+  const scaled = value * factor;
+  return formatQuantity(scaled);
+}
+
+function parseQuantity(input: string): number | null {
+  const mixed = input.match(/^(\d+)\s+(\d+)\/(\d+)$/);
+  if (mixed) {
+    const whole = Number(mixed[1]);
+    const num = Number(mixed[2]);
+    const den = Number(mixed[3]);
+    return den > 0 ? whole + num / den : null;
+  }
+
+  const fraction = input.match(/^(\d+)\/(\d+)$/);
+  if (fraction) {
+    const num = Number(fraction[1]);
+    const den = Number(fraction[2]);
+    return den > 0 ? num / den : null;
+  }
+
+  if (/^\d+(\.\d+)?$/.test(input)) {
+    return Number(input);
+  }
+
+  return null;
+}
+
+const FRACTIONS: Array<{ value: number; symbol: string }> = [
+  { value: 0.125, symbol: '1/8' },
+  { value: 0.25, symbol: '1/4' },
+  { value: 1 / 3, symbol: '1/3' },
+  { value: 0.5, symbol: '1/2' },
+  { value: 2 / 3, symbol: '2/3' },
+  { value: 0.75, symbol: '3/4' },
+];
+
+function formatQuantity(value: number): string {
+  const whole = Math.floor(value);
+  const remainder = value - whole;
+
+  if (remainder < 0.04) {
+    return String(whole);
+  }
+  if (remainder > 0.96) {
+    return String(whole + 1);
+  }
+
+  for (const frac of FRACTIONS) {
+    if (Math.abs(remainder - frac.value) < 0.045) {
+      return whole > 0 ? `${whole} ${frac.symbol}` : frac.symbol;
+    }
+  }
+
+  return Number(value.toFixed(2)).toString();
+}
+
+export function formatMinutes(totalMinutes: number): string {
+  if (totalMinutes < 60) return `${totalMinutes} min`;
+  const hrs = Math.floor(totalMinutes / 60);
+  const mins = totalMinutes % 60;
+  return mins === 0 ? `${hrs} hr` : `${hrs} hr ${mins}m`;
+}
+
+export function parseIngredientLine(line: string, id: string) {
+  const trimmed = line.trim();
+  const match = trimmed.match(
+    /^(\d+(?:\s+\d+\/\d+|\/\d+|\.\d+)?)\s*(tbsp|tsp|cups?|oz|lb|lbs|g|kg|ml|l|cloves?|cans?|bunch|fillets?|large|medium|small|pinch|dash|slices?)?\s*(.*)$/i
+  );
+
+  if (match && match[3]) {
+    return {
+      id,
+      amount: match[1].trim(),
+      unit: (match[2] ?? '').trim(),
+      item: match[3].trim(),
+    };
+  }
+
+  return { id, amount: '', unit: '', item: trimmed };
+}
+
+export function makeId(prefix = 'id'): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+}
+
+export function safeExternalUrl(url?: string): string | undefined {
+  if (!url) return undefined;
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:'
+      ? parsed.toString()
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
