@@ -1,6 +1,7 @@
 import { app, type HttpRequest, type HttpResponseInit } from '@azure/functions';
 import { randomUUID } from 'crypto';
 import { resolveAuthenticatedUser } from '../auth';
+import { withErrorHandling } from '../http';
 import { getRecipeStore } from '../store';
 import type { Ingredient, Recipe, RecipeCategory, RecipeDifficulty, RecipeInput } from '../types';
 
@@ -112,7 +113,7 @@ app.http('health', {
   methods: ['GET'],
   authLevel: 'anonymous',
   route: 'health',
-  handler: async (request: HttpRequest) => {
+  handler: withErrorHandling('health', async (request: HttpRequest) => {
     const store = getRecipeStore();
     const user = await resolveAuthenticatedUser(request);
     return jsonResponse({
@@ -121,14 +122,14 @@ app.http('health', {
       authMode: 'entra-external-id',
       authenticated: user.isAuthenticated,
     });
-  },
+  }),
 });
 
 app.http('recipesList', {
   methods: ['GET'],
   authLevel: 'anonymous',
   route: 'recipes',
-  handler: async (request: HttpRequest) => {
+  handler: withErrorHandling('recipesList', async (request: HttpRequest) => {
     const user = await resolveAuthenticatedUser(request);
     if (!user.isAuthenticated) {
       return jsonResponse({ error: 'Please sign in to view your recipes.' }, 401);
@@ -162,14 +163,14 @@ app.http('recipesList', {
       user,
       recipes,
     });
-  },
+  }),
 });
 
 app.http('recipesGet', {
   methods: ['GET'],
   authLevel: 'anonymous',
   route: 'recipes/{id}',
-  handler: async (request: HttpRequest) => {
+  handler: withErrorHandling('recipesGet', async (request: HttpRequest) => {
     const user = await resolveAuthenticatedUser(request);
     if (!user.isAuthenticated) {
       return jsonResponse({ error: 'Authentication required.' }, 401);
@@ -183,14 +184,14 @@ app.http('recipesGet', {
     if (!recipe) return jsonResponse({ error: 'Recipe not found.' }, 404);
 
     return jsonResponse(recipe);
-  },
+  }),
 });
 
 app.http('recipesCreate', {
   methods: ['POST'],
   authLevel: 'anonymous',
   route: 'recipes',
-  handler: async (request: HttpRequest) => {
+  handler: withErrorHandling('recipesCreate', async (request: HttpRequest) => {
     const user = await resolveAuthenticatedUser(request);
     if (!user.isAuthenticated) {
       return jsonResponse({ error: 'Authentication required.' }, 401);
@@ -199,8 +200,12 @@ app.http('recipesCreate', {
     let body: RecipeInput;
     try {
       body = (await request.json()) as RecipeInput;
-    } catch {
-      return jsonResponse({ error: 'Invalid JSON body.' }, 400);
+    } catch (error) {
+      // request.json() delegates to Node's fetch Request.json(), which rejects with SyntaxError
+      // for a malformed or empty body: a client error, so 400 is the right answer. Anything
+      // else (body already read, stream aborted) is unexpected and goes to withErrorHandling.
+      if (error instanceof SyntaxError) return jsonResponse({ error: 'Invalid JSON body.' }, 400);
+      throw error;
     }
 
     if (!body?.title || !body.title.trim()) {
@@ -212,14 +217,14 @@ app.http('recipesCreate', {
     const saved = await store.upsert(recipe);
 
     return jsonResponse(saved, 201);
-  },
+  }),
 });
 
 app.http('recipesUpdate', {
   methods: ['PUT'],
   authLevel: 'anonymous',
   route: 'recipes/{id}',
-  handler: async (request: HttpRequest) => {
+  handler: withErrorHandling('recipesUpdate', async (request: HttpRequest) => {
     const user = await resolveAuthenticatedUser(request);
     if (!user.isAuthenticated) {
       return jsonResponse({ error: 'Authentication required.' }, 401);
@@ -231,8 +236,12 @@ app.http('recipesUpdate', {
     let body: RecipeInput;
     try {
       body = (await request.json()) as RecipeInput;
-    } catch {
-      return jsonResponse({ error: 'Invalid JSON body.' }, 400);
+    } catch (error) {
+      // request.json() delegates to Node's fetch Request.json(), which rejects with SyntaxError
+      // for a malformed or empty body: a client error, so 400 is the right answer. Anything
+      // else (body already read, stream aborted) is unexpected and goes to withErrorHandling.
+      if (error instanceof SyntaxError) return jsonResponse({ error: 'Invalid JSON body.' }, 400);
+      throw error;
     }
 
     const store = getRecipeStore();
@@ -246,14 +255,14 @@ app.http('recipesUpdate', {
 
     const saved = await store.upsert(updated);
     return jsonResponse(saved);
-  },
+  }),
 });
 
 app.http('recipesDelete', {
   methods: ['DELETE'],
   authLevel: 'anonymous',
   route: 'recipes/{id}',
-  handler: async (request: HttpRequest) => {
+  handler: withErrorHandling('recipesDelete', async (request: HttpRequest) => {
     const user = await resolveAuthenticatedUser(request);
     if (!user.isAuthenticated) {
       return jsonResponse({ error: 'Authentication required.' }, 401);
@@ -267,14 +276,14 @@ app.http('recipesDelete', {
     if (!deleted) return jsonResponse({ error: 'Recipe not found.' }, 404);
 
     return jsonResponse({ deleted: true, id });
-  },
+  }),
 });
 
 app.http('recipesImport', {
   methods: ['POST'],
   authLevel: 'anonymous',
   route: 'recipes/import',
-  handler: async (request: HttpRequest) => {
+  handler: withErrorHandling('recipesImport', async (request: HttpRequest) => {
     const user = await resolveAuthenticatedUser(request);
     if (!user.isAuthenticated) {
       return jsonResponse({ error: 'Authentication required.' }, 401);
@@ -283,8 +292,12 @@ app.http('recipesImport', {
     let payload: unknown;
     try {
       payload = await request.json();
-    } catch {
-      return jsonResponse({ error: 'Invalid JSON body.' }, 400);
+    } catch (error) {
+      // request.json() delegates to Node's fetch Request.json(), which rejects with SyntaxError
+      // for a malformed or empty body: a client error, so 400 is the right answer. Anything
+      // else (body already read, stream aborted) is unexpected and goes to withErrorHandling.
+      if (error instanceof SyntaxError) return jsonResponse({ error: 'Invalid JSON body.' }, 400);
+      throw error;
     }
 
     const rawList = Array.isArray(payload)
@@ -308,5 +321,5 @@ app.http('recipesImport', {
     }
 
     return jsonResponse({ importedCount: imported.length, recipes: imported }, 201);
-  },
+  }),
 });

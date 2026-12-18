@@ -27,9 +27,18 @@ export interface VerifiedEntraClaims {
 }
 
 const CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour (auto-refreshes earlier if an unknown `kid` arrives)
+/**
+ * Minimum time between two metadata/JWKS refresh attempts while a cache exists. The `kid` is
+ * attacker-controlled, so without this every request carrying an unseen `kid` would trigger
+ * two outbound fetches. Entra rotates keys on a scale of weeks, so 5 minutes of delay before a
+ * newly rotated key is picked up is harmless.
+ */
+const MIN_REFRESH_INTERVAL_MS = 5 * 60 * 1000;
 const CLOCK_SKEW_SECONDS = 60;
 
 let metadataCache: CachedMetadata | null = null;
+let lastRefreshAttemptAt = 0;
+let refreshInFlight: Promise<CachedMetadata> | null = null;
 
 function base64UrlDecode(input: string): string {
   return Buffer.from(input, 'base64url').toString('utf8');
@@ -117,24 +126,67 @@ async function fetchMetadata(authority: string): Promise<CachedMetadata> {
   };
 }
 
+function canRefresh(): boolean {
+  return Date.now() - lastRefreshAttemptAt >= MIN_REFRESH_INTERVAL_MS;
+}
+
+/** One fetch at a time: concurrent callers share the refresh already in progress. */
+function refreshMetadata(authority: string): Promise<CachedMetadata> {
+  if (!refreshInFlight) {
+    lastRefreshAttemptAt = Date.now();
+    refreshInFlight = fetchMetadata(authority)
+      .then((fresh) => {
+        metadataCache = fresh;
+        return fresh;
+      })
+      .finally(() => {
+        refreshInFlight = null;
+      });
+  }
+  return refreshInFlight;
+}
+
+/**
+ * Refreshes the metadata, falling back to the previous cache when the refresh fails
+ * (stale-if-error). Throws only when there is no cache at all: then no signature can be
+ * verified and the outage must surface as a server error, not as "signed out".
+ */
+async function loadMetadata(authority: string): Promise<CachedMetadata> {
+  try {
+    return await refreshMetadata(authority);
+  } catch (error) {
+    // fetchMetadata throws on a network failure, a non-2xx response or an unparseable body.
+    // With a previous cache those keys are still Entra's real keys, so carrying on with them
+    // is correct and stays fail-closed: every token is still signature-checked. Without a
+    // cache there is nothing to fall back on, so the error is rethrown unchanged.
+    if (!metadataCache) throw error;
+    // Read in Application Insights (console output is collected as traces in Azure Functions).
+    console.warn('Entra metadata refresh failed; using cached signing keys.', error);
+    return metadataCache;
+  }
+}
+
 async function getSigningKey(
   authority: string,
   kid: string
 ): Promise<{ key: ReturnType<typeof createPublicKey>; issuer: string } | null> {
-  const isStale = !metadataCache || Date.now() - metadataCache.fetchedAt > CACHE_TTL_MS;
-  if (isStale) {
-    metadataCache = await fetchMetadata(authority);
+  let metadata = metadataCache;
+  if (!metadata) {
+    metadata = await loadMetadata(authority);
+  } else if (Date.now() - metadata.fetchedAt > CACHE_TTL_MS && canRefresh()) {
+    metadata = await loadMetadata(authority);
   }
 
-  let key = metadataCache?.keys.get(kid);
-  if (!key) {
-    // Key rotation support: refresh JWKS once immediately when an unseen `kid` arrives.
-    metadataCache = await fetchMetadata(authority);
-    key = metadataCache.keys.get(kid);
+  let key = metadata.keys.get(kid);
+  if (!key && canRefresh()) {
+    // Key rotation support: refresh once for an unseen `kid`, but at most once per
+    // MIN_REFRESH_INTERVAL_MS, since the `kid` comes from the (untrusted) token.
+    metadata = await loadMetadata(authority);
+    key = metadata.keys.get(kid);
   }
 
-  if (!key || !metadataCache) return null;
-  return { key, issuer: metadataCache.issuer };
+  if (!key) return null;
+  return { key, issuer: metadata.issuer };
 }
 
 /**
@@ -142,7 +194,8 @@ async function getSigningKey(
  * against the tenant's live JWKS endpoint using Node's built-in `crypto` (zero extra deps).
  *
  * Returns null for any token that is malformed, unsigned, expired or for another
- * audience/issuer. Throws if the tenant's OIDC metadata or JWKS cannot be fetched, so an
+ * audience/issuer. Throws if the tenant's OIDC metadata or JWKS cannot be fetched and no
+ * previously fetched keys are cached, so an
  * Entra outage surfaces as a server error instead of silently treating every caller as
  * signed out. (crypto.verify returns false, not throws, on a malformed signature.)
  */

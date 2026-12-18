@@ -1,5 +1,6 @@
 import { app, type HttpRequest, type HttpResponseInit } from '@azure/functions';
 import { resolveAuthenticatedUser } from '../auth';
+import { withErrorHandling } from '../http';
 import { isEntraConfigured } from '../security';
 import { getRecipeStore } from '../store';
 
@@ -18,7 +19,7 @@ app.http('authStatus', {
   methods: ['GET'],
   authLevel: 'anonymous',
   route: 'auth/status',
-  handler: async (request: HttpRequest) => {
+  handler: withErrorHandling('authStatus', async (request: HttpRequest) => {
     const store = getRecipeStore();
     const user = await resolveAuthenticatedUser(request);
     return jsonResponse({
@@ -27,14 +28,14 @@ app.http('authStatus', {
       storage: store.backend,
       authenticated: user.isAuthenticated,
     });
-  },
+  }),
 });
 
 app.http('authMe', {
   methods: ['GET'],
   authLevel: 'anonymous',
   route: 'auth/me',
-  handler: async (request: HttpRequest) => {
+  handler: withErrorHandling('authMe', async (request: HttpRequest) => {
     const user = await resolveAuthenticatedUser(request);
     if (!user.isAuthenticated) {
       return jsonResponse({ error: 'Authentication required.' }, 401);
@@ -45,5 +46,5 @@ app.http('authMe', {
       storage: store.backend,
       user,
     });
-  },
+  }),
 });
