@@ -21,6 +21,9 @@ param entraApiAudience string = ''
 @description('App Service plan SKU for the API. F1 (Free) by default; B1 or higher enables Always On and health checks.')
 param appServiceSkuName string = 'F1'
 
+@description('Deploy Log Analytics + Application Insights and send the API\'s telemetry there. Off by default so the deployment cannot incur ingestion charges; turn on when you need traces, then off again.')
+param enableMonitoring bool = false
+
 var uniqueSuffix = uniqueString(resourceGroup().id)
 var cosmosAccountName = toLower('${appName}-cosmos-${uniqueSuffix}')
 var hostingPlanName = toLower('${appName}-plan-${uniqueSuffix}')
@@ -141,8 +144,12 @@ resource staticWebApp 'Microsoft.Web/staticSites@2023-12-01' = {
   }
 }
 
-// 4b. Log Analytics workspace + workspace-based Application Insights (Entra-only ingestion)
-resource logAnalytics 'Microsoft.OperationalInsights/workspaces@2023-09-01' = {
+// 4b. Log Analytics workspace + workspace-based Application Insights (Entra-only ingestion).
+// Only with enableMonitoring: ingestion beyond the free allowance is billed per GB, so by
+// default none of this exists and the API sends no telemetry (it skips it when
+// APPLICATIONINSIGHTS_CONNECTION_STRING is unset). App Service's own log stream and metrics
+// remain available either way.
+resource logAnalytics 'Microsoft.OperationalInsights/workspaces@2023-09-01' = if (enableMonitoring) {
   name: logAnalyticsName
   location: location
   properties: {
@@ -158,13 +165,13 @@ resource logAnalytics 'Microsoft.OperationalInsights/workspaces@2023-09-01' = {
 }
 
 // Local (instrumentation-key) ingestion is DISABLED (`DisableLocalAuth: true`); telemetry needs Entra auth.
-resource appInsights 'Microsoft.Insights/components@2020-02-02' = {
+resource appInsights 'Microsoft.Insights/components@2020-02-02' = if (enableMonitoring) {
   name: appInsightsName
   location: location
   kind: 'web'
   properties: {
     Application_Type: 'web'
-    WorkspaceResourceId: logAnalytics.id
+    WorkspaceResourceId: logAnalytics!.id
     IngestionMode: 'LogAnalytics'
     DisableLocalAuth: true
   }
@@ -196,7 +203,8 @@ resource webApp 'Microsoft.Web/sites@2024-04-01' = {
       // Cors__AllowedOrigins__0 below, limited to the Static Web App origin. App Service CORS
       // takes precedence over the app's and would silently disable it when both are set
       // (https://learn.microsoft.com/azure/app-service/app-service-web-tutorial-rest-api).
-      appSettings: [
+      // Telemetry settings are added only when the monitoring resources exist.
+      appSettings: concat([
         {
           name: 'Cosmos__Endpoint'
           value: cosmosAccount.properties.documentEndpoint
@@ -225,16 +233,17 @@ resource webApp 'Microsoft.Web/sites@2024-04-01' = {
           name: 'Cors__AllowedOrigins__0'
           value: 'https://${staticWebApp.properties.defaultHostname}'
         }
+      ], enableMonitoring ? [
         {
           // Connection string identifies the component only; ingestion is authorized by the identity below
           name: 'APPLICATIONINSIGHTS_CONNECTION_STRING'
-          value: appInsights.properties.ConnectionString
+          value: appInsights!.properties.ConnectionString
         }
         {
           name: 'APPLICATIONINSIGHTS_AUTHENTICATION_STRING'
           value: 'Authorization=AAD'
         }
-      ]
+      ] : [])
     }
   }
 }
@@ -259,7 +268,7 @@ resource scmBasicAuth 'Microsoft.Web/sites/basicPublishingCredentialsPolicies@20
 }
 
 // 6. RBAC Role Assignments (Passwordless Managed Identity -> Cosmos DB & Application Insights)
-resource appInsightsRoleAssignment 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+resource appInsightsRoleAssignment 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (enableMonitoring) {
   name: guid(appInsights.id, webApp.id, monitoringMetricsPublisherRoleId)
   scope: appInsights
   properties: {
