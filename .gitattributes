@@ -1,0 +1,33 @@
+# Line endings are settled here, for every clone and tool, whatever core.autocrlf says.
+# The repository stores text as LF; eol= only sets what a checkout writes.
+* text=auto
+
+# Unix tooling breaks on CRLF.
+*.sh text eol=lf
+.gitattributes text eol=lf
+.editorconfig text eol=lf
+
+# Windows-native scripts; .bat/.cmd misparse with LF.
+*.ps1 text eol=crlf
+*.psm1 text eol=crlf
+*.psd1 text eol=crlf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Visual Studio / .NET convention.
+*.cs text eol=crlf
+*.csproj text eol=crlf
+*.sln text eol=crlf
+*.slnx text eol=crlf
+*.props text eol=crlf
+
+# Never diffed or converted.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.webp binary
+*.woff binary
+*.woff2 binary
+*.pdf binary
