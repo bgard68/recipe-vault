@@ -2,13 +2,6 @@ import type { HttpRequest } from '@azure/functions';
 import { getBearerToken, isEntraConfigured, verifyEntraJwt } from './security';
 import type { ClientUser } from './types';
 
-interface StaticWebAppsPrincipal {
-  identityProvider?: string;
-  userId?: string;
-  userDetails?: string;
-  userRoles?: string[];
-}
-
 const ANONYMOUS_USER: ClientUser = {
   userId: '',
   email: '',
@@ -20,8 +13,12 @@ const ANONYMOUS_USER: ClientUser = {
 /**
  * Resolves the authenticated user strictly from verified identity sources:
  * 1. Microsoft Entra External ID RS256 Bearer JWT (verified via live JWKS endpoint).
- * 2. Optional Azure Static Web Apps Built-in Auth (`x-ms-client-principal`).
- * 3. Explicit local-only dev bypass when `LOCAL_DEV_AUTH_BYPASS=true` AND not in Azure prod.
+ * 2. Explicit local-only dev bypass when `LOCAL_DEV_AUTH_BYPASS=true` AND not in Azure prod.
+ *
+ * The `x-ms-client-principal` header is deliberately NOT trusted. This API runs as a
+ * standalone Function App that browsers call directly, so that header arrives straight
+ * from the caller and anyone could forge it to impersonate a user. Identity comes only
+ * from a signature-verified Entra token.
  */
 export async function resolveAuthenticatedUser(request: HttpRequest): Promise<ClientUser> {
   // 1. Primary: Microsoft Entra External ID Bearer JWT
@@ -40,27 +37,7 @@ export async function resolveAuthenticatedUser(request: HttpRequest): Promise<Cl
     };
   }
 
-  // 2. Optional secondary: Azure Static Web Apps Built-in Auth
-  const swaHeader = request.headers.get('x-ms-client-principal');
-  if (swaHeader) {
-    try {
-      const decoded = Buffer.from(swaHeader, 'base64').toString('utf8');
-      const principal = JSON.parse(decoded) as StaticWebAppsPrincipal;
-      if (principal.userId && principal.userRoles?.includes('authenticated')) {
-        return {
-          userId: `swa-${principal.userId}`,
-          email: principal.userDetails ?? '',
-          displayName: principal.userDetails || 'Chef',
-          identityProvider: 'swa',
-          isAuthenticated: true,
-        };
-      }
-    } catch {
-      // Ignore malformed principal header.
-    }
-  }
-
-  // 3. Explicit local-only development bypass (never active in Azure App Service/SWA prod)
+  // 2. Explicit local-only development bypass (never active in Azure App Service/SWA prod)
   const isAzureProd = Boolean(process.env.WEBSITE_SITE_NAME);
   if (!isAzureProd && process.env.LOCAL_DEV_AUTH_BYPASS === 'true') {
     return {

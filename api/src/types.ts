@@ -61,7 +61,7 @@ export interface ClientUser {
   userId: string;
   email: string;
   displayName: string;
-  identityProvider: 'entra-external-id' | 'swa' | 'local-dev' | 'none';
+  identityProvider: 'entra-external-id' | 'local-dev' | 'none';
   tokenExpiresAt?: string;
   isAuthenticated: boolean;
 }
