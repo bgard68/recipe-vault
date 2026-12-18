@@ -1,0 +1,59 @@
+namespace RecipeVault.WebApi.Hosting;
+
+/// <summary>
+/// CORS for the browser SPA, from <c>Cors:AllowedOrigins</c> only (an array, or one comma-separated
+/// string). No origins configured means no cross-origin access, which is right for local
+/// development behind the Vite proxy. A wildcard is accepted in Development only; anywhere else
+/// it stops the app at startup rather than silently opening the API to every site.
+/// </summary>
+internal static class CorsSetup
+{
+    public static IServiceCollection AddRecipeVaultCors(
+        this IServiceCollection services,
+        IConfiguration configuration,
+        IHostEnvironment environment)
+    {
+        var origins = ReadOrigins(configuration.GetSection("Cors:AllowedOrigins"));
+        if (origins.Length == 0)
+        {
+            return services.AddCors();
+        }
+
+        var wildcard = origins.Contains("*");
+        if (wildcard && !environment.IsDevelopment())
+        {
+            throw new InvalidOperationException(
+                "Cors:AllowedOrigins contains '*', which is only allowed in Development. List the exact origins instead.");
+        }
+
+        return services.AddCors(cors => cors.AddDefaultPolicy(policy =>
+        {
+            if (wildcard)
+            {
+                policy.AllowAnyOrigin();
+            }
+            else
+            {
+                policy.WithOrigins(origins);
+            }
+
+            policy.WithMethods("GET", "POST", "PUT", "DELETE")
+                .WithHeaders("Authorization", "Content-Type")
+                .SetPreflightMaxAge(TimeSpan.FromMinutes(10));
+        }));
+    }
+
+    private static string[] ReadOrigins(IConfigurationSection section)
+    {
+        var children = section.GetChildren().ToList();
+        var values = children.Count > 0
+            ? children.Select(c => c.Value ?? string.Empty)
+            : (section.Value ?? string.Empty).Split(',');
+
+        return values
+            .Select(v => v.Trim().TrimEnd('/'))
+            .Where(v => v.Length > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+    }
+}

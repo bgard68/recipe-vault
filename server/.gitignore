@@ -1,0 +1,11 @@
+# Build outputs
+bin/
+obj/
+TestResults/
+
+# Local JSON recipe store (used when Cosmos:Endpoint is unset)
+.data/
+
+# Per-developer settings: copy appsettings.Development.example.json. Holds no secrets either way
+# (Entra IDs are public identifiers; Cosmos uses Entra RBAC, no keys), but stays out of git.
+src/RecipeVault.WebApi/appsettings.Development.json

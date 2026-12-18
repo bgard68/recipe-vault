@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="../RecipeVault.Application/RecipeVault.Application.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Azure.Identity" Version="1.21.0" />
+    <PackageReference Include="Microsoft.Azure.Cosmos" Version="3.65.0" />
+    <PackageReference Include="Microsoft.Extensions.Options.ConfigurationExtensions" Version="10.0.16" />
+    <!-- Microsoft.Azure.Cosmos requires an explicit Newtonsoft.Json reference (its build check fails
+         without one). Recipes are serialized with System.Text.Json; this only satisfies the SDK. -->
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="LocalFile/seed-recipes.json" LogicalName="RecipeVault.Infrastructure.LocalFile.seed-recipes.json" />
+  </ItemGroup>
+
+</Project>

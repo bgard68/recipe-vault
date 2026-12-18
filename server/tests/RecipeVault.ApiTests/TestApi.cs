@@ -1,0 +1,109 @@
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Testing;
+using RecipeVault.Application.Recipes;
+using RecipeVault.Tests;
+
+namespace RecipeVault.ApiTests;
+
+/// <summary>
+/// The whole API in process (the real Program) over an in-memory recipe store. Every setting the
+/// tests depend on is given explicitly through an in-memory configuration source, which is added
+/// last and so overrides any appsettings file -- including a developer's local
+/// appsettings.Development.json. Settings Program reads before the host is built (CORS) go
+/// through <see cref="HostSettings"/> instead.
+/// </summary>
+internal sealed class TestApi : IDisposable
+{
+    private readonly WebApplicationFactory<Program> _factory;
+
+    private TestApi(
+        string environment,
+        IReadOnlyDictionary<string, string?> settings,
+        IReadOnlyDictionary<string, string>? hostSettings,
+        FakeEntraTenant? tenant,
+        Action<IServiceCollection>? services)
+    {
+        var configuration = new Dictionary<string, string?>
+        {
+            ["LocalDevAuth:Enabled"] = "false",
+            ["Entra:Authority"] = "",
+            ["Entra:ClientId"] = "",
+            ["Entra:ApiAudience"] = "",
+            ["Cosmos:Endpoint"] = "",
+            ["WEBSITE_SITE_NAME"] = "",
+        };
+        foreach (var (key, value) in settings)
+        {
+            configuration[key] = value;
+        }
+
+        _factory = new WebApplicationFactory<Program>().WithWebHostBuilder(host =>
+        {
+            host.UseEnvironment(environment);
+            foreach (var (key, value) in hostSettings ?? new Dictionary<string, string>())
+            {
+                host.UseSetting(key, value);
+            }
+
+            host.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(configuration));
+            host.ConfigureTestServices(s =>
+            {
+                s.RemoveAll<IRecipeRepository>();
+                s.AddSingleton<IRecipeRepository>(Repository);
+                s.AddLogging(logging => logging.AddFakeLogging());
+                if (tenant is not null)
+                {
+                    s.Configure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, jwt => jwt.BackchannelHttpHandler = tenant);
+                }
+
+                services?.Invoke(s);
+            });
+        });
+        Client = _factory.CreateClient();
+    }
+
+    public InMemoryRecipeRepository Repository { get; } = new();
+
+    public HttpClient Client { get; }
+
+    public FakeLogCollector Logs => _factory.Services.GetFakeLogCollector();
+
+    public IServiceProvider Services => _factory.Services;
+
+    /// <summary>Development with the sign-in bypass on: every request is the local dev user.</summary>
+    public static TestApi LocalDev(params (string Key, string? Value)[] settings) =>
+        Create(Environments.Development, [("LocalDevAuth:Enabled", "true"), .. settings]);
+
+    public static TestApi Create(string environment, params (string Key, string? Value)[] settings) =>
+        new(environment, settings.ToDictionary(s => s.Key, s => s.Value), null, null, null);
+
+    public static TestApi WithEntra(FakeEntraTenant tenant, string environment = "Production", params (string Key, string? Value)[] settings) =>
+        new(
+            environment,
+            new[] { ("Entra:Authority", (string?)FakeEntraTenant.Authority), ("Entra:ClientId", FakeEntraTenant.ClientId) }
+                .Concat(settings)
+                .ToDictionary(s => s.Item1, s => s.Item2),
+            null,
+            tenant,
+            null);
+
+    public static TestApi HostSettings(string environment, params (string Key, string Value)[] hostSettings) =>
+        new(environment, new Dictionary<string, string?>(), hostSettings.ToDictionary(s => s.Key, s => s.Value), null, null);
+
+    public void Dispose()
+    {
+        Client.Dispose();
+        _factory.Dispose();
+    }
+
+    public IReadOnlyList<FakeLogRecord> ErrorLogs() =>
+        Logs.GetSnapshot().Where(r => r.Level >= LogLevel.Error).ToList();
+}

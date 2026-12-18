@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="../RecipeVault.Domain/RecipeVault.Domain.csproj" />
+  </ItemGroup>
+
+</Project>
