@@ -1,0 +1,73 @@
+name: CI
+
+# The gate. Runs on every push and pull request to main, and is also called by both deploy
+# workflows (workflow_call) so "the build passed" means the same thing everywhere.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  # github.workflow differs when called from a deploy, so a deploy's gate run does not cancel
+  # (or get cancelled by) the standalone CI run for the same ref.
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  frontend:
+    name: Frontend build (Vite)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # No later step pushes with the job token; keep it out of .git/config.
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install
+        run: npm ci --no-audit --no-fund
+
+      # `npm run build` type-checks (tsc --noEmit) before bundling.
+      - name: Build (type-check + bundle)
+        run: npm run build
+
+  api:
+    name: API tests (Azure Functions)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: api
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # No later step pushes with the job token; keep it out of .git/config.
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+
+      - name: Install
+        run: npm ci --no-audit --no-fund
+
+      # `npm test` compiles with tsc and then runs node --test.
+      - name: Test
+        run: npm test

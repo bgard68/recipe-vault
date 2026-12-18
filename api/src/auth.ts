@@ -13,7 +13,8 @@ const ANONYMOUS_USER: ClientUser = {
 /**
  * Resolves the authenticated user strictly from verified identity sources:
  * 1. Microsoft Entra External ID RS256 Bearer JWT (verified via live JWKS endpoint).
- * 2. Explicit local-only dev bypass when `LOCAL_DEV_AUTH_BYPASS=true` AND not in Azure prod.
+ * 2. Explicit local-only dev bypass when `LOCAL_DEV_AUTH_BYPASS=true` AND
+ *    `AZURE_FUNCTIONS_ENVIRONMENT=Development` AND not on an Azure host.
  *
  * The `x-ms-client-principal` header is deliberately NOT trusted. This API runs as a
  * standalone Function App that browsers call directly, so that header arrives straight

@@ -26,6 +26,8 @@ var functionAppName = toLower('${appName}-api-${uniqueSuffix}')
 var swaName = toLower('${appName}-web-${uniqueSuffix}')
 var databaseName = 'RecipeVaultDb'
 var containerName = 'Recipes'
+// Blob container that holds the Flex Consumption deployment package (read via managed identity, no keys)
+var deploymentContainerName = 'app-package-${take(functionAppName, 32)}'
 
 // Built-in RBAC role definition IDs (zero passwords, zero keys, zero connection strings)
 var storageBlobDataOwnerRoleId = 'b7e6dc6d-f1e8-4753-8033-0f276bb0955b'
@@ -117,13 +119,26 @@ resource storageAccount 'Microsoft.Storage/storageAccounts@2023-05-01' = {
   }
 }
 
-// 3. Azure Functions Consumption Plan (1M free executions/mo) with Managed Identity
-resource hostingPlan 'Microsoft.Web/serverfarms@2023-12-01' = {
+resource blobService 'Microsoft.Storage/storageAccounts/blobServices@2023-05-01' = {
+  parent: storageAccount
+  name: 'default'
+}
+
+resource deploymentContainer 'Microsoft.Storage/storageAccounts/blobServices/containers@2023-05-01' = {
+  parent: blobService
+  name: deploymentContainerName
+  properties: {
+    publicAccess: 'None'
+  }
+}
+
+// 3. Azure Functions Flex Consumption Plan (Linux only, one app per plan) with Managed Identity
+resource hostingPlan 'Microsoft.Web/serverfarms@2024-04-01' = {
   name: hostingPlanName
   location: location
   sku: {
-    name: 'Y1'
-    tier: 'Dynamic'
+    name: 'FC1'
+    tier: 'FlexConsumption'
   }
   kind: 'functionapp'
   properties: {
@@ -150,7 +165,7 @@ resource staticWebApp 'Microsoft.Web/staticSites@2023-12-01' = {
 }
 
 // 5. Keyless Azure Functions API (System-Assigned Managed Identity — zero secrets in app settings)
-resource functionApp 'Microsoft.Web/sites@2023-12-01' = {
+resource functionApp 'Microsoft.Web/sites@2024-04-01' = {
   name: functionAppName
   location: location
   kind: 'functionapp,linux'
@@ -160,9 +175,27 @@ resource functionApp 'Microsoft.Web/sites@2023-12-01' = {
   properties: {
     serverFarmId: hostingPlan.id
     httpsOnly: true
+    functionAppConfig: {
+      deployment: {
+        storage: {
+          type: 'blobContainer'
+          value: '${storageAccount.properties.primaryEndpoints.blob}${deploymentContainer.name}'
+          authentication: {
+            type: 'SystemAssignedIdentity'
+          }
+        }
+      }
+      scaleAndConcurrency: {
+        maximumInstanceCount: 100
+        instanceMemoryMB: 2048
+      }
+      // Flex Consumption supports Node.js 22/24 (20 is not offered on Flex)
+      runtime: {
+        name: 'node'
+        version: '22'
+      }
+    }
     siteConfig: {
-      linuxFxVersion: 'NODE|20'
-      ftpsState: 'Disabled'
       minTlsVersion: '1.2'
       cors: {
         allowedOrigins: [
@@ -174,14 +207,6 @@ resource functionApp 'Microsoft.Web/sites@2023-12-01' = {
         {
           name: 'AzureWebJobsStorage__accountName'
           value: storageAccount.name
-        }
-        {
-          name: 'FUNCTIONS_EXTENSION_VERSION'
-          value: '~4'
-        }
-        {
-          name: 'FUNCTIONS_WORKER_RUNTIME'
-          value: 'node'
         }
         {
           name: 'COSMOS_ENDPOINT'
@@ -256,6 +281,6 @@ resource cosmosRoleAssignment 'Microsoft.DocumentDB/databaseAccounts/sqlRoleAssi
 output staticWebAppName string = staticWebApp.name
 output staticWebAppUrl string = 'https://${staticWebApp.properties.defaultHostname}'
 output functionAppName string = functionApp.name
-output functionAppUrl string = 'https://${functionApp.properties.defaultHostname}'
+output functionAppUrl string = 'https://${functionApp.properties.defaultHostName}'
 output cosmosAccountName string = cosmosAccount.name
 output cosmosEndpoint string = cosmosAccount.properties.documentEndpoint

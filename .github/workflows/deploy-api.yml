@@ -1,0 +1,115 @@
+name: Deploy API
+
+# Fires ONLY for changes that can affect the deployed API. `paths` is an allowlist, so a
+# frontend-only or docs-only commit does not match and no deployment runs. The API deploys to a
+# standalone Flex Consumption Function App, not as Static Web Apps' built-in API.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'api/**'
+      - '.github/workflows/deploy-api.yml'
+      - '.github/workflows/ci.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-api
+  cancel-in-progress: false
+
+jobs:
+  # The gate: a frontend build failure or an API test failure stops the deployment.
+  ci:
+    name: CI
+    uses: ./.github/workflows/ci.yml
+
+  deploy:
+    name: Build and deploy the API
+    needs: ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production
+    # No stored Azure credential: id-token lets the job exchange a short-lived GitHub OIDC
+    # token for an Azure one. contents:read is all the checkout needs.
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      APP_NAME: ${{ vars.AZURE_FUNCTIONAPP_NAME }}
+    defaults:
+      run:
+        working-directory: api
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # No later step pushes with the job token; keep it out of .git/config.
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+
+      - name: Check the app name is set
+        run: |
+          test -n "$APP_NAME" || { echo "::error::Actions variable AZURE_FUNCTIONAPP_NAME is not set"; exit 1; }
+
+      - name: Install
+        run: npm ci --no-audit --no-fund
+
+      - name: Build
+        run: npm run build
+
+      - name: Drop dev dependencies
+        run: npm prune --omit=dev
+
+      # Stage only what the Functions host runs, OUTSIDE the workspace, so the package cannot
+      # pick up TypeScript sources, tests, local.settings files or git metadata.
+      - name: Stage the deployment package
+        run: |
+          pkg="${{ runner.temp }}/api-package"
+          mkdir -p "$pkg"
+          cp -R host.json package.json package-lock.json dist node_modules "$pkg"/
+          test -f "$pkg/dist/index.js" || { echo "::error::dist/index.js missing (package.json main)"; exit 1; }
+          if find "$pkg" -path "$pkg/node_modules" -prune -o \( -name 'local.settings*.json' -o -name '.env*' -o -name '*.ts' \) -print | grep -q .; then
+            echo "::error::Deployment package contains files that must never be deployed"
+            exit 1
+          fi
+          echo "Staged $(find "$pkg" -type f | wc -l) files"
+
+      - name: Azure login (OIDC - no stored credential)
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Deploy to the Function App
+        uses: Azure/functions-action@c5060b3b8bb1ebbcb531abd00c822ecbaa8ea656 # v1.5.7
+        with:
+          app-name: ${{ env.APP_NAME }}
+          package: ${{ runner.temp }}/api-package
+          sku: flexconsumption
+
+      # Fails the job unless the deployed app answers 200 on its health route. Retries cover the
+      # cold start after a Flex Consumption deployment.
+      - name: Health check
+        run: |
+          # Ask Azure for the real hostname: newer Flex Consumption apps can get a hashed default
+          # hostname, so <app>.azurewebsites.net is not guaranteed.
+          host=$(az functionapp list --query "[?name=='${APP_NAME}'].defaultHostName | [0]" -o tsv)
+          test -n "$host" || { echo "::error::Function App '${APP_NAME}' not found for this identity"; exit 1; }
+          url="https://${host}/api/health"
+          for i in $(seq 1 20); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$url") || code="curl-error-$?"
+            if [ "$code" = "200" ]; then echo "healthy ($url)"; exit 0; fi
+            echo "  $code (attempt $i/20)"
+            sleep 6
+          done
+          echo "::error::$url did not return 200"
+          exit 1

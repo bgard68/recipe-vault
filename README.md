@@ -9,7 +9,7 @@ A personal recipe web app designed with a **zero-secret, keyless Azure architect
 | **User Login & Token Rotation** | **Microsoft Entra External ID** (50,000 MAU/mo free) | Handles sign-up, email passcode/password/social login, MFA, and auto-rotated RS256 JWKS signing keys. Zero passwords exist in your app or DB. |
 | **Browser Token Handling** | **MSAL (`@azure/msal-browser`)** | Uses `cacheLocation: 'memoryStorage'` — tokens live **strictly in RAM** and are never written to `localStorage` or `sessionStorage`. |
 | **Frontend Hosting** | **Azure Static Web Apps (Free)** | Static assets + SSL only; holds only public OAuth identifiers (no client secret). |
-| **API Runtime** | **Azure Functions Consumption (Y1)** (1M exec/mo free) | Uses a **System-Assigned Managed Identity** (`DefaultAzureCredential`). Validates Entra RS256 JWTs against live JWKS using Node built-in `crypto`. |
+| **API Runtime** | **Azure Functions Flex Consumption (FC1)**, Node 22 (free monthly grant; check current pricing) | Uses a **System-Assigned Managed Identity** (`DefaultAzureCredential`). Validates Entra RS256 JWTs against live JWKS using Node built-in `crypto`. |
 | **Database** | **Azure Cosmos DB for NoSQL (Free Tier)** | `disableLocalAuth: true` **disables primary/secondary keys at the platform level**. Access is granted solely via Cosmos DB RBAC (**Built-in Data Contributor**) to the Function App's Managed Identity. One container: `Recipes` (`/userId`). |
 | **Host Storage** | **Azure Storage (`Standard_LRS`)** | `allowSharedKeyAccess: false` **disables storage account keys**. Connected via identity-based `AzureWebJobsStorage__accountName` + RBAC roles. |
 
@@ -61,9 +61,15 @@ Without Entra configured, the app opens a **Local Preview Mode** (sample recipes
        entraAuthority="https://<tenant-subdomain>.ciamlogin.com/<tenant-id>/v2.0" `
        entraClientId="<your-spa-client-id>"
    ```
-3. Deploy the Function App code from `api/` (e.g., `func azure functionapp publish <functionAppName>`).
-4. Set `VITE_API_BASE_URL` to the deployed `functionAppUrl` output plus your public `VITE_ENTRA_*` values when building the Static Web App.
-5. Add your deployed `https://<staticWebAppUrl>` as a SPA Redirect URI in your Entra External ID App Registration.
+3. Deploy with GitHub Actions (one deployment path: the API is a standalone Flex Consumption Function App, never Static Web Apps' built-in API):
+   - `.github/workflows/ci.yml` builds the frontend and runs the API tests; both deploy workflows wait for it.
+   - `.github/workflows/deploy-web.yml` builds the SPA and uploads only `dist/` to the Static Web App (`skip_api_build: true`).
+   - `.github/workflows/deploy-api.yml` signs in to Azure with **OIDC (no stored Azure credential)**, deploys `api/`, then checks `/api/health`.
+   - Repository **variables** (public, inlined into the browser bundle): `VITE_API_BASE_URL` (the `functionAppUrl` output), `VITE_ENTRA_CLIENT_ID`, `VITE_ENTRA_AUTHORITY`, `VITE_ENTRA_KNOWN_AUTHORITY`, `VITE_ENTRA_API_SCOPE`, `AZURE_FUNCTIONAPP_NAME`.
+   - Repository **secrets**: `AZURE_STATIC_WEB_APPS_API_TOKEN`, plus `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` for an identity with a GitHub federated credential and deploy rights on the Function App.
+4. Add your deployed `https://<staticWebAppUrl>` as a SPA Redirect URI in your Entra External ID App Registration.
+
+The local dev sign-in bypass works only when `LOCAL_DEV_AUTH_BYPASS=true` **and** `AZURE_FUNCTIONS_ENVIRONMENT=Development` (both in `api/local.settings.example.json`) **and** the API is not running on an Azure host.
 
 ## Compromise Recovery
 - **Revoke a user across all devices:** In **Microsoft Entra External ID → Users → Revoke sessions** (or Microsoft Graph `POST /users/{id}/revokeSignInSessions`). Recipes stay untouched in Cosmos DB under `/userId`.
