@@ -39,7 +39,7 @@ import {
 
 const STORAGE_LABELS: Record<StorageMode, string> = {
   cosmos: 'Azure Cosmos DB (Free Tier)',
-  'local-file': 'Local Functions API',
+  'local-file': 'Local API',
   'browser-local': 'Local Browser Mode',
 };
 

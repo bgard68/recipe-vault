@@ -9,9 +9,8 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "lint": "eslint --max-warnings 0 .",
-    "api:install": "npm --prefix api install",
-    "api:build": "npm --prefix api run build",
-    "api:start": "npm --prefix api run start",
+    "api:start": "dotnet run --project server/src/RecipeVault.WebApi",
+    "api:test": "dotnet test server/RecipeVault.slnx",
     "swa:start": "npx @azure/static-web-apps-cli start"
   },
   "dependencies": {
