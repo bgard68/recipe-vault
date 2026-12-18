@@ -37,9 +37,15 @@ export async function resolveAuthenticatedUser(request: HttpRequest): Promise<Cl
     };
   }
 
-  // 2. Explicit local-only development bypass (never active in Azure App Service/SWA prod)
-  const isAzureProd = Boolean(process.env.WEBSITE_SITE_NAME);
-  if (!isAzureProd && process.env.LOCAL_DEV_AUTH_BYPASS === 'true') {
+  // 2. Explicit local-only development bypass. All three conditions must hold, so a
+  //    stray LOCAL_DEV_AUTH_BYPASS=true on a hosted deployment cannot open the API:
+  //    - the bypass flag itself;
+  //    - AZURE_FUNCTIONS_ENVIRONMENT=Development, which only local.settings.json sets
+  //      (infra/main.bicep never sets it);
+  //    - no WEBSITE_SITE_NAME, which Azure App Service and Functions hosts set.
+  const isAzureHost = Boolean(process.env.WEBSITE_SITE_NAME);
+  const isLocalDevelopment = process.env.AZURE_FUNCTIONS_ENVIRONMENT === 'Development';
+  if (!isAzureHost && isLocalDevelopment && process.env.LOCAL_DEV_AUTH_BYPASS === 'true') {
     return {
       userId: 'local-dev-user',
       email: 'local@recipevault.localhost',

@@ -9,6 +9,7 @@
     "ENTRA_AUTHORITY": "",
     "ENTRA_CLIENT_ID": "",
     "ENTRA_API_AUDIENCE": "",
+    "AZURE_FUNCTIONS_ENVIRONMENT": "Development",
     "LOCAL_DEV_AUTH_BYPASS": "true"
   },
   "Host": {
