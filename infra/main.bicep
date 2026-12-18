@@ -24,6 +24,8 @@ var storageAccountName = take(toLower(replace('${appName}st${uniqueSuffix}', '-'
 var hostingPlanName = toLower('${appName}-plan-${uniqueSuffix}')
 var functionAppName = toLower('${appName}-api-${uniqueSuffix}')
 var swaName = toLower('${appName}-web-${uniqueSuffix}')
+var logAnalyticsName = toLower('${appName}-logs-${uniqueSuffix}')
+var appInsightsName = toLower('${appName}-ai-${uniqueSuffix}')
 var databaseName = 'RecipeVaultDb'
 var containerName = 'Recipes'
 // Blob container that holds the Flex Consumption deployment package (read via managed identity, no keys)
@@ -34,6 +36,7 @@ var storageBlobDataOwnerRoleId = 'b7e6dc6d-f1e8-4753-8033-0f276bb0955b'
 var storageQueueDataContributorRoleId = '974c5e8b-45b9-4653-ba55-5f855dd0fb88'
 var storageTableDataContributorRoleId = '0a9a7e1f-b9d0-4cc4-a60d-0319b160aaa3'
 var cosmosDataContributorRoleId = '00000000-0000-0000-0000-000000000002'
+var monitoringMetricsPublisherRoleId = '3913510d-42f4-4e42-8a64-420c390055eb'
 
 // 1. Azure Cosmos DB for NoSQL — Free Tier (1,000 RU/s & 25 GB free)
 // Local key-based authentication is DISABLED (`disableLocalAuth: true`).
@@ -164,6 +167,35 @@ resource staticWebApp 'Microsoft.Web/staticSites@2023-12-01' = {
   }
 }
 
+// 4b. Log Analytics workspace + workspace-based Application Insights (Entra-only ingestion)
+resource logAnalytics 'Microsoft.OperationalInsights/workspaces@2023-09-01' = {
+  name: logAnalyticsName
+  location: location
+  properties: {
+    sku: {
+      name: 'PerGB2018'
+    }
+    retentionInDays: 30
+    // Hard daily ingestion cap (whole GB; the type is int) to keep costs near the free allowance
+    workspaceCapping: {
+      dailyQuotaGb: 1
+    }
+  }
+}
+
+// Local (instrumentation-key) ingestion is DISABLED (`DisableLocalAuth: true`); telemetry needs Entra auth.
+resource appInsights 'Microsoft.Insights/components@2020-02-02' = {
+  name: appInsightsName
+  location: location
+  kind: 'web'
+  properties: {
+    Application_Type: 'web'
+    WorkspaceResourceId: logAnalytics.id
+    IngestionMode: 'LogAnalytics'
+    DisableLocalAuth: true
+  }
+}
+
 // 5. Keyless Azure Functions API (System-Assigned Managed Identity — zero secrets in app settings)
 resource functionApp 'Microsoft.Web/sites@2024-04-01' = {
   name: functionAppName
@@ -232,12 +264,21 @@ resource functionApp 'Microsoft.Web/sites@2024-04-01' = {
           name: 'ENTRA_API_AUDIENCE'
           value: !empty(entraApiAudience) ? entraApiAudience : entraClientId
         }
+        {
+          // Connection string identifies the component only; ingestion is authorized by the identity below
+          name: 'APPLICATIONINSIGHTS_CONNECTION_STRING'
+          value: appInsights.properties.ConnectionString
+        }
+        {
+          name: 'APPLICATIONINSIGHTS_AUTHENTICATION_STRING'
+          value: 'Authorization=AAD'
+        }
       ]
     }
   }
 }
 
-// 6. RBAC Role Assignments (Passwordless Managed Identity -> Storage & Cosmos DB)
+// 6. RBAC Role Assignments (Passwordless Managed Identity -> Storage, Cosmos DB & Application Insights)
 resource blobRoleAssignment 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
   name: guid(storageAccount.id, functionApp.id, storageBlobDataOwnerRoleId)
   scope: storageAccount
@@ -265,6 +306,16 @@ resource tableRoleAssignment 'Microsoft.Authorization/roleAssignments@2022-04-01
     principalId: functionApp.identity.principalId
     principalType: 'ServicePrincipal'
     roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', storageTableDataContributorRoleId)
+  }
+}
+
+resource appInsightsRoleAssignment 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(appInsights.id, functionApp.id, monitoringMetricsPublisherRoleId)
+  scope: appInsights
+  properties: {
+    principalId: functionApp.identity.principalId
+    principalType: 'ServicePrincipal'
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', monitoringMetricsPublisherRoleId)
   }
 }
 
