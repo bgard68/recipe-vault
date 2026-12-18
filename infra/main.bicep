@@ -33,7 +33,6 @@ var deploymentContainerName = 'app-package-${take(functionAppName, 32)}'
 
 // Built-in RBAC role definition IDs (zero passwords, zero keys, zero connection strings)
 var storageBlobDataOwnerRoleId = 'b7e6dc6d-f1e8-4753-8033-0f276bb0955b'
-var storageQueueDataContributorRoleId = '974c5e8b-45b9-4653-ba55-5f855dd0fb88'
 var storageTableDataContributorRoleId = '0a9a7e1f-b9d0-4cc4-a60d-0319b160aaa3'
 var cosmosDataContributorRoleId = '00000000-0000-0000-0000-000000000002'
 var monitoringMetricsPublisherRoleId = '3913510d-42f4-4e42-8a64-420c390055eb'
@@ -278,7 +277,34 @@ resource functionApp 'Microsoft.Web/sites@2024-04-01' = {
   }
 }
 
+// Basic-auth (username/password) publishing is turned off for both FTP and the SCM site
+// (Web Deploy, Git). Deployments go through GitHub Actions with OIDC, which these do not
+// affect. See https://learn.microsoft.com/azure/app-service/configure-basic-auth-disable
+// (Flex Consumption's own docs do not mention these policies; unproven until first deploy.)
+resource ftpBasicAuth 'Microsoft.Web/sites/basicPublishingCredentialsPolicies@2024-04-01' = {
+  parent: functionApp
+  name: 'ftp'
+  properties: {
+    allow: false
+  }
+}
+
+resource scmBasicAuth 'Microsoft.Web/sites/basicPublishingCredentialsPolicies@2024-04-01' = {
+  parent: functionApp
+  name: 'scm'
+  properties: {
+    allow: false
+  }
+}
+
 // 6. RBAC Role Assignments (Passwordless Managed Identity -> Storage, Cosmos DB & Application Insights)
+// Storage roles follow the documented minimum for identity-based host storage
+// (https://learn.microsoft.com/azure/azure-functions/manage-connections?pivots=functions-auth-identity&tabs=host):
+// - Blob Data Owner on the account: the host keeps its own blobs (keys, leases) there, and the
+//   deployment package container is in the same account. Not narrowed: Owner is the minimum.
+// - Table Data Contributor: the host writes diagnostic events; without it it logs warnings.
+// - No Queue Data Contributor: only blob triggers and Durable Functions need it, and this API
+//   has HTTP triggers only. Add it back if either is introduced.
 resource blobRoleAssignment 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
   name: guid(storageAccount.id, functionApp.id, storageBlobDataOwnerRoleId)
   scope: storageAccount
@@ -286,16 +312,6 @@ resource blobRoleAssignment 'Microsoft.Authorization/roleAssignments@2022-04-01'
     principalId: functionApp.identity.principalId
     principalType: 'ServicePrincipal'
     roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', storageBlobDataOwnerRoleId)
-  }
-}
-
-resource queueRoleAssignment 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
-  name: guid(storageAccount.id, functionApp.id, storageQueueDataContributorRoleId)
-  scope: storageAccount
-  properties: {
-    principalId: functionApp.identity.principalId
-    principalType: 'ServicePrincipal'
-    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', storageQueueDataContributorRoleId)
   }
 }
 
