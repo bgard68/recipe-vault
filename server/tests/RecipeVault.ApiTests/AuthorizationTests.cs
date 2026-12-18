@@ -1,0 +1,125 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Security.Claims;
+using System.Text;
+using System.Text.Json;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Authorization.Policy;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
+using RecipeVault.Application.Recipes;
+using RecipeVault.Tests;
+using RecipeVault.WebApi.Auth;
+using Xunit;
+
+namespace RecipeVault.ApiTests;
+
+/// <summary>
+/// Sign-in is required by default (a fallback policy), so an endpoint added later without a
+/// thought for auth is closed, not open; and concurrent updates answer 409/404 instead of losing
+/// a change or resurrecting a deleted recipe.
+/// </summary>
+public sealed class AuthorizationTests : IDisposable
+{
+    private readonly TestApi _api = TestApi.LocalDev();
+
+    public void Dispose() => _api.Dispose();
+
+    [Fact]
+    public async Task Every_endpoint_but_health_and_auth_status_requires_a_signed_in_user()
+    {
+        var endpoints = _api.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>().ToList();
+        var provider = _api.Services.GetRequiredService<IAuthorizationPolicyProvider>();
+        Assert.Same(AuthorizationSetup.SignedInUserPolicy, await provider.GetFallbackPolicyAsync());
+
+        var anonymous = endpoints.Where(e => e.Metadata.GetMetadata<IAllowAnonymous>() is not null).ToList();
+        Assert.Equal(["/api/auth/status", "/api/health"], anonymous.Select(e => e.RoutePattern.RawText).Order());
+
+        var protectedEndpoints = endpoints.Except(anonymous).ToList();
+        Assert.Contains(protectedEndpoints, e => e.RoutePattern.RawText == "/api/auth/me");
+        Assert.True(protectedEndpoints.Count >= 7, $"Expected the recipe routes too, found {protectedEndpoints.Count}.");
+        foreach (var endpoint in protectedEndpoints)
+        {
+            // The same combination the authorization middleware makes for the endpoint.
+            var policy = await AuthorizationPolicy.CombineAsync(
+                provider,
+                endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>(),
+                endpoint.Metadata.GetOrderedMetadata<AuthorizationPolicy>());
+
+            Assert.NotNull(policy);
+            Assert.All(AuthorizationSetup.SignedInUserPolicy.Requirements, r => Assert.Contains(r, policy.Requirements));
+        }
+    }
+
+    [Fact]
+    public async Task An_authenticated_principal_without_a_user_id_gets_the_401_not_a_403()
+    {
+        var context = NewContext(new ClaimsPrincipal(new ClaimsIdentity([new Claim("name", "No Id")], "test")));
+
+        await Handle(context, PolicyAuthorizationResult.Forbid());
+
+        Assert.Equal(StatusCodes.Status401Unauthorized, context.Response.StatusCode);
+        Assert.Equal("{\"error\":\"Authentication required.\"}", BodyOf(context));
+    }
+
+    [Fact]
+    public async Task A_signed_in_user_who_is_refused_gets_a_json_403()
+    {
+        var context = NewContext(new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClientUser.ObjectIdClaim, "u-1")], "test")));
+
+        await Handle(context, PolicyAuthorizationResult.Forbid());
+
+        Assert.Equal(StatusCodes.Status403Forbidden, context.Response.StatusCode);
+        Assert.Equal("{\"error\":\"You do not have access to this resource.\"}", BodyOf(context));
+    }
+
+    [Fact]
+    public async Task An_update_that_keeps_conflicting_is_409_with_a_reload_message()
+    {
+        _api.Repository.Add(InMemoryRecipeRepository.Sample("local-dev-user", "r-1"));
+        _api.Repository.BeforeReplace = _ =>
+            _api.Repository.Add(_api.Repository.All.Single() with { Notes = Guid.NewGuid().ToString() });
+
+        var response = await PutAsync("/api/recipes/r-1", "{\"title\":\"Mine\"}");
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(["error"], body.EnumerateObject().Select(p => p.Name));
+        Assert.Equal(RecipeService.ConcurrentUpdateMessage, body.GetProperty("error").GetString());
+        Assert.Equal("Toast", _api.Repository.All.Single().Title);
+    }
+
+    [Fact]
+    public async Task An_update_racing_a_delete_is_404_and_the_recipe_stays_deleted()
+    {
+        _api.Repository.Add(InMemoryRecipeRepository.Sample("local-dev-user", "r-1"));
+        _api.Repository.BeforeReplace = r => _api.Repository.Remove(r.UserId, r.Id);
+
+        var response = await PutAsync("/api/recipes/r-1", "{\"title\":\"Mine\"}");
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Empty(_api.Repository.All);
+    }
+
+    private Task<HttpResponseMessage> PutAsync(string url, string json) =>
+        _api.Client.PutAsync(url, new StringContent(json, Encoding.UTF8, "application/json"));
+
+    private DefaultHttpContext NewContext(ClaimsPrincipal user) => new()
+    {
+        User = user,
+        RequestServices = _api.Services,
+        Response = { Body = new MemoryStream() },
+    };
+
+    private static Task Handle(HttpContext context, PolicyAuthorizationResult result) =>
+        new JsonAuthorizationResultHandler().HandleAsync(
+            _ => throw new InvalidOperationException("A refused request must not reach the endpoint."),
+            context,
+            AuthorizationSetup.SignedInUserPolicy,
+            result);
+
+    private static string BodyOf(HttpContext context) =>
+        Encoding.UTF8.GetString(((MemoryStream)context.Response.Body).ToArray());
+}

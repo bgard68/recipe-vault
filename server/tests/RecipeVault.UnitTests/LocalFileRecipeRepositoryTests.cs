@@ -1,5 +1,6 @@
 using System.Text.Json;
 using RecipeVault.Application;
+using RecipeVault.Application.Recipes;
 using RecipeVault.Infrastructure.LocalFile;
 using RecipeVault.Tests;
 using Xunit;
@@ -103,5 +104,67 @@ public sealed class LocalFileRecipeRepositoryTests : IDisposable
             .Select(i => store.UpsertAsync(InMemoryRecipeRepository.Sample("u", $"r-{i}"), CancellationToken.None)));
 
         Assert.Equal(20, (await store.ListByUserAsync("u", CancellationToken.None)).Count);
+    }
+
+    [Fact]
+    public async Task A_batch_of_new_recipes_is_saved_and_survives_a_new_instance()
+    {
+        using (var store = new LocalFileRecipeRepository(DataFile))
+        {
+            var batch = Enumerable.Range(1, 3).Select(i => InMemoryRecipeRepository.Sample("u", $"r-{i}")).ToList();
+            Assert.Equal(batch, await store.AddRangeAsync("u", batch, CancellationToken.None));
+        }
+
+        using var reopened = new LocalFileRecipeRepository(DataFile);
+        Assert.Equal(["r-1", "r-2", "r-3"], (await reopened.ListByUserAsync("u", CancellationToken.None)).Select(r => r.Id).Order());
+    }
+
+    [Fact]
+    public async Task A_batch_that_cannot_be_saved_whole_saves_nothing()
+    {
+        using var store = new LocalFileRecipeRepository(DataFile);
+        await store.UpsertAsync(InMemoryRecipeRepository.Sample("u", "r-1"), CancellationToken.None);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => store.AddRangeAsync(
+            "u",
+            [InMemoryRecipeRepository.Sample("u", "r-2"), InMemoryRecipeRepository.Sample("u", "r-1", title: "Dup")],
+            CancellationToken.None));
+
+        var stored = Assert.Single(await store.ListByUserAsync("u", CancellationToken.None));
+        Assert.Equal(("r-1", "Toast"), (stored.Id, stored.Title));
+    }
+
+    [Fact]
+    public async Task A_replace_with_a_stale_version_is_a_conflict_and_changes_nothing()
+    {
+        using var store = new LocalFileRecipeRepository(DataFile);
+        await store.UpsertAsync(InMemoryRecipeRepository.Sample("u", "r-1"), CancellationToken.None);
+        var read = (await store.GetForUpdateAsync("u", "r-1", CancellationToken.None))!;
+        await store.UpsertAsync(read.Recipe with { Title = "Changed meanwhile" }, CancellationToken.None);
+
+        var stale = await store.ReplaceAsync(read.Recipe with { Title = "Mine" }, read.Version, CancellationToken.None);
+
+        Assert.Equal(ReplaceStatus.Conflict, stale.Status);
+        Assert.Equal("Changed meanwhile", (await store.GetByIdAsync("u", "r-1", CancellationToken.None))!.Title);
+
+        var fresh = (await store.GetForUpdateAsync("u", "r-1", CancellationToken.None))!;
+        Assert.NotEqual(read.Version, fresh.Version);
+        var replaced = await store.ReplaceAsync(fresh.Recipe with { Title = "Mine" }, fresh.Version, CancellationToken.None);
+        Assert.Equal(ReplaceStatus.Replaced, replaced.Status);
+        Assert.Equal("Mine", (await store.GetByIdAsync("u", "r-1", CancellationToken.None))!.Title);
+    }
+
+    [Fact]
+    public async Task A_replace_of_a_deleted_recipe_is_not_found_and_does_not_recreate_it()
+    {
+        using var store = new LocalFileRecipeRepository(DataFile);
+        await store.UpsertAsync(InMemoryRecipeRepository.Sample("u", "r-1"), CancellationToken.None);
+        var read = (await store.GetForUpdateAsync("u", "r-1", CancellationToken.None))!;
+        await store.DeleteAsync("u", "r-1", CancellationToken.None);
+
+        var outcome = await store.ReplaceAsync(read.Recipe with { Title = "Mine" }, read.Version, CancellationToken.None);
+
+        Assert.Equal(ReplaceStatus.NotFound, outcome.Status);
+        Assert.Null(await store.GetByIdAsync("u", "r-1", CancellationToken.None));
     }
 }

@@ -53,6 +53,20 @@ public sealed record ClientUser(
             IsAuthenticated: true);
     }
 
+    /// <summary>
+    /// The user of a request that passed <see cref="AuthorizationSetup.SignedInUserPolicy"/>. A
+    /// request that reaches a handler without one means the endpoint was wrongly opened to
+    /// anonymous callers: a bug, so it throws (a logged 500) rather than answering 401.
+    /// </summary>
+    public static ClientUser SignedIn(ClaimsPrincipal principal)
+    {
+        var user = From(principal);
+        return user.IsAuthenticated
+            ? user
+            : throw new InvalidOperationException(
+                "No signed-in user on an endpoint that requires one: is it wrongly marked AllowAnonymous?");
+    }
+
     private static string? Claim(ClaimsPrincipal principal, string type) =>
         principal.FindFirst(type)?.Value is { Length: > 0 } value ? value : null;
 

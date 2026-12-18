@@ -5,6 +5,9 @@ public enum RecipeResultStatus
     Ok,
     NotFound,
     Invalid,
+
+    /// <summary>Other requests kept changing the recipe while this one tried to update it.</summary>
+    Conflict,
 }
 
 /// <summary>
@@ -31,4 +34,6 @@ public sealed record RecipeResult<T>
     public static RecipeResult<T> NotFound() => new(RecipeResultStatus.NotFound, default, null);
 
     public static RecipeResult<T> Invalid(string error) => new(RecipeResultStatus.Invalid, default, error);
+
+    public static RecipeResult<T> Conflict(string error) => new(RecipeResultStatus.Conflict, default, error);
 }

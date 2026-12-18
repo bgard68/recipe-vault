@@ -12,7 +12,5 @@ internal static class ApiResults
     public static IResult Error(int statusCode, string message) =>
         Results.Json(new ApiError(message), statusCode: statusCode);
 
-    public static IResult AuthenticationRequired() => Error(StatusCodes.Status401Unauthorized, AuthenticationRequiredMessage);
-
     public static IResult RecipeNotFound() => Error(StatusCodes.Status404NotFound, NotFoundMessage);
 }

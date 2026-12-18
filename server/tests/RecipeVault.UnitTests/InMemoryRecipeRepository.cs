@@ -1,26 +1,43 @@
 using System.Collections.Concurrent;
 using RecipeVault.Application.Recipes;
 using RecipeVault.Domain.Recipes;
+using RecipeVault.Infrastructure;
 
 namespace RecipeVault.Tests;
 
 /// <summary>
 /// A recipe store in memory, for tests. Shared by the unit and API suites (linked into the API
 /// test project). <see cref="FailWith"/> makes every call throw, to exercise the 500 path.
+/// <see cref="FailAddRangeAt"/> fails a batch part-way through, and <see cref="BeforeReplace"/>
+/// runs between an update's read and its replace, to simulate a concurrent request.
 /// </summary>
 public sealed class InMemoryRecipeRepository(string backend = StorageBackends.LocalFile) : IRecipeRepository
 {
     private readonly ConcurrentDictionary<(string UserId, string Id), Recipe> _recipes = new();
+    private readonly Lock _gate = new();
 
     public string Backend { get; } = backend;
 
     public Exception? FailWith { get; set; }
 
+    /// <summary>Index of the recipe at which <see cref="AddRangeAsync"/> fails with <see cref="AddRangeFailure"/>.</summary>
+    public int? FailAddRangeAt { get; set; }
+
+    public Exception AddRangeFailure { get; } = new IOException("Simulated store failure part-way through a batch.");
+
+    public Action<Recipe>? BeforeReplace { get; set; }
+
     public int UpsertCount { get; private set; }
+
+    public int AddRangeCount { get; private set; }
+
+    public int ReplaceCount { get; private set; }
 
     public IReadOnlyList<Recipe> All => _recipes.Values.ToList();
 
     public void Add(Recipe recipe) => _recipes[(recipe.UserId, recipe.Id)] = recipe;
+
+    public void Remove(string userId, string id) => _recipes.TryRemove((userId, id), out _);
 
     public Task<IReadOnlyList<Recipe>> ListByUserAsync(string userId, CancellationToken cancellationToken)
     {
@@ -50,6 +67,60 @@ public sealed class InMemoryRecipeRepository(string backend = StorageBackends.Lo
     {
         ThrowIfFailing();
         return Task.FromResult(_recipes.TryRemove((userId, id), out _));
+    }
+
+    public Task<VersionedRecipe?> GetForUpdateAsync(string userId, string id, CancellationToken cancellationToken)
+    {
+        ThrowIfFailing();
+        var recipe = _recipes.GetValueOrDefault((userId, id));
+        return Task.FromResult(recipe is null ? null : new VersionedRecipe(recipe, RecipeContentVersion.Of(recipe)));
+    }
+
+    public Task<ReplaceOutcome> ReplaceAsync(Recipe recipe, string version, CancellationToken cancellationToken)
+    {
+        ThrowIfFailing();
+        ReplaceCount++;
+        BeforeReplace?.Invoke(recipe);
+        lock (_gate)
+        {
+            var key = (recipe.UserId, recipe.Id);
+            if (!_recipes.TryGetValue(key, out var stored))
+            {
+                return Task.FromResult(ReplaceOutcome.NotFound);
+            }
+
+            if (RecipeContentVersion.Of(stored) != version)
+            {
+                return Task.FromResult(ReplaceOutcome.Conflict);
+            }
+
+            _recipes[key] = recipe;
+            return Task.FromResult(ReplaceOutcome.Replaced(recipe));
+        }
+    }
+
+    public Task<IReadOnlyList<Recipe>> AddRangeAsync(string userId, IReadOnlyList<Recipe> recipes, CancellationToken cancellationToken)
+    {
+        ThrowIfFailing();
+        AddRangeCount++;
+        lock (_gate)
+        {
+            var added = new List<(string, string)>();
+            foreach (var (recipe, index) in recipes.Select((r, i) => (r, i)))
+            {
+                var key = (userId, recipe.Id);
+                if (index == FailAddRangeAt || recipe.UserId != userId || !_recipes.TryAdd(key, recipe))
+                {
+                    // All or nothing, like a Cosmos transactional batch: undo what this call added.
+                    added.ForEach(k => _recipes.TryRemove(k, out _));
+                    throw AddRangeFailure;
+                }
+
+                added.Add(key);
+            }
+        }
+
+        return Task.FromResult(recipes);
     }
 
     private void ThrowIfFailing()

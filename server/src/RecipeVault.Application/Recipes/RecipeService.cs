@@ -11,6 +11,12 @@ public sealed class RecipeService(IRecipeRepository repository, TimeProvider clo
     /// <summary>Entries past this many in one import are ignored, as in the original API.</summary>
     public const int MaxImportCount = 100;
 
+    /// <summary>How many times an update is tried when other requests keep changing the recipe.</summary>
+    public const int MaxUpdateAttempts = 3;
+
+    public const string ConcurrentUpdateMessage =
+        "This recipe was changed at the same time by another request. Reload and try again.";
+
     private static readonly Func<string> NewId = static () => Guid.NewGuid().ToString();
 
     public string StorageBackend => repository.Backend;
@@ -48,19 +54,34 @@ public sealed class RecipeService(IRecipeRepository repository, TimeProvider clo
         RecipeInput input,
         CancellationToken cancellationToken)
     {
-        var existing = await repository.GetByIdAsync(userId, id, cancellationToken);
-        if (existing is null)
+        // Optimistic concurrency: replace only the version that was read. An update changes only
+        // the fields that were sent, so after a conflict the same input is re-applied to the
+        // fresh recipe. A recipe deleted meanwhile stays deleted (NotFound), never re-created.
+        for (var attempt = 0; attempt < MaxUpdateAttempts; attempt++)
         {
-            return RecipeResult<Recipe>.NotFound();
+            var current = await repository.GetForUpdateAsync(userId, id, cancellationToken);
+            if (current is null)
+            {
+                return RecipeResult<Recipe>.NotFound();
+            }
+
+            var built = RecipeBuilder.Build(input, userId, current.Recipe, NewId, clock.GetUtcNow());
+            if (!built.IsValid)
+            {
+                return RecipeResult<Recipe>.Invalid(built.Error);
+            }
+
+            var outcome = await repository.ReplaceAsync(built.Recipe, current.Version, cancellationToken);
+            switch (outcome.Status)
+            {
+                case ReplaceStatus.Replaced:
+                    return RecipeResult<Recipe>.Ok(outcome.Recipe!);
+                case ReplaceStatus.NotFound:
+                    return RecipeResult<Recipe>.NotFound();
+            }
         }
 
-        var built = RecipeBuilder.Build(input, userId, existing, NewId, clock.GetUtcNow());
-        if (!built.IsValid)
-        {
-            return RecipeResult<Recipe>.Invalid(built.Error);
-        }
-
-        return RecipeResult<Recipe>.Ok(await repository.UpsertAsync(built.Recipe, cancellationToken));
+        return RecipeResult<Recipe>.Conflict(ConcurrentUpdateMessage);
     }
 
     public Task<bool> DeleteAsync(string userId, string id, CancellationToken cancellationToken) =>
@@ -95,12 +116,8 @@ public sealed class RecipeService(IRecipeRepository repository, TimeProvider clo
             toSave.Add(built.Recipe);
         }
 
-        var imported = new List<Recipe>(toSave.Count);
-        foreach (var recipe in toSave)
-        {
-            imported.Add(await repository.UpsertAsync(recipe, cancellationToken));
-        }
-
+        // One atomic save: a disconnect or store failure cannot leave half an import behind.
+        IReadOnlyList<Recipe> imported = toSave.Count == 0 ? toSave : await repository.AddRangeAsync(userId, toSave, cancellationToken);
         return RecipeResult<IReadOnlyList<Recipe>>.Ok(imported);
     }
 }

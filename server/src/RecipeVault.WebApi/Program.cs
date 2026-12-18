@@ -20,6 +20,7 @@ builder.Services.AddSingleton<RecipeService>();
 builder.Services.AddInfrastructure(Path.Combine(builder.Environment.ContentRootPath, ".data", "recipes.json"));
 
 builder.Services.AddRecipeVaultAuthentication();
+builder.Services.AddRecipeVaultAuthorization();
 builder.Services.AddRecipeVaultCors(builder.Configuration, builder.Environment);
 builder.Services.AddRecipeVaultTelemetry(builder.Configuration, credential);
 
@@ -55,6 +56,9 @@ app.Use((context, next) =>
 
 app.UseCors();
 app.UseAuthentication();
+
+// Sign-in required unless an endpoint is marked AllowAnonymous (see AuthorizationSetup).
+app.UseAuthorization();
 
 app.MapHealthAndAuthEndpoints();
 app.MapRecipeEndpoints();
