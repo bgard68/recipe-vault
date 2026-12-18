@@ -1,0 +1,37 @@
+name: Dependency review
+
+# Refuses a pull request that ADDS a vulnerable dependency, while the change is still a
+# proposal rather than something already on main. Covers both npm projects (/ and /api) and
+# the Actions these workflows consume.
+#
+# Pull requests only, by design: the action diffs a base against a head, so there is nothing
+# for it to compare on a push.
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dependency-review-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    name: Dependency review
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Nothing here pushes; the job token has no use after the clone.
+          persist-credentials: false
+
+      - name: Review the dependencies this pull request adds
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: moderate
+          # No comment-summary-in-pr: posting it needs pull-requests: write, and the job
+          # summary already carries the result.

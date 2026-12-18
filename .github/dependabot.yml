@@ -1,0 +1,74 @@
+# Dependabot - automated dependency and security updates.
+# Docs: https://docs.github.com/code-security/dependabot/dependabot-version-updates/configuration-options-reference
+version: 2
+
+updates:
+  # ---- SPA (Vite/React, repo root) ----
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 10
+    labels: ["dependencies", "frontend"]
+    commit-message:
+      prefix: "chore(deps)"
+      prefix-development: "chore(dev-deps)"
+    groups:
+      # react, react-dom and their @types version-lock across packages, so a split pull
+      # request cannot install. Groups match in order, so this comes before the catch-alls.
+      react:
+        applies-to: version-updates
+        patterns: ["react", "react-dom", "@types/react", "@types/react-dom"]
+      npm-production:
+        applies-to: version-updates
+        dependency-type: production
+        update-types: ["minor", "patch"]
+      npm-development:
+        applies-to: version-updates
+        dependency-type: development
+        update-types: ["minor", "patch"]
+      npm-security:
+        applies-to: security-updates
+        patterns: ["*"]
+
+  # ---- API (Azure Functions, /api) ----
+  - package-ecosystem: "npm"
+    directory: "/api"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 10
+    labels: ["dependencies", "api"]
+    commit-message:
+      prefix: "chore(deps)"
+      prefix-development: "chore(dev-deps)"
+    groups:
+      api-production:
+        applies-to: version-updates
+        dependency-type: production
+        update-types: ["minor", "patch"]
+      api-development:
+        applies-to: version-updates
+        dependency-type: development
+        update-types: ["minor", "patch"]
+      api-security:
+        applies-to: security-updates
+        patterns: ["*"]
+
+  # ---- GitHub Actions (workflows) ----
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    labels: ["dependencies", "ci"]
+    commit-message:
+      prefix: "ci(deps)"
+    groups:
+      # codeql-action/init and /analyze must share one version; a split pull request lands a
+      # mismatch that only fails at run time. Must come before the catch-all.
+      codeql-action:
+        patterns: ["github/codeql-action*"]
+      actions-all:
+        patterns: ["*"]
