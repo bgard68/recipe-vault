@@ -115,7 +115,7 @@ if ($existingGroup) {
 # ------------------------------------------------------------------- tenant
 Write-Step "Tenant $TenantSubdomain.onmicrosoft.com"
 $existingId = Invoke-Native az resource list --resource-group $ResourceGroup --resource-type $ResourceType `
-    --name $TenantSubdomain --query '[0].id' --output tsv
+    --name "$TenantSubdomain.onmicrosoft.com" --query '[0].id' --output tsv
 if ($existingId) {
     $properties = Invoke-Native az resource show --ids $existingId --api-version $ApiVersion `
         --query properties --output json | ConvertFrom-Json

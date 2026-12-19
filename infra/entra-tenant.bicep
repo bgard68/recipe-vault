@@ -37,7 +37,12 @@ param countryCode string = 'US'
 param dataLocation string = 'United States'
 
 resource tenant 'Microsoft.AzureActiveDirectory/ciamDirectories@2023-05-17-preview' = {
-  name: tenantSubdomain
+  // The service wants the whole domain as the name: a bare sub-domain is rejected with
+  // "The domain suffix specified '' and correct value is 'onmicrosoft.com'".
+  // BCP335 is a false positive: the type's 26-character limit is the sub-domain's, which
+  // the parameter already enforces; the service itself requires the longer full domain.
+  #disable-next-line BCP335
+  name: '${tenantSubdomain}.onmicrosoft.com'
   location: dataLocation
   // The service accepts only Base/A0, whatever the template reference lists: Standard is
   // rejected with "Please use SKU name: 'Base', SKU tier: 'A0'".
