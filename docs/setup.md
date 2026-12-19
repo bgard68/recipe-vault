@@ -186,7 +186,7 @@ az group create --name rg-recipevaultapp --location centralus
 $env:RV_ENTRA_AUTHORITY = "https://<sub-domain>.ciamlogin.com/<tenant-id>/v2.0"
 $env:RV_ENTRA_CLIENT_ID = "<client-id>"
 # Optional: $env:RV_ENTRA_API_AUDIENCE = "<api-audience>" (defaults to the client ID)
-# Optional: $env:RV_GITHUB_REPOSITORY = "<owner>/<repo>" (creates the GitHub deploy identity)
+# Optional: $env:RV_GITHUB_REPOSITORY = "<owner>@<owner-id>/<repo>@<repo-id>" (creates the GitHub deploy identity)
 
 az deployment group create `
   --resource-group rg-recipevaultapp `
@@ -216,8 +216,10 @@ Both deploy jobs run under `environment: production`, so they read these without
 **Lock the deploy identity to the `production` environment.** This matters most in a public repository. Both deploy jobs run only on a push to `main` or a manual run; nothing deploys from a pull request. Give the identity's federated credential exactly this subject, so a fork, a pull request or another branch cannot obtain Azure access:
 
 ```
-repo:<owner>/<repo>:environment:production
+repo:<owner>@<owner-id>/<repo>@<repo-id>:environment:production
 ```
+
+GitHub puts the owner's and repository's numeric ids in the subject, so a subject without them is rejected with `AADSTS700213`. Get the ids with `gh api repos/<owner>/<repo> --jq '.owner.id, .id'`. When setting it by hand, use `$env:RV_GITHUB_REPOSITORY = "<owner>@<owner-id>/<repo>@<repo-id>"`.
 
 Grant it only what the deploy needs (Website Contributor on the API web app, not Contributor on the subscription). It uses OIDC, so Azure holds no password or key for it.
 

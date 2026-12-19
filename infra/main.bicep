@@ -24,7 +24,7 @@ param appServiceSkuName string = 'F1'
 @description('Deploy Log Analytics + Application Insights and send the API\'s telemetry there. Off by default so the deployment cannot incur ingestion charges; turn on when you need traces, then off again.')
 param enableMonitoring bool = false
 
-@description('GitHub repository (owner/name) whose production environment may deploy the API. Empty: no deploy identity is created.')
+@description('GitHub repository whose production environment may deploy the API, as it appears in GitHub\'s OIDC subject: <owner>@<owner-id>/<repo>@<repo-id> (scripts/provision-azure.ps1 builds it). The ids pin the trust to this exact repository even if it is renamed or another is created under the old name. Empty: no deploy identity is created.')
 param githubRepository string = ''
 
 var uniqueSuffix = uniqueString(resourceGroup().id)

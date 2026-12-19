@@ -87,7 +87,12 @@ Write-Ok "subscription '$($account.name)' in tenant $tenantId"
 
 Invoke-Native gh auth status | Out-Null
 $repository = Invoke-Native gh repo view --json nameWithOwner --jq .nameWithOwner
-Write-Ok "GitHub repository $repository"
+# GitHub's OIDC subject names the repository with its owner's and its own numeric ids
+# (repo:<owner>@<owner-id>/<repo>@<repo-id>:environment:production); the deploy identity
+# must trust exactly that, or Azure sign-in fails with AADSTS700213.
+$oidcRepository = Invoke-Native gh api "repos/$repository" `
+    --jq '.owner.login + "@" + (.owner.id|tostring) + "/" + .name + "@" + (.id|tostring)'
+Write-Ok "GitHub repository $repository (OIDC subject repo:$oidcRepository)"
 
 $environments = Invoke-Native gh api "repos/$repository/environments" --jq '.environments[].name'
 if (($environments -split "`n") -notcontains 'production') {
@@ -131,7 +136,7 @@ if ($existingGroup) {
 Write-Step 'Deploy infra/main.bicep'
 $env:RV_ENTRA_AUTHORITY = $entra['VITE_ENTRA_AUTHORITY']
 $env:RV_ENTRA_CLIENT_ID = $entra['VITE_ENTRA_CLIENT_ID']
-$env:RV_GITHUB_REPOSITORY = $repository
+$env:RV_GITHUB_REPOSITORY = $oidcRepository
 $env:RV_ENABLE_MONITORING = $EnableMonitoring.IsPresent.ToString().ToLowerInvariant()
 $deployArgs = @(
     'deployment', 'group', 'create',
