@@ -24,6 +24,9 @@ param appServiceSkuName string = 'F1'
 @description('Deploy Log Analytics + Application Insights and send the API\'s telemetry there. Off by default so the deployment cannot incur ingestion charges; turn on when you need traces, then off again.')
 param enableMonitoring bool = false
 
+@description('GitHub repository (owner/name) whose production environment may deploy the API. Empty: no deploy identity is created.')
+param githubRepository string = ''
+
 var uniqueSuffix = uniqueString(resourceGroup().id)
 var cosmosAccountName = toLower('${appName}-cosmos-${uniqueSuffix}')
 var hostingPlanName = toLower('${appName}-plan-${uniqueSuffix}')
@@ -39,6 +42,8 @@ var containerName = 'Recipes'
 // Built-in RBAC role definition IDs (zero passwords, zero keys, zero connection strings)
 var cosmosDataContributorRoleId = '00000000-0000-0000-0000-000000000002'
 var monitoringMetricsPublisherRoleId = '3913510d-42f4-4e42-8a64-420c390055eb'
+var websiteContributorRoleId = 'de139f84-1756-47ae-9be6-808fbbe84772'
+var createDeployIdentity = !empty(githubRepository)
 
 // 1. Azure Cosmos DB for NoSQL — Free Tier (1,000 RU/s & 25 GB free)
 // Local key-based authentication is DISABLED (`disableLocalAuth: true`).
@@ -298,9 +303,42 @@ resource cosmosRoleAssignment 'Microsoft.DocumentDB/databaseAccounts/sqlRoleAssi
   }
 }
 
+// 7. GitHub deploy identity: a user-assigned managed identity that GitHub Actions signs in as
+// through OIDC, so no Azure credential is stored anywhere. Its federated credential trusts only
+// the repository's `production` environment, which has a required reviewer and allows only
+// `main` - a fork, a pull request or another branch cannot get a token. It may deploy to the
+// API web app and nothing else (Website Contributor on that one site).
+resource deployIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = if (createDeployIdentity) {
+  name: toLower('${appName}-deploy-${uniqueSuffix}')
+  location: location
+}
+
+resource deployFederation 'Microsoft.ManagedIdentity/userAssignedIdentities/federatedIdentityCredentials@2023-01-31' = if (createDeployIdentity) {
+  parent: deployIdentity
+  name: 'github-production'
+  properties: {
+    issuer: 'https://token.actions.githubusercontent.com'
+    subject: 'repo:${githubRepository}:environment:production'
+    audiences: [
+      'api://AzureADTokenExchange'
+    ]
+  }
+}
+
+resource deployRoleAssignment 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (createDeployIdentity) {
+  name: guid(webApp.id, toLower('${appName}-deploy-${uniqueSuffix}'), websiteContributorRoleId)
+  scope: webApp
+  properties: {
+    principalId: deployIdentity!.properties.principalId
+    principalType: 'ServicePrincipal'
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', websiteContributorRoleId)
+  }
+}
+
 output staticWebAppName string = staticWebApp.name
 output staticWebAppUrl string = 'https://${staticWebApp.properties.defaultHostname}'
 output webAppName string = webApp.name
 output apiUrl string = 'https://${webApp.properties.defaultHostName}'
 output cosmosAccountName string = cosmosAccount.name
 output cosmosEndpoint string = cosmosAccount.properties.documentEndpoint
+output deployClientId string = createDeployIdentity ? deployIdentity!.properties.clientId : ''

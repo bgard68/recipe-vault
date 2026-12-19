@@ -46,6 +46,26 @@ Without Entra configured, the app opens a **Local Preview Mode** (sample recipes
 
 ## Deploy to Azure (Keyless Bicep)
 
+### First-time setup with the scripts
+
+Two scripts do the whole first-time setup. They discover every value at run time, are safe to re-run, preview with `-WhatIf`, and write nothing sensitive to the repository.
+
+1. In the Entra admin center, create an **External** tenant (**Manage tenants → Create → External**), in a resource group in a region that offers Static Web Apps (for example `eastus2`). This one step stays manual.
+2. Set up sign-in in that tenant: the app registration (SPA redirect URIs, `api://<client-id>`, scope `recipes.access`, v2 tokens, admin consent, no secret) and an email-and-password user flow linked to it. The values go into the git-ignored `.env`. Needs PowerShell 7 and the `Microsoft.Graph.Authentication` module (`Install-Module Microsoft.Graph.Authentication -Scope CurrentUser`):
+   ```powershell
+   ./scripts/setup-entra.ps1 -TenantId <external-tenant-id> -WriteEnvFile
+   ```
+3. Deploy Azure and configure GitHub, signed in to the tenant that holds your subscription (`az login`) and to GitHub (`gh auth login`). This deploys `infra/main.bicep`, including the GitHub deploy identity (OIDC, trusted only for `repo:<owner>/<repo>:environment:production`, Website Contributor on the API web app only), and sets the repository variables and `production` environment secrets listed under step 3 below:
+   ```powershell
+   ./scripts/provision-azure.ps1
+   ```
+4. Add the deployed site as a sign-in redirect, then run and approve the two deploy workflows:
+   ```powershell
+   ./scripts/setup-entra.ps1 -TenantId <external-tenant-id> -RedirectUri https://<staticWebAppUrl>
+   ```
+
+### Manual steps (what the scripts do)
+
 1. Create a **Microsoft Entra External ID** tenant, a **User flow** (Email one-time passcode, Email+password, or Google/social), and a **Single-page application (SPA)** app registration.
 2. Deploy the infrastructure (note: **zero secret parameters needed!**). `infra/main.bicepparam` reads the Entra values from environment variables, so no value is ever written to a file in the repo; the subscription, tenant and region come from your `az login` session and the resource group. Use a region that offers Static Web Apps (for example `eastus2`), because every resource uses the resource group's region:
    ```powershell
@@ -55,6 +75,7 @@ Without Entra configured, the app opens a **Local Preview Mode** (sample recipes
    $env:RV_ENTRA_AUTHORITY = "https://<tenant-subdomain>.ciamlogin.com/<tenant-id>/v2.0"
    $env:RV_ENTRA_CLIENT_ID = "<your-spa-client-id>"
    # Optional: $env:RV_ENTRA_API_AUDIENCE = "<api-audience>" (defaults to the client ID)
+   # Optional: $env:RV_GITHUB_REPOSITORY = "<owner>/<repo>" (creates the GitHub deploy identity)
 
    az deployment group create `
      --resource-group rg-recipe-vault `
