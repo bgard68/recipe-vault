@@ -1,0 +1,260 @@
+# Deploying RecipeVault to Azure
+
+This guide sets up RecipeVault in your own Azure subscription and GitHub repository. The scripts in [`scripts/`](../scripts) do almost all of it. They discover every value at run time, are safe to re-run, and write nothing sensitive to the repository.
+
+Everything goes into **one resource group**, the External ID tenant's resource included. The default is `rg-recipevaultapp` in `centralus`.
+
+## Contents
+
+1. [Prerequisites](#prerequisites)
+2. [Run it](#run-it)
+3. [First-time tenant admin](#first-time-tenant-admin)
+4. [After setup: deploy the app](#after-setup-deploy-the-app)
+5. [Troubleshooting](#troubleshooting)
+6. [Manual steps (what the scripts do)](#manual-steps-what-the-scripts-do)
+7. [Cost](#cost)
+
+## Prerequisites
+
+1. **PowerShell 7**, with the Microsoft Graph module:
+   ```powershell
+   Install-Module Microsoft.Graph.Authentication -Scope CurrentUser
+   ```
+2. **Azure CLI**, signed in to the tenant that holds your subscription:
+   ```powershell
+   az login
+   ```
+3. **GitHub CLI**, signed in with access to this repository:
+   ```powershell
+   gh auth login
+   ```
+4. A **`production` environment** on the GitHub repository (**Settings > Environments**), with yourself as a **required reviewer**, so nothing deploys without your approval.
+
+## Run it
+
+One command runs the whole setup:
+
+```powershell
+./scripts/setup-all.ps1 -TenantSubdomain <sub-domain>
+```
+
+The sub-domain becomes `<sub-domain>.onmicrosoft.com`. Choose it carefully:
+
+- It is **permanent**.
+- It must be **globally unique** across Microsoft Entra.
+- Letters and digits only, up to 26 characters.
+
+> **Signing in with a personal Microsoft account (for example Gmail-based)?** Then the tenant needs its own admin account before step 2, so run the setup in two parts:
+>
+> 1. Create only the tenant, and note the tenant id it prints:
+>    ```powershell
+>    ./scripts/new-entra-tenant.ps1 -TenantSubdomain <sub-domain>
+>    ```
+> 2. Follow [First-time tenant admin](#first-time-tenant-admin).
+> 3. Run the rest, which skips creating the tenant:
+>    ```powershell
+>    ./scripts/setup-all.ps1 -TenantId <tenant-id> -UseDeviceCode
+>    ```
+
+### What it runs
+
+The script runs four steps in order, passing each one's results to the next:
+
+| Step | Script | What it does |
+| --- | --- | --- |
+| 1 | `new-entra-tenant.ps1` | Creates the External ID tenant by deploying `infra/entra-tenant.bicep`. |
+| 2 | `setup-entra.ps1` | Creates the app registration, API scope, admin consent and user flow in that tenant, and writes the `VITE_ENTRA_*` values into the git-ignored `.env`. |
+| 3 | `provision-azure.ps1` | Deploys `infra/main.bicep` and sets the GitHub variables and `production` secrets. |
+| 4 | `setup-entra.ps1` | Runs again to add the deployed site's address as a sign-in redirect. |
+
+Steps 2 and 4 open a sign-in to the new tenant.
+
+### Useful options
+
+- **Re-run after a failure:** fix the cause, then run again with the tenant's id to skip creating it:
+  ```powershell
+  ./scripts/setup-all.ps1 -TenantId <tenant-id>
+  ```
+- **Preview:** `-WhatIf` previews only the first step that would change something, because each later step needs what the one before it creates.
+- **Different resource group or region:** `-ResourceGroup <name>` and `-Location <region>`. The region must offer Static Web Apps, and it applies only when the group is created.
+- **Monitoring:** `-EnableMonitoring` also deploys Application Insights (billed past the free allowance).
+- **Sign-in window does not appear:** `-UseDeviceCode`. See [The sign-in window never appears](#the-sign-in-window-never-appears).
+
+## First-time tenant admin
+
+Do this once, after the tenant exists and **before** `setup-entra.ps1` runs (step 2). The script's sign-in times out after about 120 seconds of inactivity, which is not enough time to set up an account from scratch.
+
+### Why it is needed
+
+If the tenant was created by a **personal Microsoft account** (for example one based on a Gmail address), Microsoft's device-code sign-in rejects that account in the External ID tenant. You need an admin account that belongs to the tenant itself.
+
+### Create the admin account
+
+1. Go to [entra.microsoft.com](https://entra.microsoft.com).
+2. Click the **gear icon > Directories + subscriptions**, and **Switch** to the new tenant.
+3. Go to **Users > All users > New user > Create new user**.
+4. Set the **User principal name** to `setupadmin`.
+5. Leave **Auto-generate password** on, and copy the password.
+6. On the **Assignments** tab, choose **Add role > Global Administrator**.
+7. Click **Review + create > Create**.
+
+### Sign in once as that account
+
+1. Open a **private browser window** and go to [entra.microsoft.com](https://entra.microsoft.com).
+2. Sign in as `setupadmin@<sub-domain>.onmicrosoft.com` with the copied password.
+3. Set a new password when asked.
+4. Set up **Microsoft Authenticator** when asked: in the app, add a **Work or school account > Scan QR code**. If the scan fails, use **Or enter code manually**.
+
+Keep that private window open: you will use it for the script's sign-in.
+
+### Afterwards
+
+You can delete the `setupadmin` account once setup is done. Later runs of `setup-entra.ps1` (for example to add a redirect URI) need a tenant admin, so you would have to create one again.
+
+## After setup: deploy the app
+
+The scripts set up Azure and GitHub but do not deploy the code. Run both deploy workflows once:
+
+1. In the GitHub repository, go to **Actions**.
+2. Choose **Deploy API**, then **Run workflow**.
+3. When the run waits, click **Review deployments**, tick **production**, and click **Approve and deploy**.
+4. Do the same for **Deploy web**.
+
+After that, a push to `main` runs only the workflow whose code changed: API changes run **Deploy API**, frontend changes run **Deploy web**, and documentation changes run neither. Each run waits for your approval.
+
+## Troubleshooting
+
+### The sign-in window never appears
+
+In a terminal embedded in another app (VS Code, the Claude app), the Windows sign-in window (WAM) can stay hidden. Setting `Set-MgGraphOption -DisableLoginByWAM $true` did not help.
+
+Use a device code instead:
+
+1. Add `-UseDeviceCode` to the command, for example:
+   ```powershell
+   ./scripts/setup-all.ps1 -TenantId <tenant-id> -UseDeviceCode
+   ```
+2. The terminal prints a code. Go to https://login.microsoft.com/device in the **same private window** where you signed in as `setupadmin`.
+3. Enter the code, sign in as `setupadmin`, and click **Accept**.
+
+Each run makes a new code, and codes time out, so use the code from the run in front of you.
+
+### `SubscriptionIsOverQuotaForSku`
+
+The deployment fails with this when the subscription's App Service **F1** limit is 0 in that region. Fix it one of two ways:
+
+- Use a region where your subscription has F1 quota, for the **whole** resource group. A resource group's region cannot be changed, so this means a new resource group in that region (`-ResourceGroup <name> -Location <region>`), with everything in it. Do not split the app across two groups.
+- Or ask for quota in the current region at https://aka.ms/azure-quota.
+
+## Manual steps (what the scripts do)
+
+You do not need this section if the scripts ran. It documents what they do, for anyone who wants to set things up by hand or check the result.
+
+### 1. Create the External ID tenant
+
+Deploy `infra/entra-tenant.bicep`, a preview resource type (`Microsoft.AzureActiveDirectory/ciamDirectories`), into the resource group. Register the `Microsoft.AzureActiveDirectory` resource provider on the subscription first if needed (free; it only makes the resource type available).
+
+Or create the tenant in the Entra admin center: **Manage tenants > Create > External**.
+
+The tenant's data location and country cannot be changed later. Deleting the tenant is done in the Entra admin center, which may ask you to remove its apps and users first.
+
+### 2. Set up sign-in in the tenant
+
+In the External ID tenant, create:
+
+- **One app registration** that is both the single-page app and the API it calls:
+  - **SPA** redirect URIs, starting with `http://localhost:5173`
+  - Application ID URI `api://<client-id>`
+  - scope `recipes.access`
+  - v2 access tokens
+  - **no client secret and no certificate**: the SPA uses PKCE
+- Its **service principal**, and **admin consent** for `recipes.access`, `openid` and `offline_access`, so users are not asked to consent.
+- A **sign-up and sign-in user flow** (email and password, collecting a display name), linked to the app. Email one-time passcode or Google/social sign-in also work.
+
+The script signs in with the Microsoft Graph PowerShell module because the Azure CLI's Graph token does not carry `EventListener.ReadWrite.All`, which creating a user flow needs.
+
+### 3. Deploy the infrastructure
+
+No secret parameters are needed. `infra/main.bicep` deploys Cosmos DB (free tier, keys disabled), the API on App Service F1 with a managed identity, the Static Web App (Free), and the GitHub deploy identity.
+
+`infra/main.bicepparam` reads the Entra values from environment variables, so no value is ever written to a file in the repository. The subscription, tenant and region come from your `az login` session and the resource group. Every resource uses the resource group's region, so it must offer Static Web Apps.
+
+```powershell
+az login
+az group create --name rg-recipevaultapp --location centralus
+
+$env:RV_ENTRA_AUTHORITY = "https://<sub-domain>.ciamlogin.com/<tenant-id>/v2.0"
+$env:RV_ENTRA_CLIENT_ID = "<client-id>"
+# Optional: $env:RV_ENTRA_API_AUDIENCE = "<api-audience>" (defaults to the client ID)
+# Optional: $env:RV_GITHUB_REPOSITORY = "<owner>/<repo>" (creates the GitHub deploy identity)
+
+az deployment group create `
+  --resource-group rg-recipevaultapp `
+  --parameters infra/main.bicepparam
+```
+
+Leave `repositoryUrl` empty: the workflows deploy the site with its deployment token, and a repository link would need a GitHub token.
+
+### 4. Configure GitHub
+
+**Repository variables** (public, inlined into the browser bundle):
+
+- `VITE_API_BASE_URL` (the `apiUrl` output)
+- `VITE_ENTRA_CLIENT_ID`
+- `VITE_ENTRA_AUTHORITY`
+- `VITE_ENTRA_KNOWN_AUTHORITY`
+- `VITE_ENTRA_API_SCOPE`
+- `AZURE_WEBAPP_NAME` (the `webAppName` output)
+
+**Secrets on the `production` environment** (not repository secrets, so only jobs that pass the environment's required reviewer can read them):
+
+- `AZURE_STATIC_WEB_APPS_API_TOKEN`
+- `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` for an identity with a GitHub federated credential and deploy rights on the web app
+
+Both deploy jobs run under `environment: production`, so they read these without any workflow change. The Static Web Apps deployment token is the one real secret; the script passes it from `az` straight into `gh secret set` and never writes it to disk or prints it. The ids are identifiers, stored as secrets only because the workflows read them from there.
+
+**Lock the deploy identity to the `production` environment.** This matters most in a public repository. Both deploy jobs run only on a push to `main` or a manual run; nothing deploys from a pull request. Give the identity's federated credential exactly this subject, so a fork, a pull request or another branch cannot obtain Azure access:
+
+```
+repo:<owner>/<repo>:environment:production
+```
+
+Grant it only what the deploy needs (Website Contributor on the API web app, not Contributor on the subscription). It uses OIDC, so Azure holds no password or key for it.
+
+### 5. Add the site as a sign-in redirect
+
+Add the deployed `https://<staticWebAppUrl>` as a SPA redirect URI on the app registration.
+
+### 6. Harden a public repository
+
+In the repository's settings, turn on:
+
+- **Private vulnerability reporting** (`SECURITY.md` relies on it)
+- **Secret scanning push protection**
+- **Approval for workflows from fork pull requests**
+
+### The workflows
+
+- `.github/workflows/ci.yml` lints and builds the frontend and builds and tests the .NET API. Both deploy workflows wait for it.
+- `.github/workflows/deploy-web.yml` builds the SPA and uploads only `dist/` to the Static Web App (`skip_api_build: true`).
+- `.github/workflows/deploy-api.yml` signs in to Azure with **OIDC (no stored Azure credential)**, publishes the API, deploys it to the web app, then checks `/api/health`.
+- `.github/workflows/keep-warm.yml` pings `/api/health` every 15 minutes so the F1 app is not unloaded.
+
+## Cost
+
+Everything runs on free tiers:
+
+| Service | Tier |
+| --- | --- |
+| API | App Service **F1** (Free) |
+| Website | Static Web Apps **Free** |
+| Database | Cosmos DB **free tier** (1,000 RU/s and 25 GB) |
+| Sign-in | Entra External ID, free for the first **50,000 monthly active users** |
+| Monitoring | **Off** by default |
+
+Things to know:
+
+- **Cosmos DB free tier:** one free-tier account per subscription, per Microsoft's docs.
+- **F1** has a daily CPU quota and unloads the app when idle. `keep-warm.yml` pings it to keep it loaded.
+- **Monitoring:** if you turn it on (`-EnableMonitoring`, or `enableMonitoring=true` in Bicep), Log Analytics is free only up to its monthly allowance, so turn it off again when you are done.
+- Set a **$1.00 budget alert** in Azure Cost Management, so you hear about any charge.

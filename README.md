@@ -44,71 +44,17 @@ Without Entra configured, the app opens a **Local Preview Mode** (sample recipes
    npm run dev
    ```
 
+The local dev sign-in bypass works only when `LocalDevAuth:Enabled` is `true` (as in `appsettings.Development.example.json`) **and** the environment is `Development` **and** the API is not running on an Azure host (`WEBSITE_SITE_NAME` unset).
+
 ## Deploy to Azure (Keyless Bicep)
 
-### First-time setup with the scripts
-
-The scripts do the whole first-time setup. They discover every value at run time, are safe to re-run, preview with `-WhatIf`, and write nothing sensitive to the repository.
-
-**Start to finish, one command.** Before running it, sign in with `az login` (to the tenant that holds your subscription) and `gh auth login`, create the repository's `production` environment, and install the Graph module (`Install-Module Microsoft.Graph.Authentication -Scope CurrentUser`). The sub-domain becomes `<sub-domain>.onmicrosoft.com`. It is permanent and must be globally unique. The script runs steps 1–4 below in order, then you run and approve the two deploy workflows:
+One script sets up everything, on free tiers, in a single resource group (`rg-recipevaultapp` in `centralus` by default):
 
 ```powershell
 ./scripts/setup-all.ps1 -TenantSubdomain <sub-domain>
 ```
 
-If a later step fails, fix the cause and re-run it with `-TenantId <external-tenant-id>` to skip creating the tenant. The steps one at a time:
-
-1. Create the **External ID** tenant. This deploys `infra/entra-tenant.bicep`, a preview resource type (`Microsoft.AzureActiveDirectory/ciamDirectories`), and registers that resource provider on the subscription if needed. You can create the tenant in the Entra admin center instead (**Manage tenants → Create → External**).
-   ```powershell
-   ./scripts/new-entra-tenant.ps1 -TenantSubdomain <sub-domain>
-   ```
-2. Set up sign-in in that tenant: the app registration (SPA redirect URIs, `api://<client-id>`, scope `recipes.access`, v2 tokens, admin consent, no secret) and an email-and-password user flow linked to it. The values go into the git-ignored `.env`. Needs PowerShell 7 and the `Microsoft.Graph.Authentication` module (`Install-Module Microsoft.Graph.Authentication -Scope CurrentUser`):
-   ```powershell
-   ./scripts/setup-entra.ps1 -TenantId <external-tenant-id> -WriteEnvFile
-   ```
-3. Deploy Azure and configure GitHub, signed in to the tenant that holds your subscription (`az login`) and to GitHub (`gh auth login`). This deploys `infra/main.bicep`, including the GitHub deploy identity (OIDC, trusted only for `repo:<owner>/<repo>:environment:production`, Website Contributor on the API web app only), and sets the repository variables and `production` environment secrets listed under step 3 below:
-   ```powershell
-   ./scripts/provision-azure.ps1
-   ```
-4. Add the deployed site as a sign-in redirect, then run and approve the two deploy workflows:
-   ```powershell
-   ./scripts/setup-entra.ps1 -TenantId <external-tenant-id> -RedirectUri https://<staticWebAppUrl>
-   ```
-
-### Manual steps (what the scripts do)
-
-1. Create a **Microsoft Entra External ID** tenant, a **User flow** (Email one-time passcode, Email+password, or Google/social), and a **Single-page application (SPA)** app registration.
-2. Deploy the infrastructure (note: **zero secret parameters needed!**). `infra/main.bicepparam` reads the Entra values from environment variables, so no value is ever written to a file in the repo; the subscription, tenant and region come from your `az login` session and the resource group. Use a region that offers Static Web Apps (for example `eastus2`), because every resource uses the resource group's region:
-   ```powershell
-   az login
-   az group create --name rg-recipe-vault --location eastus2
-
-   $env:RV_ENTRA_AUTHORITY = "https://<tenant-subdomain>.ciamlogin.com/<tenant-id>/v2.0"
-   $env:RV_ENTRA_CLIENT_ID = "<your-spa-client-id>"
-   # Optional: $env:RV_ENTRA_API_AUDIENCE = "<api-audience>" (defaults to the client ID)
-   # Optional: $env:RV_GITHUB_REPOSITORY = "<owner>/<repo>" (creates the GitHub deploy identity)
-
-   az deployment group create `
-     --resource-group rg-recipe-vault `
-     --parameters infra/main.bicepparam
-   ```
-   Leave `repositoryUrl` empty: the workflows deploy the site with its deployment token, and a repository link would need a GitHub token.
-3. Deploy with GitHub Actions:
-   - `.github/workflows/ci.yml` lints and builds the frontend and builds and tests the .NET API; both deploy workflows wait for it.
-   - `.github/workflows/deploy-web.yml` builds the SPA and uploads only `dist/` to the Static Web App (`skip_api_build: true`).
-   - `.github/workflows/deploy-api.yml` signs in to Azure with **OIDC (no stored Azure credential)**, publishes the API, deploys it to the web app, then checks `/api/health`.
-   - `.github/workflows/keep-warm.yml` pings `/api/health` every 15 minutes so the F1 app is not unloaded.
-   - Repository **variables** (public, inlined into the browser bundle): `VITE_API_BASE_URL` (the `apiUrl` output), `VITE_ENTRA_CLIENT_ID`, `VITE_ENTRA_AUTHORITY`, `VITE_ENTRA_KNOWN_AUTHORITY`, `VITE_ENTRA_API_SCOPE`, `AZURE_WEBAPP_NAME` (the `webAppName` output).
-   - **Secrets on the `production` environment** (not repository secrets, so only jobs that pass the environment's required reviewer can read them): `AZURE_STATIC_WEB_APPS_API_TOKEN`, plus `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` for an identity with a GitHub federated credential and deploy rights on the web app. Both deploy jobs run under `environment: production`, so they read these without any workflow change.
-   - **Lock the deploy identity to the `production` environment** (this matters most in a public repository). Both deploy jobs run only on a push to `main` or a manual run, under `environment: production`; nothing deploys from a pull request. Give the identity's federated credential exactly this subject, so a fork, a pull request or another branch cannot obtain Azure access:
-     ```
-     repo:<owner>/<repo>:environment:production
-     ```
-     Grant it only what the deploy needs (for example Website Contributor on the web app, not Contributor on the subscription), and add yourself as a **required reviewer** on the `production` environment so nothing deploys without your approval.
-4. Add your deployed `https://<staticWebAppUrl>` as a SPA Redirect URI in your Entra External ID App Registration.
-5. For a public repository, also turn on in the repository's settings: **private vulnerability reporting** (`SECURITY.md` relies on it), **secret scanning push protection**, and **approval for workflows from fork pull requests**.
-
-The local dev sign-in bypass works only when `LocalDevAuth:Enabled` is `true` (as in `appsettings.Development.example.json`) **and** the environment is `Development` **and** the API is not running on an Azure host (`WEBSITE_SITE_NAME` unset).
+It creates the Entra External ID tenant, sets up sign-in, deploys the Azure resources and configures the GitHub deploy workflows, without storing a credential anywhere. Read **[docs/setup.md](docs/setup.md)** first: it covers the prerequisites, the one-time tenant admin account, the deploy workflows, troubleshooting, the manual equivalent of each step, and cost.
 
 ## Compromise Recovery
 - **Revoke a user across all devices:** In **Microsoft Entra External ID → Users → Revoke sessions** (or Microsoft Graph `POST /users/{id}/revokeSignInSessions`). Recipes stay untouched in Cosmos DB under `/userId`.

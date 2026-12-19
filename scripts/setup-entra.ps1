@@ -44,7 +44,7 @@
     Display name of the user flow. Default: RecipeVault sign-up and sign-in.
 
 .PARAMETER UseDeviceCode
-    Sign in with a code entered at https://microsoft.com/devicelogin instead of a
+    Sign in with a code entered at https://login.microsoft.com/device instead of a
     sign-in window. Use it when the window does not appear, as happens in terminals
     embedded in other apps.
 

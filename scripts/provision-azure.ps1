@@ -29,7 +29,8 @@
     Resource group to deploy into. Default: rg-recipevaultapp.
 
 .PARAMETER Location
-    Region for a new resource group. Default: eastus2. Must offer Static Web Apps.
+    Region for a new resource group. Default: centralus. Must offer Static Web Apps, and
+    the subscription needs free (F1) App Service quota there.
 
 .PARAMETER EnvFile
     The .env file to read VITE_ENTRA_* from. Default: .env at the repository root.
@@ -48,7 +49,7 @@ param(
     [string]$ResourceGroup = 'rg-recipevaultapp',
 
     [ValidateNotNullOrEmpty()]
-    [string]$Location = 'eastus2',
+    [string]$Location = 'centralus',
 
     [string]$EnvFile,
 

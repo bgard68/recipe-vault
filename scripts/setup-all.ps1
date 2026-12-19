@@ -36,13 +36,14 @@
     Resource group for everything. Default: rg-recipevaultapp.
 
 .PARAMETER Location
-    Region for a new resource group. Default: eastus2. Must offer Static Web Apps.
+    Region for a new resource group. Default: centralus. Must offer Static Web Apps, and
+    the subscription needs free (F1) App Service quota there.
 
 .PARAMETER EnableMonitoring
     Also deploy Application Insights (billed past the free allowance).
 
 .PARAMETER UseDeviceCode
-    Sign in to the tenant with a code entered at https://microsoft.com/devicelogin
+    Sign in to the tenant with a code entered at https://login.microsoft.com/device
     instead of a sign-in window, which can stay hidden in embedded terminals.
 
 .EXAMPLE
@@ -63,7 +64,7 @@ param(
     [string]$ResourceGroup = 'rg-recipevaultapp',
 
     [ValidateNotNullOrEmpty()]
-    [string]$Location = 'eastus2',
+    [string]$Location = 'centralus',
 
     [switch]$EnableMonitoring,
 
@@ -97,7 +98,7 @@ if ($PSCmdlet.ParameterSetName -eq 'NewTenant') {
 
 # -------------------------------------------------------------- 2. sign-in
 Write-Step '[2/4] Sign-in setup in the tenant'
-& (Join-Path $PSScriptRoot 'setup-entra.ps1') -TenantId $TenantId -WriteEnvFile -UseDeviceCode:$UseDeviceCode -WhatIf:$whatIf | Out-Null
+& (Join-Path $PSScriptRoot 'setup-entra.ps1') -TenantId $TenantId -WriteEnvFile -UseDeviceCode:$UseDeviceCode -WhatIf:$whatIf
 if ($whatIf) {
     Write-Step 'Stopping here: -WhatIf. Provisioning Azure needs the .env values this step would write.'
     return
@@ -112,7 +113,7 @@ if (-not $provisioned) { throw 'provision-azure.ps1 returned no Static Web App a
 
 # ------------------------------------------------------- 4. redirect URI
 Write-Step '[4/4] Add the web address as a sign-in redirect'
-& (Join-Path $PSScriptRoot 'setup-entra.ps1') -TenantId $TenantId -RedirectUri $provisioned.StaticWebAppUrl -UseDeviceCode:$UseDeviceCode | Out-Null
+& (Join-Path $PSScriptRoot 'setup-entra.ps1') -TenantId $TenantId -RedirectUri $provisioned.StaticWebAppUrl -UseDeviceCode:$UseDeviceCode
 
 # ----------------------------------------------------------------- done
 Write-Step 'Done'

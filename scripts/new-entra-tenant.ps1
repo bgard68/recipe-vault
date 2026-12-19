@@ -32,7 +32,8 @@
     Resource group that holds the tenant resource. Default: rg-recipevaultapp.
 
 .PARAMETER Location
-    Region for a new resource group. Default: eastus2.
+    Region for a new resource group. Default: centralus. Use the same group and region
+    as the app (provision-azure.ps1): one resource group holds everything.
 
 .PARAMETER DataLocation
     Where the directory data is kept. Default: United States. Cannot be changed later.
@@ -60,7 +61,7 @@ param(
     [string]$ResourceGroup = 'rg-recipevaultapp',
 
     [ValidateNotNullOrEmpty()]
-    [string]$Location = 'eastus2',
+    [string]$Location = 'centralus',
 
     [ValidateSet('United States', 'Europe', 'Asia Pacific', 'Australia')]
     [string]$DataLocation = 'United States',
