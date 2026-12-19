@@ -14,6 +14,11 @@ updates:
     commit-message:
       prefix: "chore(deps)"
       prefix-development: "chore(dev-deps)"
+    ignore:
+      # typescript-eslint 8 supports TypeScript up to 6.0 and will not load with 7, so a
+      # TypeScript 7 bump would fail lint. Remove this once typescript-eslint supports 7.
+      - dependency-name: "typescript"
+        versions: [">=7"]
     groups:
       # react, react-dom and their @types version-lock across packages, so a split pull
       # request cannot install. Groups match in order, so this comes before the catch-alls.
