@@ -1,8 +1,10 @@
+import { AuthError } from '@azure/msal-browser';
 import { ChefHat, KeyRound, LogIn, ShieldCheck, User } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import {
   enterLocalPreview,
   isEntraFrontendConfigured,
+  SIGN_IN_TIMED_OUT,
   signInWithEntra,
 } from '../api/authApi';
 import type { AuthSessionState, StorageMode } from '../types/recipe';
@@ -32,7 +34,11 @@ export function AuthScreen({
       onAuthenticated(session);
     } catch (err) {
       reportError('Open Microsoft Entra sign-in', err);
-      setError(errorMessage(err, 'Could not open Microsoft Entra sign-in.'));
+      setError(
+        err instanceof AuthError && err.errorCode === SIGN_IN_TIMED_OUT
+          ? 'Sign-in did not finish in time, or its window was closed. Click Sign In to try again.'
+          : errorMessage(err, 'Could not open Microsoft Entra sign-in.')
+      );
       setLoading(false);
     }
   };

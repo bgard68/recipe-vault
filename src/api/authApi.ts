@@ -18,6 +18,12 @@ const API_BASE_URL = ((import.meta.env.VITE_API_BASE_URL as string | undefined)?
 
 const LOCAL_PREVIEW_KEY = 'recipe-vault.local-preview.v1';
 
+/** Five minutes: time to create an account and fetch the emailed code. */
+const SIGN_IN_POPUP_TIMEOUT_MS = 5 * 60 * 1000;
+
+/** MSAL's error code when the pop-up did not finish in time, or was closed. */
+export const SIGN_IN_TIMED_OUT = 'timed_out';
+
 export const isEntraFrontendConfigured = Boolean(ENTRA_CLIENT_ID && ENTRA_AUTHORITY);
 
 function deriveKnownAuthorities(): string[] {
@@ -66,6 +72,13 @@ async function getMsal(): Promise<PublicClientApplication> {
       // (in_mem_redirect_unavailable), so sign-in and sign-out use pop-ups, which keep the
       // page and its in-memory tokens alive.
       cacheLocation: 'memoryStorage',
+    },
+    system: {
+      // How long MSAL waits for the pop-up to finish. Its 60-second default covers the whole
+      // pop-up, so a first sign-up that waits for an emailed code ran out (timed_out). MSAL 5
+      // cannot see a pop-up being closed, so this is also how long the button stays busy
+      // after the user closes it.
+      popupBridgeTimeout: SIGN_IN_POPUP_TIMEOUT_MS,
     },
   };
 
