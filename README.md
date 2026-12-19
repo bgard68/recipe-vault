@@ -47,19 +47,20 @@ Without Entra configured, the app opens a **Local Preview Mode** (sample recipes
 ## Deploy to Azure (Keyless Bicep)
 
 1. Create a **Microsoft Entra External ID** tenant, a **User flow** (Email one-time passcode, Email+password, or Google/social), and a **Single-page application (SPA)** app registration.
-2. Deploy the infrastructure (note: **zero secret parameters needed!**):
+2. Deploy the infrastructure (note: **zero secret parameters needed!**). `infra/main.bicepparam` reads the Entra values from environment variables, so no value is ever written to a file in the repo; the subscription, tenant and region come from your `az login` session and the resource group. Use a region that offers Static Web Apps (for example `eastus2`), because every resource uses the resource group's region:
    ```powershell
    az login
    az group create --name rg-recipe-vault --location eastus2
 
+   $env:RV_ENTRA_AUTHORITY = "https://<tenant-subdomain>.ciamlogin.com/<tenant-id>/v2.0"
+   $env:RV_ENTRA_CLIENT_ID = "<your-spa-client-id>"
+   # Optional: $env:RV_ENTRA_API_AUDIENCE = "<api-audience>" (defaults to the client ID)
+
    az deployment group create `
      --resource-group rg-recipe-vault `
-     --template-file infra/main.bicep `
-     --parameters `
-       appName=recipe-vault `
-       entraAuthority="https://<tenant-subdomain>.ciamlogin.com/<tenant-id>/v2.0" `
-       entraClientId="<your-spa-client-id>"
+     --parameters infra/main.bicepparam
    ```
+   Leave `repositoryUrl` empty: the workflows deploy the site with its deployment token, and a repository link would need a GitHub token.
 3. Deploy with GitHub Actions:
    - `.github/workflows/ci.yml` lints and builds the frontend and builds and tests the .NET API; both deploy workflows wait for it.
    - `.github/workflows/deploy-web.yml` builds the SPA and uploads only `dist/` to the Static Web App (`skip_api_build: true`).
@@ -67,6 +68,11 @@ Without Entra configured, the app opens a **Local Preview Mode** (sample recipes
    - `.github/workflows/keep-warm.yml` pings `/api/health` every 15 minutes so the F1 app is not unloaded.
    - Repository **variables** (public, inlined into the browser bundle): `VITE_API_BASE_URL` (the `apiUrl` output), `VITE_ENTRA_CLIENT_ID`, `VITE_ENTRA_AUTHORITY`, `VITE_ENTRA_KNOWN_AUTHORITY`, `VITE_ENTRA_API_SCOPE`, `AZURE_WEBAPP_NAME` (the `webAppName` output).
    - Repository **secrets**: `AZURE_STATIC_WEB_APPS_API_TOKEN`, plus `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` for an identity with a GitHub federated credential and deploy rights on the web app.
+   - **Lock the deploy identity to the `production` environment** (this matters most in a public repository). Both deploy jobs run only on a push to `main` or a manual run, under `environment: production`; nothing deploys from a pull request. Give the identity's federated credential exactly this subject, so a fork, a pull request or another branch cannot obtain Azure access:
+     ```
+     repo:<owner>/<repo>:environment:production
+     ```
+     Grant it only what the deploy needs (for example Website Contributor on the web app, not Contributor on the subscription), and add yourself as a **required reviewer** on the `production` environment so nothing deploys without your approval.
 4. Add your deployed `https://<staticWebAppUrl>` as a SPA Redirect URI in your Entra External ID App Registration.
 
 The local dev sign-in bypass works only when `LocalDevAuth:Enabled` is `true` (as in `appsettings.Development.example.json`) **and** the environment is `Development` **and** the API is not running on an Azure host (`WEBSITE_SITE_NAME` unset).

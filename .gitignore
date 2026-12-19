@@ -13,6 +13,12 @@ dist
 *.pfx
 *.p12
 
+# Deployment parameter files with real values. infra/main.bicepparam is the exception: it
+# reads every value from environment variables and holds none itself.
+*.bicepparam
+!infra/main.bicepparam
+*.parameters.json
+
 # OS / IDE
 .DS_Store
 Thumbs.db
