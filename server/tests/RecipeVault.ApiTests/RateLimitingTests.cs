@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using RecipeVault.WebApi.Hosting;
@@ -121,14 +122,25 @@ public sealed class RateLimitingTests
     [Theory]
     [InlineData("RateLimiting:PermitsPerMinute")]
     [InlineData("RateLimiting:ImportsPerMinute")]
-    public void A_budget_that_is_not_positive_stops_the_app_at_startup(string key)
+    public void A_budget_that_is_not_positive_fails_startup_validation(string key)
     {
-        var error = Assert.ThrowsAny<Exception>(() =>
-        {
-            using var api = TestApi.LocalDev((key, "0"));
-            _ = api.Client;
-        });
+        // Runs the same check the host runs when it starts (ValidateOnStart registers it with
+        // IStartupValidator), without starting the whole app. Starting it through
+        // WebApplicationFactory raced: when start-up failed, the factory disposed the host while
+        // Program's own start-up code was still running, so the error that surfaced was
+        // sometimes an ObjectDisposedException instead of the validation failure.
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { [key] = "0" })
+            .Build();
+        var services = new ServiceCollection();
+        services.AddSingleton<IConfiguration>(configuration);
+        services.AddRecipeVaultRateLimiting();
+        using var provider = services.BuildServiceProvider();
 
-        Assert.Contains("RateLimiting budgets must be positive", error.ToString(), StringComparison.Ordinal);
+        var error = Assert.Throws<OptionsValidationException>(
+            () => provider.GetRequiredService<IStartupValidator>().Validate());
+
+        Assert.Equal(typeof(RateLimitOptions), error.OptionsType);
+        Assert.Contains("RateLimiting budgets must be positive", error.Message, StringComparison.Ordinal);
     }
 }
