@@ -19,7 +19,7 @@ A personal recipe web app designed with a **zero-secret, keyless Azure architect
 - **`.env.example` / `.env`** — Only **public** OAuth identifiers and public URLs (`VITE_ENTRA_CLIENT_ID`, `VITE_ENTRA_AUTHORITY`, `VITE_ENTRA_KNOWN_AUTHORITY`, `VITE_API_BASE_URL`). Never put secrets in `VITE_*` variables.
 - **`server/src/RecipeVault.WebApi/appsettings*.json`** — Contain **no keys or connection strings** (`Cosmos:Endpoint` is a public URL; local Cosmos dev authenticates via your `az login` identity using `DefaultAzureCredential`). `appsettings.Development.json` is git-ignored.
 - **`infra/main.bicep`** — Contains **no `listKeys()` calls** and **no secret parameters**, and enforces `disableLocalAuth: true` on Cosmos DB and Application Insights.
-- **Browser storage** — Tokens are **never** stored in `localStorage` or `sessionStorage` (`memoryStorage` only).
+- **Browser storage** — Tokens are **never** stored in `localStorage` or `sessionStorage` (`memoryStorage` only). The redirect sign-in keeps only its short-lived state (state, nonce, PKCE verifier) in `sessionStorage` and a cookie for the round trip to Microsoft, and MSAL clears both afterwards.
 
 ## Local Quick Start (no Azure setup required)
 ```powershell

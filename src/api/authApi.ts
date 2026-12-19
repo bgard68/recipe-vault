@@ -60,7 +60,13 @@ async function getMsal(): Promise<PublicClientApplication> {
     cache: {
       // memoryStorage keeps ALL tokens strictly in RAM — never written to sessionStorage or localStorage.
       cacheLocation: 'memoryStorage',
-      storeAuthStateInCookie: false,
+      // The redirect sign-in leaves the page, so its short-lived state (state, nonce, PKCE
+      // verifier) must survive the round trip; in memory it is lost. MSAL 3 refuses a
+      // redirect with memoryStorage unless storeAuthStateInCookie is on
+      // (in_mem_redirect_unavailable). So that state goes to sessionStorage and a cookie for
+      // the round trip only, and MSAL clears both when sign-in completes. Tokens stay in memory.
+      temporaryCacheLocation: 'sessionStorage',
+      storeAuthStateInCookie: true,
     },
   };
 
