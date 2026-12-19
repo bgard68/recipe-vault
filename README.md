@@ -67,13 +67,14 @@ Without Entra configured, the app opens a **Local Preview Mode** (sample recipes
    - `.github/workflows/deploy-api.yml` signs in to Azure with **OIDC (no stored Azure credential)**, publishes the API, deploys it to the web app, then checks `/api/health`.
    - `.github/workflows/keep-warm.yml` pings `/api/health` every 15 minutes so the F1 app is not unloaded.
    - Repository **variables** (public, inlined into the browser bundle): `VITE_API_BASE_URL` (the `apiUrl` output), `VITE_ENTRA_CLIENT_ID`, `VITE_ENTRA_AUTHORITY`, `VITE_ENTRA_KNOWN_AUTHORITY`, `VITE_ENTRA_API_SCOPE`, `AZURE_WEBAPP_NAME` (the `webAppName` output).
-   - Repository **secrets**: `AZURE_STATIC_WEB_APPS_API_TOKEN`, plus `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` for an identity with a GitHub federated credential and deploy rights on the web app.
+   - **Secrets on the `production` environment** (not repository secrets, so only jobs that pass the environment's required reviewer can read them): `AZURE_STATIC_WEB_APPS_API_TOKEN`, plus `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` for an identity with a GitHub federated credential and deploy rights on the web app. Both deploy jobs run under `environment: production`, so they read these without any workflow change.
    - **Lock the deploy identity to the `production` environment** (this matters most in a public repository). Both deploy jobs run only on a push to `main` or a manual run, under `environment: production`; nothing deploys from a pull request. Give the identity's federated credential exactly this subject, so a fork, a pull request or another branch cannot obtain Azure access:
      ```
      repo:<owner>/<repo>:environment:production
      ```
      Grant it only what the deploy needs (for example Website Contributor on the web app, not Contributor on the subscription), and add yourself as a **required reviewer** on the `production` environment so nothing deploys without your approval.
 4. Add your deployed `https://<staticWebAppUrl>` as a SPA Redirect URI in your Entra External ID App Registration.
+5. For a public repository, also turn on in the repository's settings: **private vulnerability reporting** (`SECURITY.md` relies on it), **secret scanning push protection**, and **approval for workflows from fork pull requests**.
 
 The local dev sign-in bypass works only when `LocalDevAuth:Enabled` is `true` (as in `appsettings.Development.example.json`) **and** the environment is `Development` **and** the API is not running on an Azure host (`WEBSITE_SITE_NAME` unset).
 
