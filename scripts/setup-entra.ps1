@@ -43,6 +43,11 @@
 .PARAMETER UserFlowName
     Display name of the user flow. Default: RecipeVault sign-up and sign-in.
 
+.PARAMETER UseDeviceCode
+    Sign in with a code entered at https://microsoft.com/devicelogin instead of a
+    sign-in window. Use it when the window does not appear, as happens in terminals
+    embedded in other apps.
+
 .PARAMETER WriteEnvFile
     Write the VITE_ENTRA_* values into .env at the repository root (git-ignored),
     keeping any other lines already there.
@@ -66,7 +71,9 @@ param(
     [ValidateNotNullOrEmpty()]
     [string]$UserFlowName = 'RecipeVault sign-up and sign-in',
 
-    [switch]$WriteEnvFile
+    [switch]$WriteEnvFile,
+
+    [switch]$UseDeviceCode
 )
 
 $ErrorActionPreference = 'Stop'
@@ -108,7 +115,7 @@ $scopes = @(
     'DelegatedPermissionGrant.ReadWrite.All' # tenant-wide consent
     'EventListener.ReadWrite.All'            # the user flow and its app link
 )
-Connect-MgGraph -TenantId $TenantId -Scopes $scopes -ContextScope Process -NoWelcome
+Connect-MgGraph -TenantId $TenantId -Scopes $scopes -ContextScope Process -NoWelcome -UseDeviceCode:$UseDeviceCode
 Write-Ok "signed in as $((Get-MgContext).Account)"
 
 $organization = (Invoke-Graph GET 'organization?$select=id,displayName,tenantType,verifiedDomains').value[0]

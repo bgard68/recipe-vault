@@ -41,6 +41,10 @@
 .PARAMETER EnableMonitoring
     Also deploy Application Insights (billed past the free allowance).
 
+.PARAMETER UseDeviceCode
+    Sign in to the tenant with a code entered at https://microsoft.com/devicelogin
+    instead of a sign-in window, which can stay hidden in embedded terminals.
+
 .EXAMPLE
     ./scripts/setup-all.ps1 -TenantSubdomain myrecipevault -WhatIf
     ./scripts/setup-all.ps1 -TenantSubdomain myrecipevault
@@ -61,7 +65,9 @@ param(
     [ValidateNotNullOrEmpty()]
     [string]$Location = 'eastus2',
 
-    [switch]$EnableMonitoring
+    [switch]$EnableMonitoring,
+
+    [switch]$UseDeviceCode
 )
 
 $ErrorActionPreference = 'Stop'
@@ -91,7 +97,7 @@ if ($PSCmdlet.ParameterSetName -eq 'NewTenant') {
 
 # -------------------------------------------------------------- 2. sign-in
 Write-Step '[2/4] Sign-in setup in the tenant'
-& (Join-Path $PSScriptRoot 'setup-entra.ps1') -TenantId $TenantId -WriteEnvFile -WhatIf:$whatIf | Out-Null
+& (Join-Path $PSScriptRoot 'setup-entra.ps1') -TenantId $TenantId -WriteEnvFile -UseDeviceCode:$UseDeviceCode -WhatIf:$whatIf | Out-Null
 if ($whatIf) {
     Write-Step 'Stopping here: -WhatIf. Provisioning Azure needs the .env values this step would write.'
     return
@@ -106,7 +112,7 @@ if (-not $provisioned) { throw 'provision-azure.ps1 returned no Static Web App a
 
 # ------------------------------------------------------- 4. redirect URI
 Write-Step '[4/4] Add the web address as a sign-in redirect'
-& (Join-Path $PSScriptRoot 'setup-entra.ps1') -TenantId $TenantId -RedirectUri $provisioned.StaticWebAppUrl | Out-Null
+& (Join-Path $PSScriptRoot 'setup-entra.ps1') -TenantId $TenantId -RedirectUri $provisioned.StaticWebAppUrl -UseDeviceCode:$UseDeviceCode | Out-Null
 
 # ----------------------------------------------------------------- done
 Write-Step 'Done'
