@@ -56,14 +56,27 @@ jobs:
 
       # Publish to a directory OUTSIDE the workspace, so the package cannot pick up the
       # repository. Deploying the repo would serve .cs sources and git history from wwwroot.
-      - name: Publish (Release)
-        run: dotnet publish server/src/RecipeVault.WebApi -c Release -o "${{ runner.temp }}/publish" --nologo
+      # Only what Linux x64 App Service runs: framework-dependent for linux-x64 drops the
+      # Windows and ARM native runtimes, UseAppHost=false the native launcher (App Service starts
+      # the app with `dotnet RecipeVault.WebApi.dll`), and DebugType=none the .pdb symbol files.
+      # Measured locally: 52 files / 29 MB instead of 69 files / 46 MB.
+      - name: Publish (Release, linux-x64)
+        run: >-
+          dotnet publish server/src/RecipeVault.WebApi -c Release
+          -r linux-x64 --self-contained false
+          -p:UseAppHost=false -p:DebugType=none
+          -o "${{ runner.temp }}/publish" --nologo
 
       - name: Audit the publish output
         run: |
           cd "${{ runner.temp }}/publish"
           bad=$(find . \( -name '*.cs' -o -name '*.csproj' -o -name '*.sln*' -o -name '.env*' \
-                          -o -name 'appsettings.Development*.json' \) -print)
+                          -o -name 'appsettings.Development*.json' \
+                          -o -name '*.pdb' -o -name '*.exe' \) -print)
+          # Native runtimes for any platform other than the one App Service runs on.
+          if [ -d runtimes ]; then
+            bad="$bad $(find runtimes -mindepth 1 -maxdepth 1 -type d ! -name linux-x64 ! -name linux ! -name unix -print)"
+          fi
           for d in .git node_modules src tests server; do
             [ -e "$d" ] && bad="$bad $d/"
           done

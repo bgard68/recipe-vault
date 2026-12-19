@@ -1,5 +1,14 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 
+  <PropertyGroup>
+    <!-- Workstation GC, non-concurrent: the server collector runs a heap and a GC thread per core
+         and the background collector its own thread. On App Service F1 (a small shared CPU with a
+         60 CPU-minute daily quota) a low-traffic API gains nothing from either, and both cost CPU
+         and memory. -->
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+  </PropertyGroup>
+
   <ItemGroup>
     <ProjectReference Include="../RecipeVault.Application/RecipeVault.Application.csproj" />
     <ProjectReference Include="../RecipeVault.Infrastructure/RecipeVault.Infrastructure.csproj" />

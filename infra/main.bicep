@@ -206,6 +206,14 @@ resource webApp 'Microsoft.Web/sites@2024-04-01' = {
       // Telemetry settings are added only when the monitoring resources exist.
       appSettings: concat([
         {
+          // Run from package: each deployment's zip is mounted read-only as wwwroot instead of
+          // being unpacked into it, so nothing can be written there at runtime, leftovers from
+          // an earlier deployment cannot linger, and a deployment swaps in all at once
+          // (https://learn.microsoft.com/azure/app-service/deploy-run-package).
+          name: 'WEBSITE_RUN_FROM_PACKAGE'
+          value: '1'
+        }
+        {
           name: 'Cosmos__Endpoint'
           value: cosmosAccount.properties.documentEndpoint
         }
