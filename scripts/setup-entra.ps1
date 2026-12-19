@@ -37,8 +37,9 @@
     Display name of the app registration. Default: RecipeVault.
 
 .PARAMETER RedirectUri
-    Extra SPA redirect URIs, added to http://localhost:5173 and to any already
-    registered. Pass the Static Web App URL after the first deploy.
+    Extra site addresses, besides http://localhost:5173. Each one is registered as
+    <address>/redirect.html, MSAL 5's redirect bridge page. Pass the Static Web App URL
+    after the first deploy.
 
 .PARAMETER UserFlowName
     Display name of the user flow. Default: RecipeVault sign-up and sign-in.
@@ -129,7 +130,10 @@ Write-Ok "external tenant '$($organization.displayName)' ($initialDomain)"
 
 # --------------------------------------------------------- app registration
 Write-Step "App registration '$AppName'"
-$redirects = @($LocalRedirectUri) + $RedirectUri | ForEach-Object { $_.TrimEnd('/') }
+# Each site signs in through its redirect bridge page (redirect.html, MSAL 5). The bare site
+# address was the redirect URI before MSAL 5; it is no longer used, so it is removed.
+$siteOrigins = @($LocalRedirectUri) + $RedirectUri | ForEach-Object { $_.TrimEnd('/') }
+$redirects = @($siteOrigins | ForEach-Object { "$_/redirect.html" })
 
 $app = (Invoke-Graph GET "applications?`$filter=displayName eq $(ConvertTo-ODataLiteral $AppName)").value | Select-Object -First 1
 if (-not $app) {
@@ -160,11 +164,15 @@ if (-not $app) {
     }
 } else {
     Write-Ok "exists, client id $($app.appId)"
-    $merged = @(@($app.spa.redirectUris) + $redirects | Where-Object { $_ } | Sort-Object -Unique)
-    $missing = @($merged | Where-Object { $_ -notin @($app.spa.redirectUris) })
-    if ($missing.Count -gt 0 -and $PSCmdlet.ShouldProcess($AppName, "add redirect URIs $($missing -join ', ')")) {
+    $existing = @($app.spa.redirectUris)
+    $obsolete = @($existing | Where-Object { $_.TrimEnd('/') -in $siteOrigins })
+    $merged = @(@($existing | Where-Object { $_ -and $_ -notin $obsolete }) + $redirects | Sort-Object -Unique)
+    $missing = @($merged | Where-Object { $_ -notin $existing })
+    if (($missing.Count -gt 0 -or $obsolete.Count -gt 0) -and
+        $PSCmdlet.ShouldProcess($AppName, "set redirect URIs to $($merged -join ', ')")) {
         Invoke-Graph PATCH "applications/$($app.id)" @{ spa = @{ redirectUris = $merged } } | Out-Null
-        Write-Ok "added redirect URIs: $($missing -join ', ')"
+        if ($missing.Count -gt 0) { Write-Ok "added redirect URIs: $($missing -join ', ')" }
+        if ($obsolete.Count -gt 0) { Write-Ok "removed redirect URIs no longer used: $($obsolete -join ', ')" }
     }
     if (-not ($app.api.oauth2PermissionScopes | Where-Object { $_.value -eq $ScopeName })) {
         throw "The existing app '$AppName' has no '$ScopeName' scope. Add it under Expose an API, " +

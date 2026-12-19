@@ -54,19 +54,18 @@ async function getMsal(): Promise<PublicClientApplication> {
       clientId: ENTRA_CLIENT_ID,
       authority: ENTRA_AUTHORITY,
       knownAuthorities: deriveKnownAuthorities(),
-      redirectUri: window.location.origin,
-      postLogoutRedirectUri: window.location.origin,
+      // redirect.html is the redirect bridge (see redirect.html): Microsoft returns the
+      // sign-in response there, in the pop-up or hidden iframe, and it hands the response
+      // to this window. Both addresses must be registered on the app registration.
+      redirectUri: `${window.location.origin}/redirect.html`,
+      postLogoutRedirectUri: `${window.location.origin}/redirect.html`,
     },
     cache: {
-      // memoryStorage keeps ALL tokens strictly in RAM — never written to sessionStorage or localStorage.
+      // memoryStorage keeps ALL tokens strictly in RAM — never written to sessionStorage or
+      // localStorage. MSAL 5 refuses redirect sign-in with memoryStorage
+      // (in_mem_redirect_unavailable), so sign-in and sign-out use pop-ups, which keep the
+      // page and its in-memory tokens alive.
       cacheLocation: 'memoryStorage',
-      // The redirect sign-in leaves the page, so its short-lived state (state, nonce, PKCE
-      // verifier) must survive the round trip; in memory it is lost. MSAL 3 refuses a
-      // redirect with memoryStorage unless storeAuthStateInCookie is on
-      // (in_mem_redirect_unavailable). So that state goes to sessionStorage and a cookie for
-      // the round trip only, and MSAL clears both when sign-in completes. Tokens stay in memory.
-      temporaryCacheLocation: 'sessionStorage',
-      storeAuthStateInCookie: true,
     },
   };
 
@@ -155,8 +154,9 @@ export async function initializeAuth(): Promise<{
 }> {
   if (isEntraFrontendConfigured) {
     const pca = await getMsal();
-    const redirectResult = await pca.handleRedirectPromise();
-    const account = redirectResult?.account ?? pca.getAllAccounts()[0] ?? null;
+    // Tokens live only in memory, so a fresh page load has no account: the user signs in
+    // with the pop-up (signInWithEntra).
+    const account = pca.getAllAccounts()[0] ?? null;
 
     if (!account) {
       activeAccount = null;
@@ -177,12 +177,10 @@ export async function initializeAuth(): Promise<{
     activeAccount = account;
 
     try {
-      const tokenResult =
-        redirectResult ??
-        (await pca.acquireTokenSilent({
-          account,
-          scopes: getRequestScopes(),
-        }));
+      const tokenResult = await pca.acquireTokenSilent({
+        account,
+        scopes: getRequestScopes(),
+      });
       const session = buildSessionFromResult(account, tokenResult, probe.storage);
       currentSession = session;
       return { session, storage: probe.storage };
@@ -226,11 +224,28 @@ export async function initializeAuth(): Promise<{
   return { session: null, storage: probe.storage };
 }
 
-export async function signInWithEntra(): Promise<void> {
+/**
+ * Signs in with a Microsoft pop-up and returns the session. The page stays loaded, so the
+ * tokens MSAL keeps in memory survive.
+ */
+export async function signInWithEntra(): Promise<AuthSessionState> {
   const pca = await getMsal();
-  await pca.loginRedirect({
+  const result = await pca.loginPopup({
     scopes: getRequestScopes(),
   });
+
+  // The recipes live behind the API; as in initializeAuth, wait for it to wake up rather
+  // than sign the user in to browser-only storage where their changes would not be saved.
+  const probe = await probeUntilAvailable();
+  if (!probe.apiAvailable) {
+    throw new Error('The recipe service is not responding. Wait a minute, then try again.');
+  }
+
+  pca.setActiveAccount(result.account);
+  activeAccount = result.account;
+  const session = buildSessionFromResult(result.account, result, probe.storage);
+  currentSession = session;
+  return session;
 }
 
 export function enterLocalPreview(
@@ -274,18 +289,28 @@ export async function getApiBearerToken(forceRefresh = false): Promise<string | 
     }
     return ENTRA_API_SCOPE ? result.accessToken : result.idToken;
   } catch (err) {
-    // acquireTokenSilent throws an MSAL AuthError. InteractionRequiredAuthError starts a
-    // redirect sign-in; any other AuthError (network, cache) returns null, so the request goes
-    // out without a token and the API's 401 is what the user sees. A non-MSAL error is a bug
-    // (for example in buildSessionFromResult) and is rethrown.
+    // acquireTokenSilent throws an MSAL AuthError. InteractionRequiredAuthError means the
+    // session needs the user again: a pop-up sign-in is tried, and its token is used. Any
+    // other AuthError (network, cache, or a blocked or closed pop-up) returns null, so the
+    // request goes out without a token and the API's 401 is what the user sees. A non-MSAL
+    // error is a bug (for example in buildSessionFromResult) and is rethrown.
     if (!(err instanceof AuthError)) throw err;
-    if (err instanceof InteractionRequiredAuthError) {
-      await pca.acquireTokenRedirect({
+    if (!(err instanceof InteractionRequiredAuthError)) return null;
+    try {
+      const result = await pca.acquireTokenPopup({
         account: activeAccount,
         scopes: getRequestScopes(),
       });
+      if (currentSession) {
+        currentSession = buildSessionFromResult(result.account, result, currentSession.storage);
+      }
+      return ENTRA_API_SCOPE ? result.accessToken : result.idToken;
+    } catch (popupErr) {
+      // acquireTokenPopup throws an AuthError when the pop-up is blocked, closed or fails;
+      // the request then goes out without a token, as above. Anything else is rethrown.
+      if (!(popupErr instanceof AuthError)) throw popupErr;
+      return null;
     }
-    return null;
   }
 }
 
@@ -307,9 +332,10 @@ export async function signOut(): Promise<void> {
     const pca = await getMsal();
     const account = activeAccount ?? pca.getAllAccounts()[0] ?? undefined;
     activeAccount = null;
-    await pca.logoutRedirect({
+    // A pop-up, like sign-in: MSAL 5 refuses logoutRedirect with memoryStorage. The pop-up
+    // returns to the redirect bridge, which closes it.
+    await pca.logoutPopup({
       account,
-      postLogoutRedirectUri: window.location.origin,
     });
   }
 }

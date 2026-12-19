@@ -27,7 +27,9 @@ export function AuthScreen({
     setError('');
     setLoading(true);
     try {
-      await signInWithEntra();
+      // The pop-up keeps this page loaded, so the session comes straight back here.
+      const session = await signInWithEntra();
+      onAuthenticated(session);
     } catch (err) {
       reportError('Open Microsoft Entra sign-in', err);
       setError(errorMessage(err, 'Could not open Microsoft Entra sign-in.'));
@@ -72,7 +74,7 @@ export function AuthScreen({
               disabled={loading}
             >
               <LogIn size={17} />
-              {loading ? 'Redirecting to Sign In...' : 'Sign In / Create Account'}
+              {loading ? 'Signing in…' : 'Sign In / Create Account'}
             </button>
             <p className="muted-copy" style={{ textAlign: 'center' }}>
               Protected by <strong>Microsoft Entra External ID</strong> (email passcode,

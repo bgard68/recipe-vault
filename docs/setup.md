@@ -163,7 +163,7 @@ The tenant's data location and country cannot be changed later. Deleting the ten
 In the External ID tenant, create:
 
 - **One app registration** that is both the single-page app and the API it calls:
-  - **SPA** redirect URIs, starting with `http://localhost:5173`
+  - **SPA** redirect URIs: each site's redirect bridge page, `<site>/redirect.html`, starting with `http://localhost:5173/redirect.html`. MSAL 5 returns pop-up sign-in, sign-out and silent renewal there.
   - Application ID URI `api://<client-id>`
   - scope `recipes.access`
   - v2 access tokens
@@ -225,7 +225,7 @@ Grant it only what the deploy needs (Website Contributor on the API web app, not
 
 ### 5. Add the site as a sign-in redirect
 
-Add the deployed `https://<staticWebAppUrl>` as a SPA redirect URI on the app registration.
+Add `https://<staticWebAppUrl>/redirect.html` as a SPA redirect URI on the app registration. `staticwebapp.config.json` serves that page with `Cache-Control: no-store` and `X-Frame-Options: SAMEORIGIN` (MSAL's hidden renewal iframe loads it); every other page keeps `DENY`.
 
 ### 6. Harden a public repository
 
