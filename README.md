@@ -82,3 +82,7 @@ The local dev sign-in bypass works only when `LocalDevAuth:Enabled` is `true` (a
 - **Revoke a user across all devices:** In **Microsoft Entra External ID → Users → Revoke sessions** (or Microsoft Graph `POST /users/{id}/revokeSignInSessions`). Recipes stay untouched in Cosmos DB under `/userId`.
 - **Signing key rotation:** Automatic via Microsoft Entra External ID's JWKS endpoint; the API's JWT bearer handler refreshes its keys when an unseen `kid` arrives.
 - **No Cosmos keys exist to leak or rotate**, because `disableLocalAuth` is enabled, and there is no storage account.
+
+## License
+
+[MIT](LICENSE)
