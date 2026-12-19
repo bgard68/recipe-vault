@@ -7,7 +7,7 @@
   <ItemGroup>
     <PackageReference Include="Azure.Identity" Version="1.21.0" />
     <PackageReference Include="Microsoft.Azure.Cosmos" Version="3.65.0" />
-    <PackageReference Include="Microsoft.Extensions.Options.ConfigurationExtensions" Version="10.0.16" />
+    <PackageReference Include="Microsoft.Extensions.Options.ConfigurationExtensions" Version="11.0.1" />
     <!-- Microsoft.Azure.Cosmos requires an explicit Newtonsoft.Json reference (its build check fails
          without one). Recipes are serialized with System.Text.Json; this only satisfies the SDK. -->
     <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />

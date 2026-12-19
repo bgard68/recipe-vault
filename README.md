@@ -9,7 +9,7 @@ A personal recipe web app designed with a **zero-secret, keyless Azure architect
 | **User Login & Token Rotation** | **Microsoft Entra External ID** (50,000 MAU/mo free) | Handles sign-up, email passcode/password/social login, MFA, and auto-rotated RS256 JWKS signing keys. Zero passwords exist in your app or DB. |
 | **Browser Token Handling** | **MSAL (`@azure/msal-browser`)** | Uses `cacheLocation: 'memoryStorage'` — tokens live **strictly in RAM** and are never written to `localStorage` or `sessionStorage`. |
 | **Frontend Hosting** | **Azure Static Web Apps (Free)** | Static assets + SSL only; holds only public OAuth identifiers (no client secret). |
-| **API Runtime** | **ASP.NET Core (.NET 10 LTS) on Azure App Service, Linux F1 (Free)** | Uses a **System-Assigned Managed Identity** (`DefaultAzureCredential`). Validates Entra RS256 JWTs with the framework's JWT bearer handler, which fetches, caches and rotates the signing keys. |
+| **API Runtime** | **ASP.NET Core (.NET 11) on Azure App Service, Linux F1 (Free)** | Uses a **System-Assigned Managed Identity** (`DefaultAzureCredential`). Validates Entra RS256 JWTs with the framework's JWT bearer handler, which fetches, caches and rotates the signing keys. |
 | **Database** | **Azure Cosmos DB for NoSQL (Free Tier)** | `disableLocalAuth: true` **disables primary/secondary keys at the platform level**. Access is granted solely via Cosmos DB RBAC (**Built-in Data Contributor**) to the web app's Managed Identity, through the Cosmos SDK (no EF Core, no Dapper: it is a document store). One container: `Recipes` (`/userId`). |
 | **Monitoring (optional, off by default)** | **Application Insights + Log Analytics** | Deployed only with `enableMonitoring=true`, because ingestion past the free allowance is billed per GB. When on, local (instrumentation-key) ingestion is disabled and the web app sends telemetry with its Managed Identity. When off, App Service's free log stream (`az webapp log tail`) and metrics remain. |
 
@@ -30,7 +30,7 @@ npm run dev
 ```
 Without Entra configured, the app opens a **Local Preview Mode** (sample recipes only, no credentials or tokens).
 
-### Run the local API (keyless, .NET 10 SDK)
+### Run the local API (keyless, .NET 11 SDK)
 1. Copy `server/src/RecipeVault.WebApi/appsettings.Development.example.json` to `appsettings.Development.json` in the same folder (git-ignored).
    - Leave `Cosmos:Endpoint` blank to use a local JSON file store.
    - Or set `Cosmos:Endpoint` to your Cosmos URL and run `az login` so `DefaultAzureCredential` authenticates without any key.

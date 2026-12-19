@@ -122,10 +122,10 @@ public sealed class RateLimitingTests
     [Theory]
     [InlineData("RateLimiting:PermitsPerMinute")]
     [InlineData("RateLimiting:ImportsPerMinute")]
-    public void A_budget_that_is_not_positive_fails_startup_validation(string key)
+    public async Task A_budget_that_is_not_positive_fails_startup_validation(string key)
     {
         // Runs the same check the host runs when it starts (ValidateOnStart registers it with
-        // IStartupValidator), without starting the whole app. Starting it through
+        // IAsyncStartupValidator), without starting the whole app. Starting it through
         // WebApplicationFactory raced: when start-up failed, the factory disposed the host while
         // Program's own start-up code was still running, so the error that surfaced was
         // sometimes an ObjectDisposedException instead of the validation failure.
@@ -135,10 +135,11 @@ public sealed class RateLimitingTests
         var services = new ServiceCollection();
         services.AddSingleton<IConfiguration>(configuration);
         services.AddRecipeVaultRateLimiting();
-        using var provider = services.BuildServiceProvider();
+        await using var provider = services.BuildServiceProvider();
 
-        var error = Assert.Throws<OptionsValidationException>(
-            () => provider.GetRequiredService<IStartupValidator>().Validate());
+        var error = await Assert.ThrowsAsync<OptionsValidationException>(
+            () => provider.GetRequiredService<IAsyncStartupValidator>()
+                .ValidateAsync(CancellationToken.None));
 
         Assert.Equal(typeof(RateLimitOptions), error.OptionsType);
         Assert.Contains("RateLimiting budgets must be positive", error.Message, StringComparison.Ordinal);

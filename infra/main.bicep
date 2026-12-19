@@ -193,7 +193,9 @@ resource webApp 'Microsoft.Web/sites@2024-04-01' = {
     serverFarmId: hostingPlan.id
     httpsOnly: true
     siteConfig: {
-      linuxFxVersion: 'DOTNETCORE|10.0'
+      // .NET 11 is listed by App Service's Linux stacks API as 'dotnet|11' (earlier versions used
+      // 'DOTNETCORE|<major>.0').
+      linuxFxVersion: 'dotnet|11'
       minTlsVersion: '1.2'
       ftpsState: 'Disabled'
       http20Enabled: true
