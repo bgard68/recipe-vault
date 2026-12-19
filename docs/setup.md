@@ -12,7 +12,8 @@ Everything goes into **one resource group**, the External ID tenant's resource i
 4. [After setup: deploy the app](#after-setup-deploy-the-app)
 5. [Troubleshooting](#troubleshooting)
 6. [Manual steps (what the scripts do)](#manual-steps-what-the-scripts-do)
-7. [Cost](#cost)
+7. [Run the Cosmos DB tests](#run-the-cosmos-db-tests)
+8. [Cost](#cost)
 
 ## Prerequisites
 
@@ -237,10 +238,42 @@ In the repository's settings, turn on:
 
 ### The workflows
 
-- `.github/workflows/ci.yml` lints and builds the frontend and builds and tests the .NET API. Both deploy workflows wait for it.
+- `.github/workflows/ci.yml` lints and builds the frontend and builds and tests the .NET API. Its `cosmos` job runs the Cosmos DB tests against the emulator, and needs the repository secret `COSMOS_EMULATOR_KEY` (see [Run the Cosmos DB tests](#run-the-cosmos-db-tests)). Deploy API waits for it; Deploy web does not run it.
 - `.github/workflows/deploy-web.yml` builds the SPA and uploads only `dist/` to the Static Web App (`skip_api_build: true`).
 - `.github/workflows/deploy-api.yml` signs in to Azure with **OIDC (no stored Azure credential)**, publishes the API, deploys it to the web app, then checks `/api/health`.
 - `.github/workflows/keep-warm.yml` pings `/api/health` every 15 minutes so the F1 app is not unloaded.
+
+## Run the Cosmos DB tests
+
+`server/tests/RecipeVault.CosmosTests` tests the Cosmos DB repository against the Azure Cosmos DB emulator. The project is not in `server/RecipeVault.slnx`, so the normal test run needs no emulator. Every test is in the `CosmosEmulator` category; without the emulator they **fail** with instructions, they never skip.
+
+1. Start the emulator in Docker (the image CI uses, pinned by digest):
+   ```powershell
+   docker run --detach --name cosmos-emulator `
+     --publish 8081:8081 --publish 10250-10255:10250-10255 `
+     --env AZURE_COSMOS_EMULATOR_PARTITION_COUNT=3 `
+     --env AZURE_COSMOS_EMULATOR_ENABLE_DATA_PERSISTENCE=false `
+     mcr.microsoft.com/cosmosdb/linux/azure-cosmos-emulator@sha256:9a4f69121f20c1d6502db84625c71ebb441ab61b01880a7b2d3d8031c6dac429
+   ```
+   It can take a couple of minutes to accept requests; the tests wait up to about 3 minutes.
+2. Set the emulator's key **in this session only**. Use the well-known emulator key published in [Microsoft's emulator docs](https://learn.microsoft.com/azure/cosmos-db/emulator); never write it to a file in the repository.
+   ```powershell
+   $env:COSMOS_EMULATOR_KEY = "<the emulator key from the docs>"
+   # Optional, if the emulator is not at https://localhost:8081:
+   # $env:COSMOS_EMULATOR_ENDPOINT = "https://<host>:8081"
+   ```
+3. Run them:
+   ```powershell
+   dotnet test server/tests/RecipeVault.CosmosTests --filter "Category=CosmosEmulator"
+   ```
+
+Everything else runs without the emulator:
+
+```powershell
+dotnet test server/RecipeVault.slnx
+```
+
+Each run creates its own database (`rv-tests-<guid>`) and deletes it at the end. In CI the `cosmos` job runs the emulator as a service container and reads the key from the repository secret `COSMOS_EMULATOR_KEY`; if that secret is not set, the job fails and says so.
 
 ## Cost
 
