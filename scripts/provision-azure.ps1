@@ -61,34 +61,7 @@ Set-StrictMode -Version Latest
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 if (-not $EnvFile) { $EnvFile = Join-Path $RepoRoot '.env' }
 
-function Write-Step { param([string]$Message) Write-Host "`n==> $Message" -ForegroundColor Cyan }
-function Write-Ok { param([string]$Message) Write-Host "    $Message" -ForegroundColor Green }
-function Write-Info { param([string]$Message) Write-Host "    $Message" -ForegroundColor Gray }
-
-function Invoke-Native {
-    <#
-        Runs az or gh and returns stdout, failing loudly on a non-zero exit. stderr is kept
-        apart, in memory, so a harmless warning never corrupts the output, and is shown on
-        failure. Success is judged by the exit code alone.
-    #>
-    param(
-        [Parameter(Mandatory)][string]$Command,
-        [Parameter(ValueFromRemainingArguments)][string[]]$Arguments
-    )
-    $previous = $ErrorActionPreference
-    $ErrorActionPreference = 'Continue'
-    try {
-        $all = & $Command @Arguments 2>&1
-        $stderr = @($all | Where-Object { $_ -is [System.Management.Automation.ErrorRecord] })
-        $stdout = @($all | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] })
-        if ($LASTEXITCODE -ne 0) {
-            throw "$Command $($Arguments[0..1] -join ' ') failed (exit $LASTEXITCODE):`n$($stderr -join "`n")"
-        }
-        return ($stdout -join "`n")
-    } finally {
-        $ErrorActionPreference = $previous
-    }
-}
+. (Join-Path $PSScriptRoot 'common.ps1')
 
 function Read-EnvFile {
     <# KEY=VALUE lines into a hashtable; comments and blank lines are skipped. #>
@@ -225,3 +198,6 @@ Write-Step 'Next'
 Write-Info "1. Add the web address as a sign-in redirect, signed in to the external tenant:"
 Write-Info "   ./scripts/setup-entra.ps1 -TenantId <external-tenant-id> -RedirectUri $swaUrl"
 Write-Info "2. Run the 'Deploy API' and 'Deploy web' workflows (Actions > Run workflow) and approve them."
+
+# The addresses, for scripts/setup-all.ps1 and anyone else who pipes this script.
+[pscustomobject]@{ ApiUrl = $apiUrl; StaticWebAppUrl = $swaUrl }

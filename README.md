@@ -48,9 +48,20 @@ Without Entra configured, the app opens a **Local Preview Mode** (sample recipes
 
 ### First-time setup with the scripts
 
-Two scripts do the whole first-time setup. They discover every value at run time, are safe to re-run, preview with `-WhatIf`, and write nothing sensitive to the repository.
+The scripts do the whole first-time setup. They discover every value at run time, are safe to re-run, preview with `-WhatIf`, and write nothing sensitive to the repository.
 
-1. In the Entra admin center, create an **External** tenant (**Manage tenants → Create → External**), in a resource group in a region that offers Static Web Apps (for example `eastus2`). This one step stays manual.
+**Start to finish, one command.** Before running it, sign in with `az login` (to the tenant that holds your subscription) and `gh auth login`, create the repository's `production` environment, and install the Graph module (`Install-Module Microsoft.Graph.Authentication -Scope CurrentUser`). The sub-domain becomes `<sub-domain>.onmicrosoft.com`. It is permanent and must be globally unique. The script runs steps 1–4 below in order, then you run and approve the two deploy workflows:
+
+```powershell
+./scripts/setup-all.ps1 -TenantSubdomain <sub-domain>
+```
+
+If a later step fails, fix the cause and re-run it with `-TenantId <external-tenant-id>` to skip creating the tenant. The steps one at a time:
+
+1. Create the **External ID** tenant. This deploys `infra/entra-tenant.bicep`, a preview resource type (`Microsoft.AzureActiveDirectory/ciamDirectories`), and registers that resource provider on the subscription if needed. You can create the tenant in the Entra admin center instead (**Manage tenants → Create → External**).
+   ```powershell
+   ./scripts/new-entra-tenant.ps1 -TenantSubdomain <sub-domain>
+   ```
 2. Set up sign-in in that tenant: the app registration (SPA redirect URIs, `api://<client-id>`, scope `recipes.access`, v2 tokens, admin consent, no secret) and an email-and-password user flow linked to it. The values go into the git-ignored `.env`. Needs PowerShell 7 and the `Microsoft.Graph.Authentication` module (`Install-Module Microsoft.Graph.Authentication -Scope CurrentUser`):
    ```powershell
    ./scripts/setup-entra.ps1 -TenantId <external-tenant-id> -WriteEnvFile

@@ -6,7 +6,8 @@
     registration, its API scope and admin consent, and the sign-up/sign-in user flow.
 
 .DESCRIPTION
-    Run once after creating the external tenant in the portal, and again whenever a
+    Run once after creating the external tenant (scripts/new-entra-tenant.ps1, or the
+    portal), and again whenever a
     redirect URI is added (for example the Static Web App's address after the first
     deploy). Every value is discovered from the tenant; nothing is hardcoded, and the
     script is safe to re-run: it updates what exists instead of creating duplicates.
@@ -76,9 +77,7 @@ $GraphAppId = '00000003-0000-0000-c000-000000000000'
 $LocalRedirectUri = 'http://localhost:5173'
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 
-function Write-Step { param([string]$Message) Write-Host "`n==> $Message" -ForegroundColor Cyan }
-function Write-Ok { param([string]$Message) Write-Host "    $Message" -ForegroundColor Green }
-function Write-Info { param([string]$Message) Write-Host "    $Message" -ForegroundColor Gray }
+. (Join-Path $PSScriptRoot 'common.ps1')
 
 function Invoke-Graph {
     <# A Graph v1.0 call with a JSON body. Errors are not caught: a failed call stops the script. #>
