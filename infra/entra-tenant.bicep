@@ -39,8 +39,10 @@ param dataLocation string = 'United States'
 resource tenant 'Microsoft.AzureActiveDirectory/ciamDirectories@2023-05-17-preview' = {
   name: tenantSubdomain
   location: dataLocation
+  // The service accepts only Base/A0, whatever the template reference lists: Standard is
+  // rejected with "Please use SKU name: 'Base', SKU tier: 'A0'".
   sku: {
-    name: 'Standard'
+    name: 'Base'
     tier: 'A0'
   }
   properties: {
