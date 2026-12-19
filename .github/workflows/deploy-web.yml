@@ -15,8 +15,8 @@ on:
       - 'vite.config.ts'
       - 'tsconfig.json'
       - 'staticwebapp.config.json'
+      - '!**/*.md'
       - '.github/workflows/deploy-web.yml'
-      - '.github/workflows/ci.yml'
   workflow_dispatch:
 
 permissions:

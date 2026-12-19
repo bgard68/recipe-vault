@@ -6,10 +6,13 @@ name: Deploy API
 on:
   push:
     branches: [main]
+    # Only what ships in the API: not docs, not tests, not the frontend, not shared CI config.
+    # A change to the tests or to ci.yml is still checked by ci.yml itself on every push.
     paths:
       - 'server/**'
+      - '!server/tests/**'
+      - '!**/*.md'
       - '.github/workflows/deploy-api.yml'
-      - '.github/workflows/ci.yml'
   workflow_dispatch:
 
 permissions:
