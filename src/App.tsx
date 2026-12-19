@@ -89,6 +89,7 @@ export function App() {
   const [toast, setToast] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const favoritesInFlight = useRef(new Set<string>());
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -232,6 +233,11 @@ export function App() {
   // the UI boundary, so they catch everything: nothing is swallowed, every error is logged with
   // reportError and its message shown in a toast.
   const handleToggleFavorite = async (recipe: Recipe) => {
+    // Ignore further clicks on this recipe's heart until its request finishes: each click sends
+    // !recipe.favorite from the same snapshot, so a quick second click would send the same value
+    // again instead of undoing the first.
+    if (favoritesInFlight.current.has(recipe.id)) return;
+    favoritesInFlight.current.add(recipe.id);
     try {
       const updated = await updateRecipe(
         recipe.id,
@@ -246,6 +252,8 @@ export function App() {
     } catch (err) {
       reportError('Update favorite', err);
       showToast(errorMessage(err, 'Could not update favorite'));
+    } finally {
+      favoritesInFlight.current.delete(recipe.id);
     }
   };
 
@@ -612,7 +620,7 @@ export function App() {
             setShowForm(true);
           }}
           onDuplicate={(r) => void handleDuplicate(r)}
-          onDelete={(r) => void handleDelete(r)}
+          onDelete={handleDelete}
           onToggleFavorite={(r) => void handleToggleFavorite(r)}
           onRate={(r, rating) => void handleRate(r, rating)}
         />

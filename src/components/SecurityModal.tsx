@@ -5,8 +5,9 @@ import {
   ShieldCheck,
   X,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { refreshEntraSession } from '../api/authApi';
+import { useDialogFocus } from '../hooks/useDialogFocus';
 import type { AuthSessionState } from '../types/recipe';
 import { errorMessage as messageOf, reportError } from '../utils/errors';
 
@@ -37,6 +38,8 @@ export function SecurityModal({
   const [refreshing, setRefreshing] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  useDialogFocus(panelRef);
 
   useEffect(() => {
     const id = window.setInterval(() => {
@@ -79,7 +82,12 @@ export function SecurityModal({
       aria-labelledby="security-modal-title"
       onClick={onClose}
     >
-      <div className="modal-panel modal-large" onClick={(e) => e.stopPropagation()}>
+      <div
+        ref={panelRef}
+        className="modal-panel modal-large"
+        tabIndex={-1}
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="modal-header">
           <div className="header-badges">
             <ShieldCheck size={20} className="accent-icon" />

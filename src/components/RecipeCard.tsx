@@ -25,19 +25,9 @@ export function RecipeCard({ recipe, onOpen, onToggleFavorite }: RecipeCardProps
 
   return (
     <article className="recipe-card">
-      <div
-        className={coverClass}
-        onClick={() => onOpen(recipe)}
-        role="button"
-        tabIndex={0}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            onOpen(recipe);
-          }
-        }}
-        aria-label={`View recipe: ${recipe.title}`}
-      >
+      {/* Mouse convenience only: the title button below is the keyboard and screen-reader
+          way to open the recipe, so the favorite button is not nested inside another control. */}
+      <div className={coverClass} onClick={() => onOpen(recipe)}>
         {recipe.imageUrl ? (
           <img
             src={recipe.imageUrl}

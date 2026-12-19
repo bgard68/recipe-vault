@@ -9,6 +9,7 @@ import {
   type RecipeDifficulty,
   type RecipeInput,
 } from '../types/recipe';
+import { useDialogFocus } from '../hooks/useDialogFocus';
 import { errorMessage, reportError } from '../utils/errors';
 import { makeId, parseIngredientLine } from '../utils/format';
 
@@ -70,6 +71,9 @@ export function RecipeFormModal({
   // A click only closes the form when it both starts and ends on the backdrop: dragging a text
   // selection out of a field and releasing over the backdrop is not a request to close.
   const pressStartedOnBackdrop = useRef(false);
+
+  const panelRef = useRef<HTMLFormElement>(null);
+  useDialogFocus(panelRef);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -166,7 +170,9 @@ export function RecipeFormModal({
       }}
     >
       <form
+        ref={panelRef}
         className="modal-panel modal-large"
+        tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
         onChange={() => setDirty(true)}
         onSubmit={(e) => void handleSubmit(e)}

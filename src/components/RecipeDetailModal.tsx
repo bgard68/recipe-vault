@@ -13,7 +13,8 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useDialogFocus } from '../hooks/useDialogFocus';
 import type { Recipe } from '../types/recipe';
 import { formatMinutes, safeExternalUrl, scaleAmount } from '../utils/format';
 
@@ -22,7 +23,8 @@ interface RecipeDetailModalProps {
   onClose: () => void;
   onEdit: (recipe: Recipe) => void;
   onDuplicate: (recipe: Recipe) => void;
-  onDelete: (recipe: Recipe) => void;
+  /** Resolves once the delete has finished, successfully or not (the caller reports errors). */
+  onDelete: (recipe: Recipe) => Promise<void>;
   onToggleFavorite: (recipe: Recipe) => void;
   onRate: (recipe: Recipe, rating: number) => void;
 }
@@ -40,6 +42,9 @@ export function RecipeDetailModal({
   const [checkedIngredients, setCheckedIngredients] = useState<Set<string>>(new Set());
   const [checkedSteps, setCheckedSteps] = useState<Set<number>>(new Set());
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  useDialogFocus(panelRef);
 
   useEffect(() => {
     setServings(recipe.servings);
@@ -47,6 +52,22 @@ export function RecipeDetailModal({
     setCheckedSteps(new Set());
     setConfirmDelete(false);
   }, [recipe.id, recipe.servings]);
+
+  // One delete at a time, so a second click cannot send a second delete for a recipe that is
+  // already gone. The ref blocks a second click at once, even one that arrives before React
+  // re-renders; the state disables Confirm and Cancel for as long as the request runs.
+  const deleteInFlight = useRef(false);
+  const handleConfirmDelete = async () => {
+    if (deleteInFlight.current) return;
+    deleteInFlight.current = true;
+    setDeleting(true);
+    try {
+      await onDelete(recipe);
+    } finally {
+      deleteInFlight.current = false;
+      setDeleting(false);
+    }
+  };
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -88,6 +109,8 @@ export function RecipeDetailModal({
     >
       <div
         className="modal-panel modal-large printable-recipe"
+        ref={panelRef}
+        tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="modal-header no-print">
@@ -340,14 +363,16 @@ export function RecipeDetailModal({
               <button
                 type="button"
                 className="btn btn-danger"
-                onClick={() => onDelete(recipe)}
+                onClick={() => void handleConfirmDelete()}
+                disabled={deleting}
               >
-                Confirm Delete
+                {deleting ? 'Deleting...' : 'Confirm Delete'}
               </button>
               <button
                 type="button"
                 className="btn btn-ghost"
                 onClick={() => setConfirmDelete(false)}
+                disabled={deleting}
               >
                 Cancel
               </button>

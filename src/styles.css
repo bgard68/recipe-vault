@@ -708,6 +708,12 @@ button {
   overflow: hidden;
 }
 
+/* The panel is only a programmatic focus target (useDialogFocus); its controls keep their own
+   focus styles. */
+.modal-panel:focus {
+  outline: none;
+}
+
 .modal-header {
   display: flex;
   align-items: center;

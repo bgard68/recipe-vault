@@ -7,7 +7,7 @@ import {
   type Configuration,
 } from '@azure/msal-browser';
 import type { AuthSessionState, StorageMode } from '../types/recipe';
-import { isDomException } from '../utils/errors';
+import { sentTokenExpiry } from './tokenExpiry';
 
 const ENTRA_CLIENT_ID = (import.meta.env.VITE_ENTRA_CLIENT_ID as string | undefined)?.trim() ?? '';
 const ENTRA_AUTHORITY = (import.meta.env.VITE_ENTRA_AUTHORITY as string | undefined)?.trim() ?? '';
@@ -74,33 +74,6 @@ async function getMsal(): Promise<PublicClientApplication> {
   return initPromise;
 }
 
-function decodeJwtExpiry(jwt: string): string | null {
-  try {
-    const payloadSeg = jwt.split('.')[1];
-    if (!payloadSeg) return null;
-    const json = atob(payloadSeg.replace(/-/g, '+').replace(/_/g, '/'));
-    const payload = JSON.parse(json) as { exp?: number };
-    return typeof payload.exp === 'number'
-      ? new Date(payload.exp * 1000).toISOString()
-      : null;
-  } catch (err) {
-    // atob throws an InvalidCharacterError DOMException, JSON.parse SyntaxError, and
-    // toISOString RangeError (an out-of-range exp) on a malformed token. The expiry is shown
-    // in the UI only; the API verifies the token itself, so "unknown" (null) is safe.
-    // Anything else is a bug and is rethrown.
-    if (
-      !(
-        err instanceof SyntaxError ||
-        err instanceof RangeError ||
-        isDomException(err, 'InvalidCharacterError')
-      )
-    ) {
-      throw err;
-    }
-    return null;
-  }
-}
-
 function buildSessionFromResult(
   account: AccountInfo,
   result: AuthenticationResult,
@@ -118,9 +91,7 @@ function buildSessionFromResult(
     account.username ||
     '';
   const token = ENTRA_API_SCOPE ? result.accessToken : result.idToken;
-  const expiresAt =
-    (result.expiresOn ? result.expiresOn.toISOString() : null) ??
-    decodeJwtExpiry(token);
+  const expiresAt = sentTokenExpiry(Boolean(ENTRA_API_SCOPE), token, result.expiresOn);
 
   return {
     userId: claims.oid || claims.sub || account.localAccountId,
