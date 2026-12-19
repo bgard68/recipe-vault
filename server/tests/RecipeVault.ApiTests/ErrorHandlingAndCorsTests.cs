@@ -32,6 +32,34 @@ public sealed class ErrorHandlingAndCorsTests
     }
 
     [Fact]
+    public async Task A_line_break_in_the_path_cannot_forge_a_log_line()
+    {
+        using var api = TestApi.LocalDev();
+        api.Repository.FailWith = new InvalidOperationException("boom");
+
+        var response = await api.Client.GetAsync("/api/recipes/x%0D%0AFAKE%20entry%E2%80%A8more");
+
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        var logged = Assert.Single(api.ErrorLogs());
+        Assert.DoesNotContain('\r', logged.Message);
+        Assert.DoesNotContain('\n', logged.Message);
+        Assert.DoesNotContain('\u2028', logged.Message);
+        Assert.Contains("/api/recipes/x__FAKE entry_more", logged.Message);
+    }
+
+    [Theory]
+    [InlineData("a\r\nb", "a__b")]
+    [InlineData("a\u0085b", "a_b")]
+    [InlineData("a\u2028b\u2029c", "a_b_c")]
+    [InlineData("a\u202Eb", "a_b")]
+    [InlineData("a\tb\0c", "a_b_c")]
+    [InlineData("/api/recipes/seed-1", "/api/recipes/seed-1")]
+    [InlineData("", "")]
+    [InlineData(null, "")]
+    public void Log_values_lose_every_character_that_can_break_or_disguise_a_line(string? value, string expected) =>
+        Assert.Equal(expected, RecipeVault.WebApi.Http.LogSafe.Text(value));
+
+    [Fact]
     public async Task Handled_4xx_responses_are_not_logged_as_errors()
     {
         using var api = TestApi.LocalDev();

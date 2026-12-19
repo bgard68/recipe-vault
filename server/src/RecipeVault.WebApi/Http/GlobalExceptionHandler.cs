@@ -26,8 +26,8 @@ internal static class GlobalExceptionHandler
         logger.LogError(
             exception,
             "Unhandled error in {Method} {Path} (trace {TraceId})",
-            context.Request.Method,
-            context.Request.Path,
+            LogSafe.Text(context.Request.Method),
+            LogSafe.Text(context.Request.Path.Value),
             context.TraceIdentifier);
 
         context.Response.StatusCode = StatusCodes.Status500InternalServerError;
