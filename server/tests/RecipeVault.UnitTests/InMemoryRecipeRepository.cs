@@ -15,6 +15,7 @@ public sealed class InMemoryRecipeRepository(string backend = StorageBackends.Lo
 {
     private readonly ConcurrentDictionary<(string UserId, string Id), Recipe> _recipes = new();
     private readonly Lock _gate = new();
+    private readonly HashSet<string> _samplesMarkers = new(StringComparer.Ordinal);
 
     public string Backend { get; } = backend;
 
@@ -121,6 +122,63 @@ public sealed class InMemoryRecipeRepository(string backend = StorageBackends.Lo
         }
 
         return Task.FromResult(recipes);
+    }
+
+    /// <summary>Users whose "samples added" marker is recorded.</summary>
+    public bool HasSamplesMarker(string userId)
+    {
+        lock (_gate)
+        {
+            return _samplesMarkers.Contains(userId);
+        }
+    }
+
+    public int SeedSamplesCount { get; private set; }
+
+    public Task<bool> SeedSamplesOnceAsync(string userId, IReadOnlyList<Recipe> samples, CancellationToken cancellationToken)
+    {
+        ThrowIfFailing();
+        RequireOwner(userId, samples);
+        lock (_gate)
+        {
+            SeedSamplesCount++;
+            if (!_samplesMarkers.Add(userId))
+            {
+                return Task.FromResult(false);
+            }
+
+            // Like the real stores: only samples the user does not have; never overwrite.
+            foreach (var sample in samples)
+            {
+                _recipes.TryAdd((userId, sample.Id), sample);
+            }
+
+            return Task.FromResult(true);
+        }
+    }
+
+    public Task RestoreSamplesAsync(string userId, IReadOnlyList<Recipe> samples, CancellationToken cancellationToken)
+    {
+        ThrowIfFailing();
+        RequireOwner(userId, samples);
+        lock (_gate)
+        {
+            foreach (var sample in samples)
+            {
+                _recipes[(userId, sample.Id)] = sample;
+            }
+
+            _samplesMarkers.Add(userId);
+            return Task.CompletedTask;
+        }
+    }
+
+    private static void RequireOwner(string userId, IReadOnlyList<Recipe> recipes)
+    {
+        if (recipes.Any(r => r.UserId != userId))
+        {
+            throw new ArgumentException("Every recipe in the batch must belong to the given user.", nameof(recipes));
+        }
     }
 
     private void ThrowIfFailing()

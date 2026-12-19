@@ -714,6 +714,10 @@ button {
   outline: none;
 }
 
+.modal-panel.modal-small {
+  max-width: 520px;
+}
+
 .modal-header {
   display: flex;
   align-items: center;

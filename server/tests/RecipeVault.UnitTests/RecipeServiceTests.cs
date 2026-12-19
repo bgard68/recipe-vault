@@ -12,7 +12,7 @@ public sealed class RecipeServiceTests
     private readonly RecipeService _service;
 
     public RecipeServiceTests() =>
-        _service = new RecipeService(_repository, new FakeTimeProvider(new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero)));
+        _service = new RecipeService(_repository, new TestSampleRecipes(), new FakeTimeProvider(new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero)));
 
     [Theory]
     [InlineData(null)]

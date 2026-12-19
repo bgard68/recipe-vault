@@ -12,15 +12,22 @@ namespace RecipeVault.Infrastructure.Cosmos;
 /// deletes use the stream API, where "not found" is a status code rather than an exception;
 /// any other failure status throws <see cref="CosmosException"/> for the global 500 handler.
 /// Updates replace with <c>If-Match</c> on the ETag that was read (412 means someone else changed
-/// it); imports are one transactional batch in the user's partition.
+/// it); imports are one transactional batch in the user's partition. The user's "samples added"
+/// marker (<see cref="SamplesMarker"/>) lives in the same partition and is invisible to every
+/// recipe operation.
 /// </summary>
-public sealed class CosmosRecipeRepository(Container container) : IRecipeRepository
+public sealed class CosmosRecipeRepository(Container container, TimeProvider clock) : IRecipeRepository
 {
+    /// <summary>A transactional batch holds at most 100 operations; seeding adds one for the marker.</summary>
+    private const int MaxBatchOperations = 100;
+
     public string Backend => StorageBackends.Cosmos;
 
     public async Task<IReadOnlyList<Recipe>> ListByUserAsync(string userId, CancellationToken cancellationToken)
     {
-        var query = new QueryDefinition("SELECT * FROM c WHERE c.userId = @userId ORDER BY c.updatedAt DESC")
+        // Recipes have no docType; the samples marker does, so it is never listed as a recipe.
+        var query = new QueryDefinition(
+                "SELECT * FROM c WHERE c.userId = @userId AND NOT IS_DEFINED(c.docType) ORDER BY c.updatedAt DESC")
             .WithParameter("@userId", userId);
         var options = new QueryRequestOptions { PartitionKey = new PartitionKey(userId) };
 
@@ -37,6 +44,11 @@ public sealed class CosmosRecipeRepository(Container container) : IRecipeReposit
 
     public async Task<Recipe?> GetByIdAsync(string userId, string id, CancellationToken cancellationToken)
     {
+        if (SamplesMarker.IsReserved(id))
+        {
+            return null;
+        }
+
         using var response = await container.ReadItemStreamAsync(id, new PartitionKey(userId), cancellationToken: cancellationToken);
         if (response.StatusCode == HttpStatusCode.NotFound)
         {
@@ -49,6 +61,11 @@ public sealed class CosmosRecipeRepository(Container container) : IRecipeReposit
 
     public async Task<VersionedRecipe?> GetForUpdateAsync(string userId, string id, CancellationToken cancellationToken)
     {
+        if (SamplesMarker.IsReserved(id))
+        {
+            return null;
+        }
+
         using var response = await container.ReadItemStreamAsync(id, new PartitionKey(userId), cancellationToken: cancellationToken);
         if (response.StatusCode == HttpStatusCode.NotFound)
         {
@@ -65,12 +82,24 @@ public sealed class CosmosRecipeRepository(Container container) : IRecipeReposit
 
     public async Task<Recipe> UpsertAsync(Recipe recipe, CancellationToken cancellationToken)
     {
+        // Recipe ids are server-generated, so this cannot happen through the API; it guards the
+        // marker against a future caller that passes an id through.
+        if (SamplesMarker.IsReserved(recipe.Id))
+        {
+            throw new ArgumentException("That recipe id is reserved.", nameof(recipe));
+        }
+
         var response = await container.UpsertItemAsync(recipe, new PartitionKey(recipe.UserId), cancellationToken: cancellationToken);
         return response.Resource ?? recipe;
     }
 
     public async Task<ReplaceOutcome> ReplaceAsync(Recipe recipe, string version, CancellationToken cancellationToken)
     {
+        if (SamplesMarker.IsReserved(recipe.Id))
+        {
+            return ReplaceOutcome.NotFound;
+        }
+
         using var body = new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(recipe, RecipeJson.Options));
         var options = new ItemRequestOptions { IfMatchEtag = version };
         using var response = await container.ReplaceItemStreamAsync(
@@ -124,6 +153,11 @@ public sealed class CosmosRecipeRepository(Container container) : IRecipeReposit
 
     public async Task<bool> DeleteAsync(string userId, string id, CancellationToken cancellationToken)
     {
+        if (SamplesMarker.IsReserved(id))
+        {
+            return false;
+        }
+
         using var response = await container.DeleteItemStreamAsync(id, new PartitionKey(userId), cancellationToken: cancellationToken);
         if (response.StatusCode == HttpStatusCode.NotFound)
         {
@@ -132,5 +166,105 @@ public sealed class CosmosRecipeRepository(Container container) : IRecipeReposit
 
         response.EnsureSuccessStatusCode();
         return true;
+    }
+
+    public async Task<bool> SeedSamplesOnceAsync(string userId, IReadOnlyList<Recipe> samples, CancellationToken cancellationToken)
+    {
+        RequireSampleBatch(userId, samples);
+        var partition = new PartitionKey(userId);
+
+        // A point read (1 RU) on every list; after the first list it is the only extra cost.
+        using (var marker = await container.ReadItemStreamAsync(SamplesMarker.MarkerId, partition, cancellationToken: cancellationToken))
+        {
+            if (marker.StatusCode != HttpStatusCode.NotFound)
+            {
+                marker.EnsureSuccessStatusCode();
+                return false;
+            }
+        }
+
+        // Never overwrite a recipe the user already has under a sample's id.
+        var existing = await ExistingIdsAsync(userId, samples.Select(s => s.Id).ToList(), cancellationToken);
+
+        // The marker and the missing samples commit together or not at all. Creating the marker
+        // (not upserting it) is what makes this once-only: if a concurrent request created it
+        // first, this batch fails with 409 and writes nothing.
+        var batch = container.CreateTransactionalBatch(partition)
+            .CreateItem(SamplesMarker.For(userId, IsoTimestamp.Format(clock.GetUtcNow())));
+        foreach (var sample in samples.Where(s => !existing.Contains(s.Id)))
+        {
+            batch.CreateItem(sample);
+        }
+
+        using var response = await batch.ExecuteAsync(cancellationToken);
+        if (response.StatusCode == HttpStatusCode.Conflict)
+        {
+            return false;
+        }
+
+        ThrowIfBatchFailed(response, $"the samples for a new account ({samples.Count} recipes)");
+        return true;
+    }
+
+    public async Task RestoreSamplesAsync(string userId, IReadOnlyList<Recipe> samples, CancellationToken cancellationToken)
+    {
+        RequireSampleBatch(userId, samples);
+        var batch = container.CreateTransactionalBatch(new PartitionKey(userId))
+            .UpsertItem(SamplesMarker.For(userId, IsoTimestamp.Format(clock.GetUtcNow())));
+        foreach (var sample in samples)
+        {
+            batch.UpsertItem(sample);
+        }
+
+        using var response = await batch.ExecuteAsync(cancellationToken);
+        ThrowIfBatchFailed(response, $"the restore of {samples.Count} sample recipes");
+    }
+
+    /// <summary>Which of <paramref name="ids"/> the user already has: one query, in the user's partition.</summary>
+    private async Task<HashSet<string>> ExistingIdsAsync(string userId, IReadOnlyList<string> ids, CancellationToken cancellationToken)
+    {
+        var found = new HashSet<string>(StringComparer.Ordinal);
+        if (ids.Count == 0)
+        {
+            return found;
+        }
+
+        var query = new QueryDefinition("SELECT VALUE c.id FROM c WHERE c.userId = @userId AND ARRAY_CONTAINS(@ids, c.id)")
+            .WithParameter("@userId", userId)
+            .WithParameter("@ids", ids);
+        var options = new QueryRequestOptions { PartitionKey = new PartitionKey(userId) };
+        using var iterator = container.GetItemQueryIterator<string>(query, requestOptions: options);
+        while (iterator.HasMoreResults)
+        {
+            var page = await iterator.ReadNextAsync(cancellationToken);
+            found.UnionWith(page);
+        }
+
+        return found;
+    }
+
+    private static void RequireSampleBatch(string userId, IReadOnlyList<Recipe> samples)
+    {
+        if (samples.Count + 1 > MaxBatchOperations)
+        {
+            throw new ArgumentException(
+                $"At most {MaxBatchOperations - 1} samples fit in one transactional batch with the marker.", nameof(samples));
+        }
+
+        if (samples.Any(s => s.UserId != userId || SamplesMarker.IsReserved(s.Id)))
+        {
+            throw new ArgumentException("Every sample must belong to the given user and have a recipe id.", nameof(samples));
+        }
+    }
+
+    private static void ThrowIfBatchFailed(TransactionalBatchResponse response, string what)
+    {
+        if (!response.IsSuccessStatusCode)
+        {
+            // Status and activity id only: the error text can quote the documents, i.e. user content.
+            throw new InvalidOperationException(
+                $"Cosmos DB rejected the batch for {what} with status {(int)response.StatusCode} " +
+                $"({response.StatusCode}); nothing was saved. Activity id: {response.ActivityId}.");
+        }
     }
 }

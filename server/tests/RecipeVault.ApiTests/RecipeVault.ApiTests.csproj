@@ -25,6 +25,7 @@
 
   <ItemGroup>
     <Compile Include="../RecipeVault.UnitTests/InMemoryRecipeRepository.cs" Link="InMemoryRecipeRepository.cs" />
+    <Compile Include="../RecipeVault.UnitTests/TestSampleRecipes.cs" Link="TestSampleRecipes.cs" />
   </ItemGroup>
 
 </Project>

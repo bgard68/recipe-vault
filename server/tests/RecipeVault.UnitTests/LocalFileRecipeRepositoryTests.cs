@@ -2,6 +2,7 @@ using System.Text.Json;
 using RecipeVault.Application;
 using RecipeVault.Application.Recipes;
 using RecipeVault.Infrastructure.LocalFile;
+using RecipeVault.Infrastructure.Samples;
 using RecipeVault.Tests;
 using Xunit;
 
@@ -32,7 +33,7 @@ public sealed class LocalFileRecipeRepositoryTests : IDisposable
 
         var recipes = await store.ListByUserAsync(LocalDevUser.UserId, CancellationToken.None);
 
-        Assert.Equal(4, recipes.Count);
+        Assert.Equal(6, recipes.Count);
         Assert.All(recipes, r => Assert.Equal(LocalDevUser.UserId, r.UserId));
         Assert.Equal("seed-cookies", recipes[0].Id); // newest updatedAt first
         Assert.True(File.Exists(DataFile));
@@ -166,5 +167,77 @@ public sealed class LocalFileRecipeRepositoryTests : IDisposable
 
         Assert.Equal(ReplaceStatus.NotFound, outcome.Status);
         Assert.Null(await store.GetByIdAsync("u", "r-1", CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task The_samples_marker_is_kept_in_a_sidecar_and_survives_a_new_instance()
+    {
+        var samples = new SampleRecipeCatalog().ForUser("u");
+        using (var store = new LocalFileRecipeRepository(DataFile))
+        {
+            Assert.True(await store.SeedSamplesOnceAsync("u", samples, CancellationToken.None));
+            Assert.False(await store.SeedSamplesOnceAsync("u", samples, CancellationToken.None));
+            await store.DeleteAsync("u", "seed-cookies", CancellationToken.None);
+        }
+
+        using var reopened = new LocalFileRecipeRepository(DataFile);
+        Assert.False(await reopened.SeedSamplesOnceAsync("u", samples, CancellationToken.None));
+        Assert.Equal(5, (await reopened.ListByUserAsync("u", CancellationToken.None)).Count);
+        Assert.True(await reopened.SeedSamplesOnceAsync("other", new SampleRecipeCatalog().ForUser("other"), CancellationToken.None));
+
+        Assert.Equal<string>(["other", "u"], JsonSerializer.Deserialize<string[]>(await File.ReadAllTextAsync(DataFile + ".samples.json"))!);
+        var text = await File.ReadAllTextAsync(DataFile);
+        Assert.DoesNotContain("samples-marker", text);
+    }
+
+    [Fact]
+    public async Task A_store_seeded_by_the_old_first_run_keeps_its_recipes_when_samples_are_seeded()
+    {
+        using var store = new LocalFileRecipeRepository(DataFile);
+        var firstRun = await store.ListByUserAsync(LocalDevUser.UserId, CancellationToken.None); // old-style seed, no marker
+        var edited = firstRun.Single(r => r.Id == "seed-shakshuka") with { Title = "Edited before the marker existed" };
+        await store.UpsertAsync(edited, CancellationToken.None);
+        Assert.False(File.Exists(DataFile + ".samples.json"));
+
+        var stamped = new SampleRecipeCatalog().ForUser(LocalDevUser.UserId)
+            .Select(r => r with { CreatedAt = "2030-01-01T00:00:00.000Z", UpdatedAt = "2030-01-01T00:00:00.000Z" })
+            .ToList();
+        Assert.True(await store.SeedSamplesOnceAsync(LocalDevUser.UserId, stamped, CancellationToken.None));
+
+        var after = await store.ListByUserAsync(LocalDevUser.UserId, CancellationToken.None);
+        Assert.Equal(6, after.Count);
+        // Compared as JSON: a recipe read back from the file has new list instances.
+        static string Json(IEnumerable<Domain.Recipes.Recipe> recipes) =>
+            JsonSerializer.Serialize(recipes.OrderBy(r => r.Id, StringComparer.Ordinal));
+        Assert.Equal(Json([edited]), Json(after.Where(r => r.Id == "seed-shakshuka")));
+        Assert.Equal(Json(firstRun.Where(r => r.Id != "seed-shakshuka")), Json(after.Where(r => r.Id != "seed-shakshuka")));
+    }
+
+    [Fact]
+    public async Task Restore_upserts_the_samples_and_records_the_marker()
+    {
+        using var store = new LocalFileRecipeRepository(DataFile);
+        await store.UpsertAsync(InMemoryRecipeRepository.Sample("u", "seed-cookies", "Edited"), CancellationToken.None);
+        await store.UpsertAsync(InMemoryRecipeRepository.Sample("u", "mine", "Mine"), CancellationToken.None);
+
+        await store.RestoreSamplesAsync("u", new SampleRecipeCatalog().ForUser("u"), CancellationToken.None);
+
+        var recipes = await store.ListByUserAsync("u", CancellationToken.None);
+        Assert.Equal(7, recipes.Count);
+        Assert.NotEqual("Edited", recipes.Single(r => r.Id == "seed-cookies").Title);
+        Assert.Equal("Mine", recipes.Single(r => r.Id == "mine").Title);
+        Assert.False(await store.SeedSamplesOnceAsync("u", new SampleRecipeCatalog().ForUser("u"), CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task A_corrupt_samples_marker_file_is_an_error_and_is_left_untouched()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(DataFile)!);
+        await File.WriteAllTextAsync(DataFile + ".samples.json", "{ not json");
+        using var store = new LocalFileRecipeRepository(DataFile);
+
+        await Assert.ThrowsAnyAsync<JsonException>(
+            () => store.SeedSamplesOnceAsync("u", new SampleRecipeCatalog().ForUser("u"), CancellationToken.None));
+        Assert.Equal("{ not json", await File.ReadAllTextAsync(DataFile + ".samples.json"));
     }
 }

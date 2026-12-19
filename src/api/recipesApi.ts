@@ -4,6 +4,11 @@ import { isDomException } from '../utils/errors';
 import { makeId } from '../utils/format';
 import { getApiBearerToken, getCurrentSession } from './authApi';
 import { sanitizeRecipe } from './recipeSanitize';
+import {
+  restoreSamplesInList,
+  type SampleRestoreMode,
+  type SampleRestoreResult,
+} from './sampleRestore';
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -219,4 +224,30 @@ export async function importRecipes(
 
   writeLocalRecipes(userId, [...created, ...readLocalRecipes(userId)]);
   return created;
+}
+
+/**
+ * Restores the sample recipes for the signed-in user (see SampleRestoreMode). The API does it
+ * server-side; browser-preview mode applies the same rules to localStorage.
+ */
+export async function restoreSampleRecipes(
+  mode: SampleRestoreMode,
+  storage: StorageMode
+): Promise<SampleRestoreResult> {
+  if (storage !== 'browser-local') {
+    return authenticatedFetchJson<SampleRestoreResult>(
+      `${API_BASE_URL}/api/recipes/samples/restore`,
+      { method: 'POST', body: JSON.stringify({ mode }) }
+    );
+  }
+
+  const userId = currentLocalUserId();
+  const { next, restored } = restoreSamplesInList(
+    readLocalRecipes(userId),
+    mode,
+    userId,
+    new Date().toISOString()
+  );
+  writeLocalRecipes(userId, next);
+  return { restoredCount: restored.length, recipes: restored };
 }

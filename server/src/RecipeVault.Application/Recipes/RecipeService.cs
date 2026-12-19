@@ -4,9 +4,11 @@ namespace RecipeVault.Application.Recipes;
 
 /// <summary>
 /// The recipe use cases. Every operation takes the signed-in user's id and touches only that
-/// user's recipes.
+/// user's recipes. Each account starts with copies of the sample recipes (added on its first
+/// list); the originals in <see cref="ISampleRecipeSource"/> are never changed, so a user can
+/// restore them at any time.
 /// </summary>
-public sealed class RecipeService(IRecipeRepository repository, TimeProvider clock)
+public sealed class RecipeService(IRecipeRepository repository, ISampleRecipeSource samples, TimeProvider clock)
 {
     /// <summary>Entries past this many in one import are ignored, as in the original API.</summary>
     public const int MaxImportCount = 100;
@@ -23,8 +25,42 @@ public sealed class RecipeService(IRecipeRepository repository, TimeProvider clo
 
     public async Task<IReadOnlyList<Recipe>> ListAsync(string userId, RecipeQuery query, CancellationToken cancellationToken)
     {
+        // The list is the first thing a new account's client asks for, so the samples are added
+        // here. The store's marker makes it once per account: deleting every sample does not
+        // bring them back on the next list (restoring them is an explicit request).
+        await repository.SeedSamplesOnceAsync(userId, StampedSamples(userId), cancellationToken);
         var recipes = await repository.ListByUserAsync(userId, cancellationToken);
         return query.Apply(recipes);
+    }
+
+    /// <summary>
+    /// Brings the original samples back and returns the ones that were written.
+    /// <see cref="SampleRestoreMode.Missing"/> re-adds only samples whose id the user no longer
+    /// has; <see cref="SampleRestoreMode.Reset"/> writes every sample, overwriting the user's
+    /// edits to them. Recipes that are not samples are never touched.
+    /// </summary>
+    public async Task<IReadOnlyList<Recipe>> RestoreSamplesAsync(
+        string userId,
+        SampleRestoreMode mode,
+        CancellationToken cancellationToken)
+    {
+        IReadOnlyList<Recipe> toRestore = StampedSamples(userId);
+        if (mode == SampleRestoreMode.Missing)
+        {
+            var current = await repository.ListByUserAsync(userId, cancellationToken);
+            var have = current.Select(r => r.Id).ToHashSet(StringComparer.Ordinal);
+            toRestore = toRestore.Where(r => !have.Contains(r.Id)).ToList();
+        }
+
+        await repository.RestoreSamplesAsync(userId, toRestore, cancellationToken);
+        return toRestore;
+    }
+
+    /// <summary>The user's copies of the samples, dated now so they read as new in the list.</summary>
+    private List<Recipe> StampedSamples(string userId)
+    {
+        var now = IsoTimestamp.Format(clock.GetUtcNow());
+        return samples.ForUser(userId).Select(r => r with { CreatedAt = now, UpdatedAt = now }).ToList();
     }
 
     public Task<Recipe?> GetAsync(string userId, string id, CancellationToken cancellationToken) =>

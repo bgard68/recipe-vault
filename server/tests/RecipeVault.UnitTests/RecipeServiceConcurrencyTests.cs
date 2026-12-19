@@ -17,7 +17,7 @@ public sealed class RecipeServiceConcurrencyTests
     private readonly RecipeService _service;
 
     public RecipeServiceConcurrencyTests() =>
-        _service = new RecipeService(_repository, new FakeTimeProvider(new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero)));
+        _service = new RecipeService(_repository, new TestSampleRecipes(), new FakeTimeProvider(new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero)));
 
     private static List<RecipeInput?> Inputs(int count) =>
         Enumerable.Range(1, count).Select(i => (RecipeInput?)new RecipeInput(Title: $"R{i}")).ToList();

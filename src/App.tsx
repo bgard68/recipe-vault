@@ -6,6 +6,7 @@ import {
   LogOut,
   Moon,
   Plus,
+  RotateCcw,
   Search,
   ShieldCheck,
   Sun,
@@ -19,12 +20,15 @@ import {
   deleteRecipe,
   importRecipes,
   loadRecipes,
+  restoreSampleRecipes,
   updateRecipe,
 } from './api/recipesApi';
+import { canonicalSampleId, type SampleRestoreMode } from './api/sampleRestore';
 import { AuthScreen } from './components/AuthScreen';
 import { RecipeCard } from './components/RecipeCard';
 import { RecipeDetailModal } from './components/RecipeDetailModal';
 import { RecipeFormModal } from './components/RecipeFormModal';
+import { RestoreSamplesModal } from './components/RestoreSamplesModal';
 import { SecurityModal } from './components/SecurityModal';
 import { errorMessage, isDomException, reportError } from './utils/errors';
 import {
@@ -87,6 +91,9 @@ export function App() {
   const [showForm, setShowForm] = useState(false);
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [showRestoreSamples, setShowRestoreSamples] = useState(false);
+  const [restoringSamples, setRestoringSamples] = useState(false);
+  const [restoreError, setRestoreError] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const favoritesInFlight = useRef(new Set<string>());
@@ -162,6 +169,7 @@ export function App() {
     setEditingRecipe(null);
     setShowForm(false);
     setShowSecurity(false);
+    setShowRestoreSamples(false);
     setRecipes([]);
     setSession(null);
     try {
@@ -330,6 +338,42 @@ export function App() {
     showToast(`Exported ${recipes.length} recipes`);
   };
 
+  const closeRestoreSamples = useCallback(() => {
+    setShowRestoreSamples(false);
+    setRestoreError(null);
+  }, []);
+
+  // Runs from a click, so like the handlers above it is the UI boundary: every error is logged
+  // with reportError and shown in the dialog, which stays open so the user can retry.
+  const handleRestoreSamples = async (mode: SampleRestoreMode) => {
+    setRestoringSamples(true);
+    setRestoreError(null);
+    try {
+      const result = await restoreSampleRecipes(mode, storageMode);
+      // Restored samples replace the ones in the list (matched by sample id, so an old
+      // browser-preview "demo-" copy is replaced too) and the rest are added at the top.
+      const byId = new Map(result.recipes.map((r) => [r.id, r]));
+      setRecipes((prev) => [
+        ...result.recipes,
+        ...prev.filter((r) => !byId.has(canonicalSampleId(r.id))),
+      ]);
+      // A reset sample may be open in the detail dialog; show the restored version.
+      setSelectedRecipe((cur) => (cur ? byId.get(canonicalSampleId(cur.id)) ?? cur : cur));
+      setShowRestoreSamples(false);
+      const n = result.restoredCount;
+      showToast(
+        n === 0
+          ? 'All sample recipes are already there'
+          : `Restored ${n} sample recipe${n === 1 ? '' : 's'}`
+      );
+    } catch (err) {
+      reportError('Restore sample recipes', err);
+      setRestoreError(errorMessage(err, 'Could not restore the sample recipes'));
+    } finally {
+      setRestoringSamples(false);
+    }
+  };
+
   const handleImportFile = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -417,6 +461,15 @@ export function App() {
               aria-label="Import recipes"
             >
               <Upload size={18} />
+            </button>
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={() => setShowRestoreSamples(true)}
+              title="Restore sample recipes"
+              aria-label="Restore sample recipes"
+            >
+              <RotateCcw size={18} />
             </button>
             <input
               ref={fileInputRef}
@@ -644,6 +697,15 @@ export function App() {
           onClose={() => setShowSecurity(false)}
           onSessionUpdated={(next) => setSession(next)}
           onSignOut={() => void handleSignOut()}
+        />
+      )}
+
+      {showRestoreSamples && (
+        <RestoreSamplesModal
+          busy={restoringSamples}
+          errorMessage={restoreError}
+          onRestore={(mode) => void handleRestoreSamples(mode)}
+          onClose={closeRestoreSamples}
         />
       )}
 

@@ -8,6 +8,7 @@ using Microsoft.Extensions.Options;
 using RecipeVault.Application.Recipes;
 using RecipeVault.Infrastructure.Cosmos;
 using RecipeVault.Infrastructure.LocalFile;
+using RecipeVault.Infrastructure.Samples;
 
 namespace RecipeVault.Infrastructure;
 
@@ -21,6 +22,9 @@ public static class DependencyInjection
     public static IServiceCollection AddInfrastructure(this IServiceCollection services, string defaultLocalStorePath)
     {
         services.AddOptions<CosmosOptions>().BindConfiguration(CosmosOptions.SectionName);
+
+        // The original sample recipes every account starts with, read-only and shared.
+        services.TryAddSingleton<ISampleRecipeSource, SampleRecipeCatalog>();
 
         // Keyless: Entra ID RBAC through managed identity in Azure, the developer's az login locally.
         services.TryAddSingleton<TokenCredential>(_ => new DefaultAzureCredential());
@@ -45,7 +49,7 @@ public static class DependencyInjection
             {
                 var container = sp.GetRequiredService<CosmosClient>()
                     .GetContainer(cosmos.EffectiveDatabaseId, cosmos.EffectiveContainerId);
-                return new CosmosRecipeRepository(container);
+                return new CosmosRecipeRepository(container, sp.GetRequiredService<TimeProvider>());
             }
 
             var configuredPath = sp.GetRequiredService<IConfiguration>()["LocalStore:FilePath"];

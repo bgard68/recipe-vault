@@ -16,8 +16,12 @@ internal static class RecipeEndpoints
     /// <summary>Largest body accepted for an import (up to 100 recipes).</summary>
     public const int MaxImportBodyBytes = 1024 * 1024;
 
+    /// <summary>Largest body accepted for a samples restore: it only carries the mode.</summary>
+    public const int MaxRestoreBodyBytes = 1024;
+
     public const string SignInToViewMessage = "Please sign in to view your recipes.";
     public const string ExpectedArrayMessage = "Expected an array of recipes.";
+    public const string RestoreModeMessage = "Expected { \"mode\": \"missing\" } or { \"mode\": \"reset\" }.";
 
     public static IEndpointRouteBuilder MapRecipeEndpoints(this IEndpointRouteBuilder app)
     {
@@ -30,6 +34,9 @@ internal static class RecipeEndpoints
         recipes.MapPut("/{id}", UpdateAsync);
         recipes.MapDelete("/{id}", DeleteAsync);
         recipes.MapPost("/import", ImportAsync).RequireRateLimiting(RateLimitingSetup.ImportPolicy);
+
+        // A restore writes a batch of recipes like an import does, so it shares the import budget.
+        recipes.MapPost("/samples/restore", RestoreSamplesAsync).RequireRateLimiting(RateLimitingSetup.ImportPolicy);
         return app;
     }
 
@@ -115,6 +122,42 @@ internal static class RecipeEndpoints
 
         var imported = result.Value!;
         return Results.Json(new { importedCount = imported.Count, recipes = imported }, statusCode: StatusCodes.Status201Created);
+    }
+
+    private static async Task<IResult> RestoreSamplesAsync(HttpContext context, RecipeService recipes, CancellationToken cancellationToken)
+    {
+        var user = ClientUser.SignedIn(context.User);
+        var body = await JsonBodyReader.ReadAsync(context.Request, MaxRestoreBodyBytes, cancellationToken);
+        if (!body.IsOk)
+        {
+            return body.Error;
+        }
+
+        if (ParseRestoreMode(body.Body) is not { } mode)
+        {
+            return ApiResults.Error(StatusCodes.Status400BadRequest, RestoreModeMessage);
+        }
+
+        var restored = await recipes.RestoreSamplesAsync(user.UserId, mode, cancellationToken);
+        return Results.Json(new { restoredCount = restored.Count, recipes = restored });
+    }
+
+    /// <summary>The mode from <c>{ "mode": "missing" | "reset" }</c>; null for anything else, including no mode.</summary>
+    private static SampleRestoreMode? ParseRestoreMode(JsonElement body)
+    {
+        if (body.ValueKind != JsonValueKind.Object
+            || !body.TryGetProperty("mode", out var mode)
+            || mode.ValueKind != JsonValueKind.String)
+        {
+            return null;
+        }
+
+        return mode.GetString() switch
+        {
+            "missing" => SampleRestoreMode.Missing,
+            "reset" => SampleRestoreMode.Reset,
+            _ => null,
+        };
     }
 
     private static IResult ToResult(RecipeResult<Recipe> result, int successStatus) => result.Status switch

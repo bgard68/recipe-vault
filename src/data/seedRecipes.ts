@@ -1,8 +1,11 @@
 import type { Recipe } from '../types/recipe';
 
+// The sample recipes every new account starts with. The API's copy is
+// server/src/RecipeVault.Infrastructure/Samples/sample-recipes.json; the two must stay identical
+// (apart from userId), which test/sampleRecipes.test.mjs enforces.
 export const INITIAL_RECIPES: Recipe[] = [
   {
-    id: 'demo-shakshuka',
+    id: 'seed-shakshuka',
     userId: 'browser-user',
     title: 'Smoky Tomato Shakshuka',
     description:
@@ -38,7 +41,7 @@ export const INITIAL_RECIPES: Recipe[] = [
     updatedAt: '2025-02-01T09:15:00.000Z',
   },
   {
-    id: 'demo-lemon-pasta',
+    id: 'seed-lemon-pasta',
     userId: 'browser-user',
     title: 'Creamy Lemon Garlic Pasta',
     description:
@@ -71,7 +74,7 @@ export const INITIAL_RECIPES: Recipe[] = [
     updatedAt: '2025-02-05T18:00:00.000Z',
   },
   {
-    id: 'demo-miso-salmon',
+    id: 'seed-miso-salmon',
     userId: 'browser-user',
     title: 'Miso-Glazed Sheet Pan Salmon',
     description:
@@ -104,7 +107,7 @@ export const INITIAL_RECIPES: Recipe[] = [
     updatedAt: '2025-01-28T19:00:00.000Z',
   },
   {
-    id: 'demo-grain-bowl',
+    id: 'seed-grain-bowl',
     userId: 'browser-user',
     title: 'Harissa Chickpea Grain Bowl',
     description:
@@ -137,7 +140,7 @@ export const INITIAL_RECIPES: Recipe[] = [
     updatedAt: '2025-02-02T12:30:00.000Z',
   },
   {
-    id: 'demo-cookies',
+    id: 'seed-cookies',
     userId: 'browser-user',
     title: 'Brown Butter Chocolate Chunk Cookies',
     description:
@@ -172,7 +175,7 @@ export const INITIAL_RECIPES: Recipe[] = [
     updatedAt: '2025-02-08T15:00:00.000Z',
   },
   {
-    id: 'demo-hibiscus-spritz',
+    id: 'seed-hibiscus-spritz',
     userId: 'browser-user',
     title: 'Citrus Hibiscus Iced Spritz',
     description:

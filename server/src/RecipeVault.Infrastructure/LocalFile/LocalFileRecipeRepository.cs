@@ -9,12 +9,15 @@ namespace RecipeVault.Infrastructure.LocalFile;
 /// seeds the sample recipes for <see cref="LocalDevUser"/>. A file that exists but cannot be read
 /// or parsed is an error, never re-seeded: seeding then would overwrite the developer's data.
 /// Calls are serialized with a lock because each one is a whole-file read-modify-write; that also
-/// makes an import (one write) atomic and a versioned replace a true compare-and-swap.
+/// makes an import (one write) atomic and a versioned replace a true compare-and-swap. Which users
+/// have had the samples added is kept in a sidecar file (<see cref="SamplesMarkerFile"/>), read
+/// and written inside the same lock.
 /// </summary>
 public sealed class LocalFileRecipeRepository(string filePath) : IRecipeRepository, IDisposable
 {
     private readonly SemaphoreSlim _lock = new(1, 1);
     private readonly RecipeFile _file = new(filePath);
+    private readonly SamplesMarkerFile _markers = new(filePath);
 
     public string Backend => StorageBackends.LocalFile;
 
@@ -84,11 +87,7 @@ public sealed class LocalFileRecipeRepository(string filePath) : IRecipeReposito
 
     public Task<IReadOnlyList<Recipe>> AddRangeAsync(string userId, IReadOnlyList<Recipe> recipes, CancellationToken cancellationToken)
     {
-        if (recipes.Any(r => r.UserId != userId))
-        {
-            throw new ArgumentException("Every recipe in the batch must belong to the given user.", nameof(recipes));
-        }
-
+        RequireOwner(userId, recipes);
         return LockedAsync<IReadOnlyList<Recipe>>(async ct =>
         {
             var all = await ReadAllAsync(ct);
@@ -118,7 +117,83 @@ public sealed class LocalFileRecipeRepository(string filePath) : IRecipeReposito
             return true;
         }, cancellationToken);
 
+    public Task<bool> SeedSamplesOnceAsync(string userId, IReadOnlyList<Recipe> samples, CancellationToken cancellationToken)
+    {
+        RequireOwner(userId, samples);
+        return LockedAsync(async ct =>
+        {
+            var markers = await _markers.ReadAsync(ct);
+            if (markers.Contains(userId))
+            {
+                return false;
+            }
+
+            // Only samples the user does not have: a store seeded by the old first-run logic, or a
+            // sample the user already edited, keeps its recipe as it is.
+            var all = await ReadAllAsync(ct);
+            var missing = samples.Where(s => !all.Exists(e => e.UserId == userId && e.Id == s.Id)).ToList();
+            if (missing.Count > 0)
+            {
+                all.InsertRange(0, missing);
+                await WriteAllAsync(all, ct);
+            }
+
+            // Recipes first, then the marker: a crash in between leaves no marker, and the retry
+            // adds only what is still missing, so nothing is duplicated or lost.
+            markers.Add(userId);
+            await _markers.WriteAsync(markers, ct);
+            return true;
+        }, cancellationToken);
+    }
+
+    /// <remarks>
+    /// Two files cannot change in one step, so this writes the recipes first and the marker
+    /// second, inside the lock. A crash in between leaves the restored recipes without a marker,
+    /// and the next list then adds only samples that are still missing -- none -- and records it.
+    /// </remarks>
+    public Task RestoreSamplesAsync(string userId, IReadOnlyList<Recipe> samples, CancellationToken cancellationToken)
+    {
+        RequireOwner(userId, samples);
+        return LockedAsync(async ct =>
+        {
+            var all = await ReadAllAsync(ct);
+            foreach (var sample in samples)
+            {
+                var index = all.FindIndex(r => r.UserId == userId && r.Id == sample.Id);
+                if (index >= 0)
+                {
+                    all[index] = sample;
+                }
+                else
+                {
+                    all.Insert(0, sample);
+                }
+            }
+
+            if (samples.Count > 0)
+            {
+                await WriteAllAsync(all, ct);
+            }
+
+            var markers = await _markers.ReadAsync(ct);
+            if (markers.Add(userId))
+            {
+                await _markers.WriteAsync(markers, ct);
+            }
+
+            return true;
+        }, cancellationToken);
+    }
+
     public void Dispose() => _lock.Dispose();
+
+    private static void RequireOwner(string userId, IReadOnlyList<Recipe> recipes)
+    {
+        if (recipes.Any(r => r.UserId != userId))
+        {
+            throw new ArgumentException("Every recipe in the batch must belong to the given user.", nameof(recipes));
+        }
+    }
 
     private async Task<T> LockedAsync<T>(Func<CancellationToken, Task<T>> action, CancellationToken cancellationToken)
     {

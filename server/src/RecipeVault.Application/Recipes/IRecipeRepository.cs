@@ -39,6 +39,21 @@ public interface IRecipeRepository
 
     /// <summary>False when the user has no recipe with that id.</summary>
     Task<bool> DeleteAsync(string userId, string id, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Gives the user the sample recipes once per account. When the user's "samples added" marker
+    /// is absent, atomically records it and adds each sample the user does not already have (an
+    /// existing recipe with a sample's id is never overwritten), and returns true. When the marker
+    /// exists -- including when a concurrent request recorded it first -- changes nothing and
+    /// returns false. The marker is what keeps samples the user deleted from coming back.
+    /// </summary>
+    Task<bool> SeedSamplesOnceAsync(string userId, IReadOnlyList<Recipe> samples, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Inserts or replaces the given samples, all owned by <paramref name="userId"/>, and records
+    /// the user's "samples added" marker, atomically.
+    /// </summary>
+    Task RestoreSamplesAsync(string userId, IReadOnlyList<Recipe> samples, CancellationToken cancellationToken);
 }
 
 /// <summary>The storage names reported to the frontend (health, auth status, recipe list).</summary>

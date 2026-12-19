@@ -58,6 +58,10 @@ internal sealed class TestApi : IDisposable
             {
                 s.RemoveAll<IRecipeRepository>();
                 s.AddSingleton<IRecipeRepository>(Repository);
+
+                // No samples unless a test asks for them, so the list holds only what a test adds.
+                s.RemoveAll<ISampleRecipeSource>();
+                s.AddSingleton<ISampleRecipeSource>(Samples);
                 s.AddLogging(logging => logging.AddFakeLogging());
                 if (tenant is not null)
                 {
@@ -71,6 +75,9 @@ internal sealed class TestApi : IDisposable
     }
 
     public InMemoryRecipeRepository Repository { get; } = new();
+
+    /// <summary>The samples new accounts get; empty unless a test sets them.</summary>
+    public TestSampleRecipes Samples { get; } = new();
 
     public HttpClient Client { get; }
 

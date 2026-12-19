@@ -14,7 +14,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <EmbeddedResource Include="LocalFile/seed-recipes.json" LogicalName="RecipeVault.Infrastructure.LocalFile.seed-recipes.json" />
+    <EmbeddedResource Include="Samples/sample-recipes.json" LogicalName="RecipeVault.Infrastructure.Samples.sample-recipes.json" />
   </ItemGroup>
 
 </Project>
