@@ -34,6 +34,11 @@ export function isSessionExpired(err: unknown): boolean {
   return err instanceof ApiError && err.status === 401;
 }
 
+/** Whether the API reported the resource as not found (404), e.g. already deleted. */
+export function isAlreadyGone(err: unknown): boolean {
+  return err instanceof ApiError && err.status === 404;
+}
+
 /** True when err is a DOMException whose name is one of the given names. */
 export function isDomException(err: unknown, ...names: string[]): err is DOMException {
   return err instanceof DOMException && names.includes(err.name);

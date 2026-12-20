@@ -1,0 +1,120 @@
+// When to retry a failed API call, and how long to wait first. Pure functions only: no fetch,
+// no timers, no clock or randomness that the caller cannot replace, so every rule is testable.
+//
+// Follows the Azure retry guidance (few attempts, capped exponential backoff with full jitter)
+// and RFC 9110 (Retry-After as delta-seconds or an HTTP-date). The API runs on a free tier, so
+// the attempt cap is deliberately small.
+
+/** Attempts in total, the first one included. */
+export const MAX_ATTEMPTS = 3;
+
+/** The longest server-requested wait honoured. A longer Retry-After means give up now. */
+export const MAX_RETRY_AFTER_MS = 10_000;
+
+/** Backoff without Retry-After: random() * min(BACKOFF_CAP_MS, BACKOFF_BASE_MS * 2^attempt). */
+export const BACKOFF_BASE_MS = 500;
+export const BACKOFF_CAP_MS = 8_000;
+
+// Statuses that say "try again later" without saying the request was wrong. 500 is left out on
+// purpose: it usually means a bug the same request will hit again.
+const TRANSIENT_STATUSES = new Set([429, 502, 503, 504]);
+
+// RFC 9110 section 9.2.2: repeating these has the same effect as sending them once.
+const IDEMPOTENT_METHODS = new Set(['GET', 'HEAD', 'OPTIONS', 'PUT', 'DELETE']);
+
+export interface RetryDecisionInput {
+  /** HTTP method; missing means GET, as in fetch. Case does not matter. */
+  method?: string;
+  /** The response status, when a response arrived. */
+  status?: number;
+  /** True when no response arrived at all (fetch rejected with a network failure). */
+  networkError: boolean;
+  /**
+   * True when the request carries an Idempotency-Key. It makes a POST safe to repeat only once
+   * the server deduplicates on it (see SERVER_DEDUPLICATES_IDEMPOTENCY_KEYS).
+   */
+  hasIdempotencyKey: boolean;
+  /** 1-based number of the attempt that just failed. */
+  attempt: number;
+}
+
+/**
+ * Whether the API deduplicates POSTs on their Idempotency-Key. It does not yet: CORS lets the
+ * header through, but the server ignores it. Until it does, a keyed POST is treated like an
+ * unkeyed one, because repeating it after a 502/503/504 or a dropped connection could save
+ * twice. Turn this on in the same change that makes the server honour the key.
+ */
+export const SERVER_DEDUPLICATES_IDEMPOTENCY_KEYS = false;
+
+/** True when the failed attempt should be sent again. */
+export function shouldRetry({
+  method,
+  status,
+  networkError,
+  hasIdempotencyKey,
+  attempt,
+}: RetryDecisionInput): boolean {
+  if (!Number.isInteger(attempt) || attempt < 1 || attempt >= MAX_ATTEMPTS) return false;
+
+  const verb = (method ?? 'GET').toUpperCase();
+  const safeToRepeat =
+    IDEMPOTENT_METHODS.has(verb) || (hasIdempotencyKey && SERVER_DEDUPLICATES_IDEMPOTENCY_KEYS);
+
+  if (networkError) {
+    // The request may have reached the server and done its work before the connection broke.
+    return safeToRepeat;
+  }
+  if (status === undefined || !TRANSIENT_STATUSES.has(status)) return false;
+
+  // On this API a 429 means the request was refused before any work was done: the rate limiter
+  // runs before the endpoint, and a throttled Cosmos write (import, restore) is one atomic batch
+  // that saved nothing. So even an unkeyed POST cannot be applied twice. That is a property of
+  // this server, not of 429 in general. A 502/503/504 may arrive after the work was done.
+  return status === 429 || safeToRepeat;
+}
+
+export interface RetryDelayInput {
+  /** 1-based number of the attempt that just failed. */
+  attempt: number;
+  /** The raw Retry-After header, or null when the response had none. */
+  retryAfterHeader: string | null | undefined;
+  /** Returns a number in [0, 1); Math.random in production, fixed in tests. */
+  random: () => number;
+  /** Current time in ms since the epoch, for an HTTP-date Retry-After. Defaults to Date.now. */
+  now?: () => number;
+}
+
+// delta-seconds = 1*DIGIT (RFC 9110 section 10.2.3).
+const DELTA_SECONDS = /^\d+$/;
+// All three HTTP-date forms (IMF-fixdate, rfc850-date, asctime-date) start with a day name.
+// Requiring it keeps Date.parse from reading garbage such as "1.5" as a date.
+const HTTP_DATE_START = /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)[a-z]*,? /;
+
+/**
+ * Parses Retry-After into a wait in ms (never negative), or null when the header is missing or
+ * is neither form, in which case it is ignored.
+ */
+export function parseRetryAfterMs(header: string | null | undefined, now: () => number = Date.now): number | null {
+  const value = header?.trim();
+  if (!value) return null;
+  if (DELTA_SECONDS.test(value)) return Number(value) * 1000;
+  if (HTTP_DATE_START.test(value)) {
+    const at = Date.parse(value);
+    if (!Number.isNaN(at)) return Math.max(0, at - now());
+  }
+  return null;
+}
+
+/**
+ * How long to wait before the next attempt, in ms, or null when the server asked for a wait
+ * longer than MAX_RETRY_AFTER_MS: then the caller should stop and surface the error.
+ */
+export function retryDelayMs({ attempt, retryAfterHeader, random, now }: RetryDelayInput): number | null {
+  const requested = parseRetryAfterMs(retryAfterHeader, now);
+  if (requested !== null) {
+    return requested > MAX_RETRY_AFTER_MS ? null : requested;
+  }
+  // Full jitter: anywhere between no wait and the capped exponential ceiling.
+  const ceiling = Math.min(BACKOFF_CAP_MS, BACKOFF_BASE_MS * 2 ** attempt);
+  return Math.floor(random() * ceiling);
+}

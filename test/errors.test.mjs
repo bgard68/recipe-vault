@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ApiError, isSessionExpired } from '../src/utils/errors.ts';
+import { ApiError, isAlreadyGone, isSessionExpired } from '../src/utils/errors.ts';
 
 test('a 401 from the API means the session expired', () => {
   assert.equal(isSessionExpired(new ApiError('Unauthorized', 401)), true);
@@ -24,4 +24,12 @@ test('ApiError keeps its message and status', () => {
   assert.equal(err.message, 'Too many requests');
   assert.equal(err.status, 429);
   assert.equal(err.name, 'ApiError');
+});
+
+test('only a 404 ApiError counts as already gone', () => {
+  assert.equal(isAlreadyGone(new ApiError('Not found', 404)), true);
+  assert.equal(isAlreadyGone(new ApiError('Server error', 500)), false);
+  assert.equal(isAlreadyGone(new ApiError('Conflict', 409)), false);
+  assert.equal(isAlreadyGone(new Error('404')), false);
+  assert.equal(isAlreadyGone(undefined), false);
 });

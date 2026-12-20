@@ -1,8 +1,9 @@
 import { INITIAL_RECIPES } from '../data/seedRecipes';
 import type { Recipe, RecipeInput, StorageMode } from '../types/recipe';
-import { ApiError, isDomException } from '../utils/errors';
+import { ApiError, isAlreadyGone, isDomException } from '../utils/errors';
 import { makeId } from '../utils/format';
 import { getApiBearerToken, getCurrentSession } from './authApi';
+import { fetchWithRetry, type RetryRequestOptions } from './fetchWithRetry';
 import { sanitizeRecipe } from './recipeSanitize';
 import {
   restoreSamplesInList,
@@ -67,6 +68,7 @@ function currentLocalUserId(): string {
 async function authenticatedFetchJson<T>(
   url: string,
   init?: RequestInit,
+  options: RetryRequestOptions = {},
   retried = false
 ): Promise<T> {
   const headers = new Headers(init?.headers);
@@ -79,14 +81,14 @@ async function authenticatedFetchJson<T>(
     headers.set('Authorization', `Bearer ${token}`);
   }
 
-  const response = await fetch(url, {
-    ...init,
-    headers,
-  });
+  // Transient failures (429, 502-504, network) are retried inside fetchWithRetry; a 401 is
+  // returned as-is and handled just below, separately from those retries.
+  const response = await fetchWithRetry(url, { ...init, headers }, options);
 
   // Automatically force a silent Entra token refresh once if the API returned 401.
   if (response.status === 401 && !retried && token) {
-    return authenticatedFetchJson<T>(url, init, true);
+    // One resend with the fresh token, without a second round of retries.
+    return authenticatedFetchJson<T>(url, init, { ...options, maxAttempts: 1 }, true);
   }
 
   if (!response.ok) {
@@ -181,10 +183,17 @@ export async function updateRecipe(
 
 export async function deleteRecipe(id: string, mode: StorageMode): Promise<void> {
   if (mode !== 'browser-local') {
-    await authenticatedFetchJson<{ deleted: boolean }>(
-      `${API_BASE_URL}/api/recipes/${encodeURIComponent(id)}`,
-      { method: 'DELETE' }
-    );
+    try {
+      await authenticatedFetchJson<{ deleted: boolean }>(
+        `${API_BASE_URL}/api/recipes/${encodeURIComponent(id)}`,
+        { method: 'DELETE' }
+      );
+    } catch (err) {
+      // A 404 means the recipe is already gone: an earlier attempt that a retry repeated, or
+      // another tab, deleted it. DELETE is idempotent, so that is the outcome the user asked
+      // for. Every other failure is rethrown unchanged.
+      if (!isAlreadyGone(err)) throw err;
+    }
     return;
   }
 
