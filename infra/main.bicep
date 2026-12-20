@@ -59,6 +59,10 @@ resource cosmosAccount 'Microsoft.DocumentDB/databaseAccounts@2024-05-15' = {
     databaseAccountOfferType: 'Standard'
     enableFreeTier: true
     disableLocalAuth: true
+    // Both match the live account (read with `az cosmosdb show`), so a redeploy changes
+    // neither. Without them the template sends the defaults and turns failover off.
+    enableAutomaticFailover: true
+    minimalTlsVersion: 'Tls12'
     consistencyPolicy: {
       defaultConsistencyLevel: 'Session'
     }
