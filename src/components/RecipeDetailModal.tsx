@@ -297,6 +297,7 @@ export function RecipeDetailModal({
                       <li key={ing.id}>
                         <label className={`check-item ${checked ? 'is-checked' : ''}`}>
                           <input
+                            name="ingredientDone"
                             type="checkbox"
                             checked={checked}
                             onChange={() => toggleIngredient(ing.id)}

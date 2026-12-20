@@ -561,6 +561,7 @@ export function App() {
               <RotateCcw size={18} />
             </button>
             <input
+              name="importFile"
               ref={fileInputRef}
               type="file"
               accept="application/json"
@@ -625,6 +626,7 @@ export function App() {
           <div className="search-wrap">
             <Search size={18} className="search-icon" />
             <input
+              name="search"
               type="search"
               className="search-input"
               placeholder="Search recipes, ingredients, or #tags..."
@@ -677,6 +679,7 @@ export function App() {
             </button>
 
             <select
+              name="sortBy"
               className="sort-select"
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as SortOption)}

@@ -198,6 +198,7 @@ export function RecipeFormModal({
             <label className="field span-2">
               <span>Title *</span>
               <input
+                name="title"
                 type="text"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
@@ -210,6 +211,7 @@ export function RecipeFormModal({
             <label className="field span-2">
               <span>Short Description</span>
               <textarea
+                name="description"
                 rows={2}
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
@@ -220,6 +222,7 @@ export function RecipeFormModal({
             <label className="field">
               <span>Category</span>
               <select
+                name="category"
                 value={category}
                 onChange={(e) => setCategory(e.target.value as RecipeCategory)}
               >
@@ -234,6 +237,7 @@ export function RecipeFormModal({
             <label className="field">
               <span>Difficulty</span>
               <select
+                name="difficulty"
                 value={difficulty}
                 onChange={(e) => setDifficulty(e.target.value as RecipeDifficulty)}
               >
@@ -248,6 +252,7 @@ export function RecipeFormModal({
             <label className="field">
               <span>Prep (min)</span>
               <input
+                name="prepTime"
                 type="number"
                 min={0}
                 value={prepTime}
@@ -258,6 +263,7 @@ export function RecipeFormModal({
             <label className="field">
               <span>Cook (min)</span>
               <input
+                name="cookTime"
                 type="number"
                 min={0}
                 value={cookTime}
@@ -268,6 +274,7 @@ export function RecipeFormModal({
             <label className="field">
               <span>Servings</span>
               <input
+                name="servings"
                 type="number"
                 min={1}
                 value={servings}
@@ -295,6 +302,7 @@ export function RecipeFormModal({
             <label className="field span-2">
               <span>Tags (comma-separated)</span>
               <input
+                name="tags"
                 type="text"
                 value={tagsInput}
                 onChange={(e) => setTagsInput(e.target.value)}
@@ -305,6 +313,7 @@ export function RecipeFormModal({
             <label className="field">
               <span>Photo URL (optional)</span>
               <input
+                name="imageUrl"
                 type="url"
                 value={imageUrl}
                 onChange={(e) => setImageUrl(e.target.value)}
@@ -315,6 +324,7 @@ export function RecipeFormModal({
             <label className="field">
               <span>Source URL (optional)</span>
               <input
+                name="sourceUrl"
                 type="url"
                 value={sourceUrl}
                 onChange={(e) => setSourceUrl(e.target.value)}
@@ -325,6 +335,7 @@ export function RecipeFormModal({
 
           <label className="checkbox-inline">
             <input
+              name="favorite"
               type="checkbox"
               checked={favorite}
               onChange={(e) => setFavorite(e.target.checked)}
@@ -347,6 +358,7 @@ export function RecipeFormModal({
             {bulkMode && (
               <div className="bulk-paste-box">
                 <textarea
+                  name="bulkIngredients"
                   rows={4}
                   value={bulkText}
                   onChange={(e) => setBulkText(e.target.value)}
@@ -366,6 +378,7 @@ export function RecipeFormModal({
               {ingredients.map((ing) => (
                 <div key={ing.id} className="ingredient-edit-row">
                   <input
+                    name="ingredientAmount"
                     type="text"
                     placeholder="Qty"
                     value={ing.amount}
@@ -373,6 +386,7 @@ export function RecipeFormModal({
                     aria-label="Quantity"
                   />
                   <input
+                    name="ingredientUnit"
                     type="text"
                     placeholder="Unit"
                     value={ing.unit}
@@ -380,6 +394,7 @@ export function RecipeFormModal({
                     aria-label="Unit"
                   />
                   <input
+                    name="ingredientItem"
                     type="text"
                     placeholder="Ingredient name"
                     value={ing.item}
@@ -417,6 +432,7 @@ export function RecipeFormModal({
                 <div key={index} className="step-edit-row">
                   <span className="step-edit-num">{index + 1}</span>
                   <textarea
+                    name="step"
                     rows={2}
                     placeholder={`Step ${index + 1}...`}
                     value={step}
@@ -453,6 +469,7 @@ export function RecipeFormModal({
           <label className="field span-2">
             <span>Chef&apos;s Notes</span>
             <textarea
+              name="notes"
               rows={3}
               value={notes}
               onChange={(e) => setNotes(e.target.value)}

@@ -113,6 +113,7 @@ export function AuthScreen({
                 <div className="input-with-icon">
                   <User size={16} />
                   <input
+                    name="displayName"
                     type="text"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
