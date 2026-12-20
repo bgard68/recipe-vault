@@ -5,6 +5,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
+using RecipeVault.Application.Idempotency;
 using RecipeVault.Application.Recipes;
 using RecipeVault.Infrastructure.Cosmos;
 using RecipeVault.Infrastructure.LocalFile;
@@ -38,21 +39,31 @@ public static class DependencyInjection
                 CosmosClientOptionsFactory.Create());
         });
 
-        services.AddSingleton<IRecipeRepository>(sp =>
-        {
-            var cosmos = sp.GetRequiredService<IOptions<CosmosOptions>>().Value;
-            if (cosmos.IsConfigured)
-            {
-                var container = sp.GetRequiredService<CosmosClient>()
-                    .GetContainer(cosmos.EffectiveDatabaseId, cosmos.EffectiveContainerId);
-                return new CosmosRecipeRepository(container, sp.GetRequiredService<TimeProvider>());
-            }
+        services.AddSingleton<IRecipeRepository>(sp => RecipesContainer(sp) is { } container
+            ? new CosmosRecipeRepository(container, sp.GetRequiredService<TimeProvider>())
+            : new LocalFileRecipeRepository(LocalStorePath(sp, defaultLocalStorePath)));
 
-            var configuredPath = sp.GetRequiredService<IConfiguration>()["LocalStore:FilePath"];
-            return new LocalFileRecipeRepository(
-                string.IsNullOrWhiteSpace(configuredPath) ? defaultLocalStorePath : configuredPath);
-        });
+        // Idempotency-Key records live with the recipes: in the same container (each in its user's
+        // partition), or in a sidecar of the same local file.
+        services.AddSingleton<IIdempotencyStore>(sp => RecipesContainer(sp) is { } container
+            ? new CosmosIdempotencyStore(container)
+            : new LocalFileIdempotencyStore(LocalStorePath(sp, defaultLocalStorePath), sp.GetRequiredService<TimeProvider>()));
 
         return services;
+    }
+
+    /// <summary>The Cosmos DB recipes container when <c>Cosmos:Endpoint</c> is set; null for the local file store.</summary>
+    private static Container? RecipesContainer(IServiceProvider sp)
+    {
+        var cosmos = sp.GetRequiredService<IOptions<CosmosOptions>>().Value;
+        return cosmos.IsConfigured
+            ? sp.GetRequiredService<CosmosClient>().GetContainer(cosmos.EffectiveDatabaseId, cosmos.EffectiveContainerId)
+            : null;
+    }
+
+    private static string LocalStorePath(IServiceProvider sp, string defaultLocalStorePath)
+    {
+        var configuredPath = sp.GetRequiredService<IConfiguration>()["LocalStore:FilePath"];
+        return string.IsNullOrWhiteSpace(configuredPath) ? defaultLocalStorePath : configuredPath;
     }
 }

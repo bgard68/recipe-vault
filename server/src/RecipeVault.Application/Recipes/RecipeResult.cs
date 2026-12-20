@@ -14,6 +14,12 @@ public enum RecipeResultStatus
     /// changed since they read it. <see cref="RecipeResult{T}.Version"/> is the current version.
     /// </summary>
     PreconditionFailed,
+
+    /// <summary>
+    /// The request's Idempotency-Key was already used for a different request (another body):
+    /// HTTP 422 in the IETF idempotency-key draft. Nothing was written.
+    /// </summary>
+    KeyReused,
 }
 
 /// <summary>
@@ -55,4 +61,6 @@ public sealed record RecipeResult<T>
     public static RecipeResult<T> Invalid(string error) => new(RecipeResultStatus.Invalid, default, error);
 
     public static RecipeResult<T> Conflict(string error) => new(RecipeResultStatus.Conflict, default, error);
+
+    public static RecipeResult<T> KeyReused(string error) => new(RecipeResultStatus.KeyReused, default, error);
 }

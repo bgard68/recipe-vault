@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Testing;
+using RecipeVault.Application.Idempotency;
 using RecipeVault.Application.Recipes;
 using RecipeVault.Tests;
 
@@ -59,6 +60,10 @@ internal sealed class TestApi : IDisposable
                 s.RemoveAll<IRecipeRepository>();
                 s.AddSingleton<IRecipeRepository>(Repository);
 
+                // Never the local-file store's sidecar: that would write next to the developer's data.
+                s.RemoveAll<IIdempotencyStore>();
+                s.AddSingleton<IIdempotencyStore>(IdempotencyStore);
+
                 // No samples unless a test asks for them, so the list holds only what a test adds.
                 s.RemoveAll<ISampleRecipeSource>();
                 s.AddSingleton<ISampleRecipeSource>(Samples);
@@ -75,6 +80,8 @@ internal sealed class TestApi : IDisposable
     }
 
     public InMemoryRecipeRepository Repository { get; } = new();
+
+    public InMemoryIdempotencyStore IdempotencyStore { get; } = new();
 
     /// <summary>The samples new accounts get; empty unless a test sets them.</summary>
     public TestSampleRecipes Samples { get; } = new();

@@ -38,6 +38,21 @@ public interface IRecipeRepository
     /// </summary>
     Task<IReadOnlyList<Recipe>> AddRangeAsync(string userId, IReadOnlyList<Recipe> recipes, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Saves new recipes, all owned by <paramref name="userId"/>, atomically and only if none of
+    /// their ids exists yet: the saved recipes with their versions, or null (nothing written) when
+    /// any id is already taken. For keyed (Idempotency-Key) writes, whose ids are derived from
+    /// the key, so "taken" means an earlier attempt of the same request already saved them.
+    /// At most <see cref="RecipeService.MaxImportCount"/> per call.
+    /// </summary>
+    Task<IReadOnlyList<VersionedRecipe>?> AddRangeIfAbsentAsync(string userId, IReadOnlyList<Recipe> recipes, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The user's recipes with the given ids, in the order of <paramref name="ids"/>; ids the user
+    /// no longer has are left out. At most <see cref="RecipeService.MaxImportCount"/> ids.
+    /// </summary>
+    Task<IReadOnlyList<Recipe>> GetManyAsync(string userId, IReadOnlyList<string> ids, CancellationToken cancellationToken);
+
     /// <summary>False when the user has no recipe with that id.</summary>
     Task<bool> DeleteAsync(string userId, string id, CancellationToken cancellationToken);
 

@@ -16,8 +16,8 @@ namespace RecipeVault.Infrastructure.Cosmos;
 /// it), and a conditional delete does the same; every single-recipe read and write returns the
 /// document's ETag (Cosmos gives it quoted, a strong HTTP entity tag as it stands); imports are
 /// one transactional batch in the user's partition. The user's "samples added" marker
-/// (<see cref="SamplesMarker"/>) lives in the same partition and is invisible to every recipe
-/// operation.
+/// (<see cref="SamplesMarker"/>) and Idempotency-Key records (<see cref="CosmosIdempotencyStore"/>)
+/// live in the same partition and are invisible to every recipe operation (<see cref="ReservedIds"/>).
 /// </summary>
 public sealed class CosmosRecipeRepository(Container container, TimeProvider clock) : IRecipeRepository
 {
@@ -28,7 +28,7 @@ public sealed class CosmosRecipeRepository(Container container, TimeProvider clo
 
     public async Task<IReadOnlyList<Recipe>> ListByUserAsync(string userId, CancellationToken cancellationToken)
     {
-        // Recipes have no docType; the samples marker does, so it is never listed as a recipe.
+        // Recipes have no docType; the samples marker and key records do, so they are never listed as recipes.
         var query = new QueryDefinition(
                 "SELECT * FROM c WHERE c.userId = @userId AND NOT IS_DEFINED(c.docType) ORDER BY c.updatedAt DESC")
             .WithParameter("@userId", userId);
@@ -47,7 +47,7 @@ public sealed class CosmosRecipeRepository(Container container, TimeProvider clo
 
     public async Task<Recipe?> GetByIdAsync(string userId, string id, CancellationToken cancellationToken)
     {
-        if (SamplesMarker.IsReserved(id))
+        if (ReservedIds.IsReserved(id))
         {
             return null;
         }
@@ -64,7 +64,7 @@ public sealed class CosmosRecipeRepository(Container container, TimeProvider clo
 
     public async Task<VersionedRecipe?> GetForUpdateAsync(string userId, string id, CancellationToken cancellationToken)
     {
-        if (SamplesMarker.IsReserved(id))
+        if (ReservedIds.IsReserved(id))
         {
             return null;
         }
@@ -87,7 +87,7 @@ public sealed class CosmosRecipeRepository(Container container, TimeProvider clo
     {
         // Recipe ids are server-generated, so this cannot happen through the API; it guards the
         // marker against a future caller that passes an id through.
-        if (SamplesMarker.IsReserved(recipe.Id))
+        if (ReservedIds.IsReserved(recipe.Id))
         {
             throw new ArgumentException("That recipe id is reserved.", nameof(recipe));
         }
@@ -99,7 +99,7 @@ public sealed class CosmosRecipeRepository(Container container, TimeProvider clo
 
     public async Task<ReplaceOutcome> ReplaceAsync(Recipe recipe, string version, CancellationToken cancellationToken)
     {
-        if (SamplesMarker.IsReserved(recipe.Id))
+        if (ReservedIds.IsReserved(recipe.Id))
         {
             return ReplaceOutcome.NotFound;
         }
@@ -152,6 +152,70 @@ public sealed class CosmosRecipeRepository(Container container, TimeProvider clo
         return recipes;
     }
 
+    public async Task<IReadOnlyList<VersionedRecipe>?> AddRangeIfAbsentAsync(
+        string userId,
+        IReadOnlyList<Recipe> recipes,
+        CancellationToken cancellationToken)
+    {
+        if (recipes.Count == 0)
+        {
+            return [];
+        }
+
+        // As AddRangeAsync: one transactional batch of creates, all or none (at most 100
+        // operations and 2 MB). A create that finds its id taken fails the batch with 409.
+        var batch = container.CreateTransactionalBatch(new PartitionKey(userId));
+        foreach (var recipe in recipes)
+        {
+            if (recipe.UserId != userId || ReservedIds.IsReserved(recipe.Id))
+            {
+                throw new ArgumentException("Every recipe in the batch must belong to the given user and have a recipe id.", nameof(recipes));
+            }
+
+            batch.CreateItem(recipe);
+        }
+
+        using var response = await batch.ExecuteAsync(cancellationToken);
+        if (response.StatusCode == HttpStatusCode.Conflict)
+        {
+            return null;
+        }
+
+        ThrowIfBatchFailed(response, $"a keyed save of {recipes.Count} new recipes");
+        return recipes
+            .Select((recipe, index) => new VersionedRecipe(
+                recipe,
+                response[index].ETag ?? throw new InvalidDataException("Cosmos DB saved a recipe without returning an ETag.")))
+            .ToList();
+    }
+
+    public async Task<IReadOnlyList<Recipe>> GetManyAsync(string userId, IReadOnlyList<string> ids, CancellationToken cancellationToken)
+    {
+        var wanted = ids.Where(id => !ReservedIds.IsReserved(id)).Distinct(StringComparer.Ordinal).ToList();
+        if (wanted.Count == 0)
+        {
+            return [];
+        }
+
+        // One query in the user's partition; recipes only (no docType).
+        var query = new QueryDefinition(
+                "SELECT * FROM c WHERE c.userId = @userId AND ARRAY_CONTAINS(@ids, c.id) AND NOT IS_DEFINED(c.docType)")
+            .WithParameter("@userId", userId)
+            .WithParameter("@ids", wanted);
+        var options = new QueryRequestOptions { PartitionKey = new PartitionKey(userId) };
+        var found = new Dictionary<string, Recipe>(StringComparer.Ordinal);
+        using var iterator = container.GetItemQueryIterator<Recipe>(query, requestOptions: options);
+        while (iterator.HasMoreResults)
+        {
+            foreach (var recipe in await iterator.ReadNextAsync(cancellationToken))
+            {
+                found[recipe.Id] = recipe;
+            }
+        }
+
+        return wanted.Where(found.ContainsKey).Select(id => found[id]).ToList();
+    }
+
     public async Task<bool> DeleteAsync(string userId, string id, CancellationToken cancellationToken) =>
         await DeleteCoreAsync(userId, id, version: null, cancellationToken) == DeleteStatus.Deleted;
 
@@ -161,7 +225,7 @@ public sealed class CosmosRecipeRepository(Container container, TimeProvider clo
     /// <summary>A delete, conditional on the ETag when <paramref name="version"/> is given (412 is a conflict).</summary>
     private async Task<DeleteStatus> DeleteCoreAsync(string userId, string id, string? version, CancellationToken cancellationToken)
     {
-        if (SamplesMarker.IsReserved(id))
+        if (ReservedIds.IsReserved(id))
         {
             return DeleteStatus.NotFound;
         }
@@ -265,7 +329,7 @@ public sealed class CosmosRecipeRepository(Container container, TimeProvider clo
                 $"At most {MaxBatchOperations - 1} samples fit in one transactional batch with the marker.", nameof(samples));
         }
 
-        if (samples.Any(s => s.UserId != userId || SamplesMarker.IsReserved(s.Id)))
+        if (samples.Any(s => s.UserId != userId || ReservedIds.IsReserved(s.Id)))
         {
             throw new ArgumentException("Every sample must belong to the given user and have a recipe id.", nameof(samples));
         }

@@ -10,7 +10,8 @@ namespace RecipeVault.CosmosTests;
 
 /// <summary>
 /// One emulator database per test run: a uniquely named database with a "Recipes" container
-/// partitioned by <c>/userId</c> and indexed as <c>infra/main.bicep</c> creates it, deleted when
+/// partitioned by <c>/userId</c>, indexed and with TTL on (<c>defaultTtl: -1</c>) as
+/// <c>infra/main.bicep</c> creates it, deleted when
 /// the run ends. Tests share it and stay independent by each using their own user ids.
 /// <para>
 /// A missing key, a bad endpoint or an emulator that does not answer within
@@ -52,6 +53,8 @@ public sealed class CosmosEmulatorFixture : IAsyncLifetime
     public string DatabaseId { get; } = "rv-tests-" + Guid.NewGuid().ToString("N");
 
     public CosmosRecipeRepository Repository(TimeProvider? clock = null) => new(Container, clock ?? TimeProvider.System);
+
+    public CosmosIdempotencyStore IdempotencyStore() => new(Container);
 
     public async Task InitializeAsync()
     {
@@ -175,6 +178,9 @@ public sealed class CosmosEmulatorFixture : IAsyncLifetime
     {
         var properties = new ContainerProperties(ContainerId, "/userId")
         {
+            // TTL on, nothing expiring by default (-1), as deployed: only documents with their own
+            // ttl -- the Idempotency-Key records -- expire.
+            DefaultTimeToLive = -1,
             IndexingPolicy = new IndexingPolicy
             {
                 IndexingMode = IndexingMode.Consistent,

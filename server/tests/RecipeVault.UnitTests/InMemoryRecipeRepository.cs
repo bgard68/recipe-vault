@@ -163,6 +163,53 @@ public sealed class InMemoryRecipeRepository(string backend = StorageBackends.Lo
         return Task.FromResult(recipes);
     }
 
+    public int AddRangeIfAbsentCount { get; private set; }
+
+    /// <summary>When set, <see cref="AddRangeIfAbsentAsync"/> throws it (after counting the call) and writes nothing.</summary>
+    public Exception? FailAddRangeIfAbsentWith { get; set; }
+
+    /// <summary>Runs after <see cref="AddRangeIfAbsentAsync"/> has written, e.g. to cancel the caller's token.</summary>
+    public Action? AfterAddRangeIfAbsent { get; set; }
+
+    public Task<IReadOnlyList<VersionedRecipe>?> AddRangeIfAbsentAsync(string userId, IReadOnlyList<Recipe> recipes, CancellationToken cancellationToken)
+    {
+        ThrowIfFailing();
+        RequireOwner(userId, recipes);
+        lock (_gate)
+        {
+            AddRangeIfAbsentCount++;
+            if (FailAddRangeIfAbsentWith is { } failure)
+            {
+                throw failure;
+            }
+
+            // Like the real stores: one taken id and nothing is written.
+            if (recipes.Any(r => _recipes.ContainsKey((userId, r.Id))))
+            {
+                return Task.FromResult<IReadOnlyList<VersionedRecipe>?>(null);
+            }
+
+            foreach (var recipe in recipes)
+            {
+                _recipes[(userId, recipe.Id)] = recipe;
+            }
+
+            AfterAddRangeIfAbsent?.Invoke();
+            return Task.FromResult<IReadOnlyList<VersionedRecipe>?>(
+                recipes.Select(r => new VersionedRecipe(r, RecipeContentVersion.Of(r))).ToList());
+        }
+    }
+
+    public Task<IReadOnlyList<Recipe>> GetManyAsync(string userId, IReadOnlyList<string> ids, CancellationToken cancellationToken)
+    {
+        ThrowIfFailing();
+        IReadOnlyList<Recipe> found = ids.Distinct(StringComparer.Ordinal)
+            .Select(id => _recipes.GetValueOrDefault((userId, id)))
+            .OfType<Recipe>()
+            .ToList();
+        return Task.FromResult(found);
+    }
+
     /// <summary>Users whose "samples added" marker is recorded.</summary>
     public bool HasSamplesMarker(string userId)
     {

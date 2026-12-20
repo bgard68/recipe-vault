@@ -103,6 +103,42 @@ public sealed class LocalFileRecipeRepository(string filePath) : IRecipeReposito
         }, cancellationToken);
     }
 
+    public Task<IReadOnlyList<VersionedRecipe>?> AddRangeIfAbsentAsync(
+        string userId,
+        IReadOnlyList<Recipe> recipes,
+        CancellationToken cancellationToken)
+    {
+        RequireOwner(userId, recipes);
+        return LockedAsync<IReadOnlyList<VersionedRecipe>?>(async ct =>
+        {
+            var all = await ReadAllAsync(ct);
+
+            // Like the Cosmos batch's create conflict: one taken id and nothing is written.
+            if (recipes.Any(r => all.Exists(e => e.UserId == userId && e.Id == r.Id)))
+            {
+                return null;
+            }
+
+            if (recipes.Count > 0)
+            {
+                all.InsertRange(0, recipes);
+                await WriteAllAsync(all, ct);
+            }
+
+            return recipes.Select(r => new VersionedRecipe(r, RecipeContentVersion.Of(r))).ToList();
+        }, cancellationToken);
+    }
+
+    public Task<IReadOnlyList<Recipe>> GetManyAsync(string userId, IReadOnlyList<string> ids, CancellationToken cancellationToken) =>
+        LockedAsync<IReadOnlyList<Recipe>>(async ct =>
+        {
+            var all = await ReadAllAsync(ct);
+            return ids.Distinct(StringComparer.Ordinal)
+                .Select(id => all.FirstOrDefault(r => r.UserId == userId && r.Id == id))
+                .OfType<Recipe>()
+                .ToList();
+        }, cancellationToken);
+
     public async Task<bool> DeleteAsync(string userId, string id, CancellationToken cancellationToken) =>
         await DeleteCoreAsync(userId, id, version: null, cancellationToken) == DeleteStatus.Deleted;
 

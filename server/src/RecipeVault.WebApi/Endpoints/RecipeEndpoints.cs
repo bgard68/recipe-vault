@@ -1,4 +1,5 @@
 using System.Text.Json;
+using RecipeVault.Application.Idempotency;
 using RecipeVault.Application.Recipes;
 using RecipeVault.Domain.Recipes;
 using RecipeVault.WebApi.Auth;
@@ -65,17 +66,39 @@ internal static class RecipeEndpoints
         return Results.Json(found.Recipe);
     }
 
-    private static async Task<IResult> CreateAsync(HttpContext context, RecipeService recipes, CancellationToken cancellationToken)
+    /// <summary>
+    /// With a valid <c>Idempotency-Key</c>, a repeat of the same request saves nothing more and
+    /// answers with the first result (<see cref="IdempotentRecipeService"/>); without one, as before.
+    /// </summary>
+    private static async Task<IResult> CreateAsync(
+        HttpContext context,
+        RecipeService recipes,
+        IdempotentRecipeService keyed,
+        CancellationToken cancellationToken)
     {
         var user = ClientUser.SignedIn(context.User);
+        var (keyKind, key) = IdempotencyKeyHeader.Parse(context.Request);
+        if (keyKind == IdempotencyKeyKind.Invalid)
+        {
+            return ApiResults.Error(StatusCodes.Status400BadRequest, IdempotencyKeyHeader.InvalidMessage);
+        }
+
         var body = await JsonBodyReader.ReadAsync(context.Request, MaxRecipeBodyBytes, cancellationToken);
         if (!body.IsOk)
         {
             return body.Error;
         }
 
-        var result = await recipes.CreateAsync(user.UserId, RecipeInputMapper.FromBody(body.Body), cancellationToken);
-        return ToResult(context, result, StatusCodes.Status201Created);
+        var input = RecipeInputMapper.FromBody(body.Body);
+        if (keyKind == IdempotencyKeyKind.Absent)
+        {
+            var result = await recipes.CreateAsync(user.UserId, input, cancellationToken);
+            return ToResult(context, result, StatusCodes.Status201Created);
+        }
+
+        var outcome = await keyed.CreateAsync(user.UserId, key!, input, cancellationToken);
+        MarkReplayed(context, outcome.Replayed);
+        return ToResult(context, outcome.Result, StatusCodes.Status201Created);
     }
 
     /// <summary>
@@ -132,9 +155,20 @@ internal static class RecipeEndpoints
 
     private static IResult Deleted(string id) => Results.Json(new { deleted = true, id });
 
-    private static async Task<IResult> ImportAsync(HttpContext context, RecipeService recipes, CancellationToken cancellationToken)
+    /// <summary>As <see cref="CreateAsync"/>: a valid <c>Idempotency-Key</c> makes a repeat replay the first import.</summary>
+    private static async Task<IResult> ImportAsync(
+        HttpContext context,
+        RecipeService recipes,
+        IdempotentRecipeService keyed,
+        CancellationToken cancellationToken)
     {
         var user = ClientUser.SignedIn(context.User);
+        var (keyKind, key) = IdempotencyKeyHeader.Parse(context.Request);
+        if (keyKind == IdempotencyKeyKind.Invalid)
+        {
+            return ApiResults.Error(StatusCodes.Status400BadRequest, IdempotencyKeyHeader.InvalidMessage);
+        }
+
         var body = await JsonBodyReader.ReadAsync(context.Request, MaxImportBodyBytes, cancellationToken);
         if (!body.IsOk)
         {
@@ -154,14 +188,46 @@ internal static class RecipeEndpoints
         }
 
         var inputs = entries.EnumerateArray().Select(RecipeInputMapper.FromImportEntry).ToList();
-        var result = await recipes.ImportAsync(user.UserId, inputs, cancellationToken);
+        RecipeResult<IReadOnlyList<Recipe>> result;
+        if (keyKind == IdempotencyKeyKind.Absent)
+        {
+            result = await recipes.ImportAsync(user.UserId, inputs, cancellationToken);
+        }
+        else
+        {
+            var outcome = await keyed.ImportAsync(user.UserId, key!, inputs, cancellationToken);
+            MarkReplayed(context, outcome.Replayed);
+            result = outcome.Result;
+        }
+
         if (result.Status != RecipeResultStatus.Ok)
         {
-            return ApiResults.Error(StatusCodes.Status400BadRequest, result.Error!);
+            return ApiResults.Error(KeyedErrorStatus(result.Status), result.Error!);
         }
 
         var imported = result.Value!;
         return Results.Json(new { importedCount = imported.Count, recipes = imported }, statusCode: StatusCodes.Status201Created);
+    }
+
+    /// <summary>
+    /// The status for a refused create or import: 422 for an Idempotency-Key reused with another
+    /// request and 409 while the key's first request is still running (the IETF draft's codes);
+    /// anything else is the caller's input, 400.
+    /// </summary>
+    private static int KeyedErrorStatus(RecipeResultStatus status) => status switch
+    {
+        RecipeResultStatus.KeyReused => StatusCodes.Status422UnprocessableEntity,
+        RecipeResultStatus.Conflict => StatusCodes.Status409Conflict,
+        _ => StatusCodes.Status400BadRequest,
+    };
+
+    /// <summary>Marks a response that replays an earlier request's result, as many idempotency-key APIs do.</summary>
+    private static void MarkReplayed(HttpContext context, bool replayed)
+    {
+        if (replayed)
+        {
+            context.Response.Headers[IdempotencyKeyHeader.ReplayedHeader] = "true";
+        }
     }
 
     private static async Task<IResult> RestoreSamplesAsync(HttpContext context, RecipeService recipes, CancellationToken cancellationToken)
@@ -213,6 +279,8 @@ internal static class RecipeEndpoints
                 return ApiResults.Error(StatusCodes.Status409Conflict, result.Error!);
             case RecipeResultStatus.PreconditionFailed:
                 return PreconditionFailed(context, result.Version!, result.Error!);
+            case RecipeResultStatus.KeyReused:
+                return ApiResults.Error(StatusCodes.Status422UnprocessableEntity, result.Error!);
             default:
                 return ApiResults.Error(StatusCodes.Status400BadRequest, result.Error!);
         }

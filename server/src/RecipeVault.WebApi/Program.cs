@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using Azure.Core;
 using Azure.Identity;
+using RecipeVault.Application.Idempotency;
 using RecipeVault.Application.Recipes;
 using RecipeVault.Infrastructure;
 using RecipeVault.WebApi.Auth;
@@ -17,6 +18,7 @@ builder.Services.AddSingleton(credential);
 
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<RecipeService>();
+builder.Services.AddSingleton<IdempotentRecipeService>();
 builder.Services.AddInfrastructure(Path.Combine(builder.Environment.ContentRootPath, ".data", "recipes.json"));
 
 builder.Services.AddRecipeVaultAuthentication();

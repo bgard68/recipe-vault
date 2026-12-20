@@ -75,20 +75,13 @@ public sealed class RecipeService(IRecipeRepository repository, ISampleRecipeSou
 
     public async Task<RecipeResult<Recipe>> CreateAsync(string userId, RecipeInput input, CancellationToken cancellationToken)
     {
-        // Checked before anything else, so a create without a title says so even when other
-        // fields are also wrong.
-        if (string.IsNullOrWhiteSpace(input.Title))
+        var draft = RecipeDrafts.ForCreate(input, userId, NewId, clock.GetUtcNow());
+        if (draft.Status != RecipeResultStatus.Ok)
         {
-            return RecipeResult<Recipe>.Invalid(RecipeRules.TitleRequiredMessage);
+            return draft;
         }
 
-        var built = RecipeBuilder.Build(input, userId, existing: null, NewId, clock.GetUtcNow());
-        if (!built.IsValid)
-        {
-            return RecipeResult<Recipe>.Invalid(built.Error);
-        }
-
-        var stored = await repository.UpsertAsync(built.Recipe, cancellationToken);
+        var stored = await repository.UpsertAsync(draft.Value!, cancellationToken);
         return RecipeResult<Recipe>.Ok(stored.Recipe, stored.Version);
     }
 
@@ -230,23 +223,13 @@ public sealed class RecipeService(IRecipeRepository repository, ISampleRecipeSou
         IReadOnlyList<RecipeInput?> inputs,
         CancellationToken cancellationToken)
     {
-        var now = clock.GetUtcNow();
-        var toSave = new List<Recipe>();
-        foreach (var (input, index) in inputs.Take(MaxImportCount).Select((input, index) => (input, index)))
+        var drafts = RecipeDrafts.ForImport(inputs, userId, NewId, clock.GetUtcNow());
+        if (drafts.Status != RecipeResultStatus.Ok)
         {
-            if (input is null || string.IsNullOrWhiteSpace(input.Title))
-            {
-                continue;
-            }
-
-            var built = RecipeBuilder.Build(input, userId, existing: null, NewId, now);
-            if (!built.IsValid)
-            {
-                return RecipeResult<IReadOnlyList<Recipe>>.Invalid($"Recipe {index + 1}: {built.Error}");
-            }
-
-            toSave.Add(built.Recipe);
+            return drafts;
         }
+
+        var toSave = drafts.Value!;
 
         // One atomic save: a disconnect or store failure cannot leave half an import behind.
         IReadOnlyList<Recipe> imported = toSave.Count == 0 ? toSave : await repository.AddRangeAsync(userId, toSave, cancellationToken);

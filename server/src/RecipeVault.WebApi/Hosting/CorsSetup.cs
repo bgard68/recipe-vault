@@ -38,9 +38,11 @@ internal static class CorsSetup
             }
 
             // If-Match makes an update or delete conditional on the version the client read.
-            // Idempotency-Key is allowed so the SPA can send it on writes; the API does not act on
-            // it yet. The browser can read ETag (that version) and Retry-After (how long to back
-            // off after a 429 or 503) only if they are exposed.
+            // Idempotency-Key lets the SPA make a create or import safe to retry: the API saves a
+            // repeat of the same keyed request once and replays the first result (see
+            // IdempotentRecipeService). The browser can read ETag (that version) and Retry-After
+            // (how long to back off after a 429 or 503) only if they are exposed. Idempotent-Replayed
+            // is not exposed: the SPA does not need it, and the exposed list is pinned by a test.
             policy.WithMethods("GET", "POST", "PUT", "DELETE")
                 .WithHeaders("Authorization", "Content-Type", "If-Match", "Idempotency-Key")
                 .WithExposedHeaders("ETag", "Retry-After")
