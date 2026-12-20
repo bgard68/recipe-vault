@@ -79,8 +79,8 @@ jobs:
 
       # staticwebapp.config.json lives at the repo root, not in public/, so Vite does not copy
       # it into dist. With skip_app_build the deploy uploads dist/ as-is, so put it there.
-      # Its Content-Security-Policy names the API by a placeholder, filled in here from
-      # VITE_API_BASE_URL so the API's address is never committed.
+      # Its Content-Security-Policy names the API and the sign-in host by placeholders, filled in
+      # here from VITE_API_BASE_URL and VITE_ENTRA_KNOWN_AUTHORITY so neither address is committed.
       - name: Add the Static Web Apps config to dist
         run: |
           test -f staticwebapp.config.json || { echo "::error::staticwebapp.config.json missing"; exit 1; }
@@ -89,8 +89,14 @@ jobs:
             echo "::error::VITE_API_BASE_URL must be an https:// address to build the CSP"
             exit 1
           fi
-          sed "s#__API_ORIGIN__#${api_origin}#g" staticwebapp.config.json > dist/staticwebapp.config.json
-          if grep -q '__API_ORIGIN__' dist/staticwebapp.config.json; then
+          if ! printf '%s' "$VITE_ENTRA_KNOWN_AUTHORITY" | grep -Eq '^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$'; then
+            echo "::error::VITE_ENTRA_KNOWN_AUTHORITY must be a bare host name to build the CSP"
+            exit 1
+          fi
+          auth_origin="https://${VITE_ENTRA_KNOWN_AUTHORITY}"
+          sed -e "s#__API_ORIGIN__#${api_origin}#g" -e "s#__AUTH_ORIGIN__#${auth_origin}#g" \
+            staticwebapp.config.json > dist/staticwebapp.config.json
+          if grep -Eq '__(API|AUTH)_ORIGIN__' dist/staticwebapp.config.json; then
             echo "::error::CSP placeholder was not filled in"
             exit 1
           fi
