@@ -72,6 +72,14 @@ function saveTheme(theme: string): void {
 
 export function App() {
   const [authReady, setAuthReady] = useState(false);
+  // After a quiet spell the API can take a minute or more to start, and the first check waits
+  // for it; after a few seconds, say why instead of leaving "Checking session" unexplained.
+  const [slowStart, setSlowStart] = useState(false);
+  useEffect(() => {
+    if (authReady) return;
+    const timer = setTimeout(() => setSlowStart(true), 5000);
+    return () => clearTimeout(timer);
+  }, [authReady]);
   const [session, setSession] = useState<AuthSessionState | null>(null);
   const [alertMessage, setAlertMessage] = useState<string | null>(null);
   const [showSecurity, setShowSecurity] = useState(false);
@@ -411,6 +419,12 @@ export function App() {
         <div className="empty-state">
           <ChefHat size={38} />
           <p>Checking session...</p>
+          {slowStart && (
+            <p role="status">
+              Waking up the recipe service. After a quiet spell this can take up to a minute and a
+              half.
+            </p>
+          )}
         </div>
       </div>
     );

@@ -23,16 +23,19 @@ export function AuthScreen({
 }: AuthScreenProps) {
   const [name, setName] = useState('');
   const [loading, setLoading] = useState(false);
+  const [waking, setWaking] = useState(false);
   const [error, setError] = useState('');
 
   const handleEntraSignIn = async () => {
     setError('');
     setLoading(true);
+    setWaking(false);
     try {
       // The pop-up keeps this page loaded, so the session comes straight back here.
-      const session = await signInWithEntra();
+      const session = await signInWithEntra(() => setWaking(true));
       onAuthenticated(session);
     } catch (err) {
+      setWaking(false);
       reportError('Open Microsoft Entra sign-in', err);
       setError(
         err instanceof AuthError && err.errorCode === SIGN_IN_TIMED_OUT
@@ -80,8 +83,14 @@ export function AuthScreen({
               disabled={loading}
             >
               <LogIn size={17} />
-              {loading ? 'Signing in…' : 'Sign In / Create Account'}
+              {waking ? 'Waking the service…' : loading ? 'Signing in…' : 'Sign In / Create Account'}
             </button>
+            {waking && (
+              <p className="muted-copy" role="status" style={{ textAlign: 'center' }}>
+                The recipe service sleeps when nobody is using it. Waking it can take up to a
+                minute and a half.
+              </p>
+            )}
             <p className="muted-copy" style={{ textAlign: 'center' }}>
               Protected by <strong>Microsoft Entra External ID</strong> (email passcode,
               password, or social sign-in).

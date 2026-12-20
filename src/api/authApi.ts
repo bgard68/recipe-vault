@@ -7,6 +7,7 @@ import {
   type Configuration,
 } from '@azure/msal-browser';
 import type { AuthSessionState, StorageMode } from '../types/recipe';
+import { API_PROBE_TIMEOUT_MS, waitForApi } from './apiWakeup';
 import { sentTokenExpiry } from './tokenExpiry';
 
 const ENTRA_CLIENT_ID = (import.meta.env.VITE_ENTRA_CLIENT_ID as string | undefined)?.trim() ?? '';
@@ -121,12 +122,15 @@ function buildSessionFromResult(
   };
 }
 
-export async function probeBackendStorage(): Promise<{
+export async function probeBackendStorage(timeoutMs?: number): Promise<{
   apiAvailable: boolean;
   storage: StorageMode;
 }> {
   try {
-    const res = await fetch(`${API_BASE_URL}/api/health`);
+    const res = await fetch(
+      `${API_BASE_URL}/api/health`,
+      timeoutMs === undefined ? undefined : { signal: AbortSignal.timeout(timeoutMs) }
+    );
     if (!res.ok) return { apiAvailable: false, storage: 'browser-local' };
     const ct = res.headers.get('content-type') || '';
     if (!ct.includes('application/json')) {
@@ -137,9 +141,12 @@ export async function probeBackendStorage(): Promise<{
   } catch (err) {
     // fetch throws TypeError when the API is unreachable (offline, CORS, not deployed) and
     // res.json() SyntaxError on a non-JSON body. Both mean "no API": the app falls back to
-    // browser-only preview storage by design, and the UI shows which storage is in use.
+    // browser-only preview storage by design, and the UI shows which storage is in use. With
+    // a timeout, a check that runs too long rejects with a TimeoutError DOMException, which
+    // means "not yet" and is retried by waitForApi.
     // Anything else is a bug and is rethrown.
-    if (!(err instanceof TypeError || err instanceof SyntaxError)) throw err;
+    const timedOut = err instanceof DOMException && err.name === 'TimeoutError';
+    if (!(err instanceof TypeError || err instanceof SyntaxError || timedOut)) throw err;
     return { apiAvailable: false, storage: 'browser-local' };
   }
 }
@@ -148,17 +155,15 @@ export function getCurrentSession(): AuthSessionState | null {
   return currentSession;
 }
 
-/** Delays between health checks while the API starts: about 30 seconds in all. */
-const API_START_RETRY_DELAYS_MS = [2000, 4000, 8000, 16000];
-
-async function probeUntilAvailable(): Promise<{ apiAvailable: boolean; storage: StorageMode }> {
-  let probe = await probeBackendStorage();
-  for (const delayMs of API_START_RETRY_DELAYS_MS) {
-    if (probe.apiAvailable) break;
-    await new Promise((resolve) => setTimeout(resolve, delayMs));
-    probe = await probeBackendStorage();
-  }
-  return probe;
+/** Waits up to about 90 seconds for the API to wake up (see apiWakeup.ts). */
+function probeUntilAvailable(
+  onWaiting?: () => void
+): Promise<{ apiAvailable: boolean; storage: StorageMode }> {
+  return waitForApi({
+    probe: () => probeBackendStorage(API_PROBE_TIMEOUT_MS),
+    isAvailable: (probe) => probe.apiAvailable,
+    onWaiting,
+  });
 }
 
 export async function initializeAuth(): Promise<{
@@ -239,9 +244,10 @@ export async function initializeAuth(): Promise<{
 
 /**
  * Signs in with a Microsoft pop-up and returns the session. The page stays loaded, so the
- * tokens MSAL keeps in memory survive.
+ * tokens MSAL keeps in memory survive. `onWaiting` is called if the API is still waking up
+ * after sign-in, so the page can say so.
  */
-export async function signInWithEntra(): Promise<AuthSessionState> {
+export async function signInWithEntra(onWaiting?: () => void): Promise<AuthSessionState> {
   const pca = await getMsal();
   const result = await pca.loginPopup({
     scopes: getRequestScopes(),
@@ -249,7 +255,7 @@ export async function signInWithEntra(): Promise<AuthSessionState> {
 
   // The recipes live behind the API; as in initializeAuth, wait for it to wake up rather
   // than sign the user in to browser-only storage where their changes would not be saved.
-  const probe = await probeUntilAvailable();
+  const probe = await probeUntilAvailable(onWaiting);
   if (!probe.apiAvailable) {
     throw new Error('The recipe service is not responding. Wait a minute, then try again.');
   }
