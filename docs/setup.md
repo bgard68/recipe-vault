@@ -238,7 +238,7 @@ In the repository's settings, turn on:
 
 ### The workflows
 
-- `.github/workflows/ci.yml` lints and builds the frontend and builds and tests the .NET API. Its `cosmos` job runs the Cosmos DB tests against the emulator, and needs the repository secret `COSMOS_EMULATOR_KEY` (see [Run the Cosmos DB tests](#run-the-cosmos-db-tests)). Deploy API waits for it; Deploy web does not run it.
+- `.github/workflows/ci.yml` lints and builds the frontend and builds and tests the .NET API. Its `cosmos` job runs the Cosmos DB tests against the emulator, with a fresh random key each run and no stored secret (see [Run the Cosmos DB tests](#run-the-cosmos-db-tests)). Deploy API waits for it; Deploy web does not run it.
 - `.github/workflows/deploy-web.yml` builds the SPA and uploads only `dist/` to the Static Web App (`skip_api_build: true`).
 - `.github/workflows/deploy-api.yml` signs in to Azure with **OIDC (no stored Azure credential)**, publishes the API, deploys it to the web app, then checks `/api/health`.
 - `.github/workflows/keep-warm.yml` pings `/api/health` every 15 minutes so the F1 app is not unloaded. It's currently disabled in GitHub, so the first request after a quiet spell waits for the app to start. Turn it back on with `gh workflow enable keep-warm.yml`.
@@ -247,29 +247,30 @@ In the repository's settings, turn on:
 
 `server/tests/RecipeVault.CosmosTests` tests the Cosmos DB repository against the Azure Cosmos DB emulator. The project is not in `server/RecipeVault.slnx`, so the normal test run needs no emulator. Every test is in the `CosmosEmulator` category; without the emulator they **fail** with instructions, they never skip.
 
-1. Start the emulator in Docker (the image CI uses, pinned by digest):
+You make up your own throwaway key and start the emulator with it, so there is no key to look up or store. The key opens only that local emulator, never a real Azure Cosmos DB account.
+
+**Never put the key in the repository:** this repo keeps every key out of its files, docs and commits. So don't write it to `.env`, `appsettings*.json`, `launchSettings.json` or a script. The commands below keep it in a variable that lasts only until you close the terminal, and the key never appears on screen.
+
+1. Make a random key for this terminal session:
+   ```powershell
+   $env:COSMOS_EMULATOR_KEY = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(64))
+   ```
+2. Start the emulator in Docker with that key (the image CI uses, pinned by digest):
    ```powershell
    docker run --detach --name cosmos-emulator `
      --publish 8081:8081 --publish 10250-10255:10250-10255 `
      --env AZURE_COSMOS_EMULATOR_PARTITION_COUNT=3 `
      --env AZURE_COSMOS_EMULATOR_ENABLE_DATA_PERSISTENCE=false `
+     --env "AZURE_COSMOS_EMULATOR_KEY=$env:COSMOS_EMULATOR_KEY" `
      mcr.microsoft.com/cosmosdb/linux/azure-cosmos-emulator@sha256:9a4f69121f20c1d6502db84625c71ebb441ab61b01880a7b2d3d8031c6dac429
    ```
    It can take a couple of minutes to accept requests; the tests wait up to about 3 minutes.
-2. Set the emulator's key **in this terminal session only**.
-
-   **Where to find the key:** the **Key** row of the table under **Authentication** in [Microsoft's emulator docs](https://learn.microsoft.com/azure/cosmos-db/emulator#authentication).
-   - It's the same published key for every copy of the emulator, and the Docker image above accepts it.
-   - It opens only the local emulator, never a real Azure Cosmos DB account.
-
-   **Never put the key in the repository:** this repo keeps every key, including this public one, out of its files, docs and commits. So don't write it to `.env`, `appsettings*.json`, `launchSettings.json` or a script. The variable below lasts only until you close this terminal.
-
-   Read the key into the variable at a prompt, so it never appears on screen or in your command history:
-   ```powershell
-   $env:COSMOS_EMULATOR_KEY = Read-Host "Paste the Cosmos DB emulator key" -MaskInput
-   # Optional, if the emulator is not at https://localhost:8081:
-   # $env:COSMOS_EMULATOR_ENDPOINT = "https://<host>:8081"
-   ```
+   - **Already have a `cosmos-emulator` container from before?** Remove it first with `docker rm -f cosmos-emulator`. It holds no data you need.
+   - **In a new terminal later:** read the key back from the running container instead of making a new one:
+     ```powershell
+     $env:COSMOS_EMULATOR_KEY = docker exec cosmos-emulator printenv AZURE_COSMOS_EMULATOR_KEY
+     ```
+   - **Emulator not at https://localhost:8081?** Set `$env:COSMOS_EMULATOR_ENDPOINT = "https://<host>:8081"`.
 3. Run them:
    ```powershell
    dotnet test server/tests/RecipeVault.CosmosTests --filter "Category=CosmosEmulator"
@@ -285,13 +286,12 @@ Each run creates its own database (`rv-tests-<guid>`) and deletes it at the end.
 
 ### In CI
 
-The `cosmos` job runs the emulator as a service container and reads the key from the repository secret `COSMOS_EMULATOR_KEY`. If that secret is not set, the job fails and says so, and Deploy API, which waits for it, fails too. Create the secret once, from the repository root. `gh` prompts for the value, so paste the key from the docs link above at that prompt:
+The `cosmos` job does the same thing automatically, so there's nothing to set up:
+1. It generates a fresh random key for that run and masks it, so it never shows in the log.
+2. It starts the emulator with that key.
+3. It runs the tests with the same key.
 
-```powershell
-gh secret set COSMOS_EMULATOR_KEY
-```
-
-The key then lives only in GitHub's encrypted secrets, never in the repository.
+The key is thrown away when the run ends. No repository secret is needed. Deploy API waits for this job; Deploy web doesn't run it.
 
 ## Cost
 

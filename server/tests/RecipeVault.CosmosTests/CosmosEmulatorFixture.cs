@@ -35,11 +35,12 @@ public sealed class CosmosEmulatorFixture : IAsyncLifetime
 
     private static readonly string HowToRun = string.Join(
         Environment.NewLine,
-        "Start the Azure Cosmos DB emulator and point the tests at it:",
+        "Start the Azure Cosmos DB emulator with a throwaway key of your own and point the tests at it:",
+        $"  Set {KeyVariable} to a random key (64 random bytes, base64), for this terminal session only.",
         "  docker run --detach --name cosmos-emulator --publish 8081:8081 --publish 10250-10255:10250-10255 " +
         "--env AZURE_COSMOS_EMULATOR_PARTITION_COUNT=3 --env AZURE_COSMOS_EMULATOR_ENABLE_DATA_PERSISTENCE=false " +
+        $"--env AZURE_COSMOS_EMULATOR_KEY=<the same key as {KeyVariable}> " +
         "mcr.microsoft.com/cosmosdb/linux/azure-cosmos-emulator@sha256:9a4f69121f20c1d6502db84625c71ebb441ab61b01880a7b2d3d8031c6dac429",
-        $"  Set {KeyVariable} to the emulator's well-known key, published at https://learn.microsoft.com/azure/cosmos-db/emulator",
         $"  Set {EndpointVariable} if the emulator is not at {DefaultEndpoint}.",
         "See docs/setup.md, \"Run the Cosmos DB tests\".");
 

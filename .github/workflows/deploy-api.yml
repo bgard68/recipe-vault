@@ -27,9 +27,6 @@ jobs:
   ci:
     name: CI
     uses: ./.github/workflows/ci.yml
-    secrets:
-      # So the gate's Cosmos DB tests can reach the emulator (see ci.yml).
-      COSMOS_EMULATOR_KEY: ${{ secrets.COSMOS_EMULATOR_KEY }}
 
   deploy:
     name: Build and deploy the API

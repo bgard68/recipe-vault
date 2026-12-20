@@ -8,10 +8,6 @@ on:
   pull_request:
     branches: [main]
   workflow_call:
-    secrets:
-      # Passed by Deploy API so its gate runs the Cosmos DB tests too.
-      COSMOS_EMULATOR_KEY:
-        required: false
 
 permissions:
   contents: read
@@ -92,29 +88,30 @@ jobs:
     if: github.workflow != 'Deploy web'
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    services:
-      cosmos:
-        # azure-cosmos-emulator:latest as of 2026-12-19, pinned by digest so the emulator cannot change
-        # under the tests. The tests strip a header this version rejects (StripSerializationFormatsHandler).
-        image: mcr.microsoft.com/cosmosdb/linux/azure-cosmos-emulator@sha256:9a4f69121f20c1d6502db84625c71ebb441ab61b01880a7b2d3d8031c6dac429
-        ports:
-          - 8081:8081
-          - 10250-10255:10250-10255
-        env:
-          AZURE_COSMOS_EMULATOR_PARTITION_COUNT: '3'
-          AZURE_COSMOS_EMULATOR_ENABLE_DATA_PERSISTENCE: 'false'
     env:
-      # The emulator's well-known key, from a repository secret so no key is written in the repo.
-      COSMOS_EMULATOR_KEY: ${{ secrets.COSMOS_EMULATOR_KEY }}
       COSMOS_EMULATOR_ENDPOINT: https://localhost:8081
     steps:
-      # Fail, never skip: without the key every test would fail anyway, less clearly.
-      - name: Require the emulator key
+      # A fresh random key for this run only, so no key is stored anywhere: not in the repo, not
+      # as a secret. It is masked before it is used, so it never appears in the log.
+      - name: Generate a throwaway emulator key
         run: |
-          if [ -z "$COSMOS_EMULATOR_KEY" ]; then
-            echo "::error::The repository secret COSMOS_EMULATOR_KEY must be set to the Cosmos DB emulator's well-known key (https://learn.microsoft.com/azure/cosmos-db/emulator)."
-            exit 1
-          fi
+          key="$(head -c 64 /dev/urandom | base64 -w0)"
+          echo "::add-mask::$key"
+          echo "COSMOS_EMULATOR_KEY=$key" >> "$GITHUB_ENV"
+
+      # Started with docker run rather than as a service container, because a service starts
+      # before the steps and so cannot be given the key generated above. It boots while the
+      # steps below check out and build; the fixture waits for it.
+      # azure-cosmos-emulator:latest as of 2026-12-19, pinned by digest so the emulator cannot change
+      # under the tests. The tests strip a header this version rejects (StripSerializationFormatsHandler).
+      - name: Start the Cosmos DB emulator
+        run: |
+          AZURE_COSMOS_EMULATOR_KEY="$COSMOS_EMULATOR_KEY" docker run --detach --name cosmos-emulator \
+            --publish 8081:8081 --publish 10250-10255:10250-10255 \
+            --env AZURE_COSMOS_EMULATOR_PARTITION_COUNT=3 \
+            --env AZURE_COSMOS_EMULATOR_ENABLE_DATA_PERSISTENCE=false \
+            --env AZURE_COSMOS_EMULATOR_KEY \
+            mcr.microsoft.com/cosmosdb/linux/azure-cosmos-emulator@sha256:9a4f69121f20c1d6502db84625c71ebb441ab61b01880a7b2d3d8031c6dac429
 
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -139,3 +136,7 @@ jobs:
       # The fixture waits up to about 3 minutes for the emulator to accept requests, then fails.
       - name: Test (Cosmos DB emulator)
         run: dotnet test server/tests/RecipeVault.CosmosTests -c Release --no-build --filter "Category=CosmosEmulator"
+
+      - name: Emulator log (on failure)
+        if: failure()
+        run: docker logs --tail 100 cosmos-emulator
