@@ -141,13 +141,8 @@ public sealed class CosmosRecipeRepository(Container container, TimeProvider clo
         }
 
         using var response = await batch.ExecuteAsync(cancellationToken);
-        if (!response.IsSuccessStatusCode)
-        {
-            // Status and activity id only: the error text can quote the documents, i.e. user content.
-            throw new InvalidOperationException(
-                $"Cosmos DB rejected the batch of {recipes.Count} new recipes with status {(int)response.StatusCode} " +
-                $"({response.StatusCode}); nothing was saved. Activity id: {response.ActivityId}.");
-        }
+        // Keeps the status, so a throttled or unavailable import is a 429 or 503, not a 500.
+        ThrowIfBatchFailed(response, $"an import of {recipes.Count} new recipes");
 
         return recipes;
     }

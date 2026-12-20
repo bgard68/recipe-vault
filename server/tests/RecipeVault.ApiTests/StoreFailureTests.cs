@@ -37,6 +37,8 @@ public sealed class StoreFailureTests
     {
         new ThrottledCosmosException(HttpStatusCode.ServiceUnavailable, null),
         new CosmosBatchException(HttpStatusCode.ServiceUnavailable, null, "activity-4", "the samples for a new account (3 recipes)"),
+        new ThrottledCosmosException(HttpStatusCode.RequestTimeout, null),
+        new CosmosBatchException(HttpStatusCode.RequestTimeout, null, "activity-6", "an import of 2 new recipes"),
     };
 
     [Theory]
@@ -145,13 +147,32 @@ public sealed class StoreFailureTests
     }
 
     [Fact]
-    public void Only_store_exceptions_with_429_or_503_are_store_failures()
+    public void Only_store_exceptions_with_429_503_or_408_are_store_failures()
     {
         Assert.Null(StoreFailure.From(null));
         Assert.Null(StoreFailure.From(new InvalidOperationException("boom")));
         Assert.Null(StoreFailure.From(new ThrottledCosmosException(HttpStatusCode.NotFound, null)));
+        Assert.Null(StoreFailure.From(new CosmosBatchException(HttpStatusCode.Conflict, null, null, "x")));
         Assert.Equal(429, StoreFailure.From(new ThrottledCosmosException(HttpStatusCode.TooManyRequests, null))!.Value.StatusCode);
         Assert.Equal(503, StoreFailure.From(new CosmosBatchException(HttpStatusCode.ServiceUnavailable, null, null, "x"))!.Value.StatusCode);
+        Assert.Equal(503, StoreFailure.From(new ThrottledCosmosException(HttpStatusCode.RequestTimeout, null))!.Value.StatusCode);
+        Assert.Equal(503, StoreFailure.From(new CosmosBatchException(HttpStatusCode.RequestTimeout, null, null, "x"))!.Value.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_throttled_import_is_a_429_with_retry_after()
+    {
+        using var api = TestApi.LocalDev();
+        api.Repository.FailWith = new CosmosBatchException(HttpStatusCode.TooManyRequests, TimeSpan.FromSeconds(2), "activity-7", "an import of 2 new recipes");
+
+        var response = await api.Client.PostAsync(
+            "/api/recipes/import",
+            new StringContent("""[{"title":"A"},{"title":"B"}]""", System.Text.Encoding.UTF8, "application/json"));
+
+        Assert.Equal(HttpStatusCode.TooManyRequests, response.StatusCode);
+        Assert.Equal("2", response.Headers.GetValues("Retry-After").Single());
+        Assert.Equal(BusyBody, await response.Content.ReadAsStringAsync());
+        Assert.Empty(api.ErrorLogs());
     }
 
     private static void AssertLoggedAsWarningOnly(TestApi api, string status)

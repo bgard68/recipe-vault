@@ -5,9 +5,10 @@ using RecipeVault.Infrastructure.Cosmos;
 namespace RecipeVault.WebApi.Http;
 
 /// <summary>
-/// A recipe-store failure that is the store's state rather than a bug: throttled (429) or
-/// unavailable (503). These are reported with their own status, so a client can back off and
-/// retry, instead of as the generic 500. Every other exception is not a <see cref="StoreFailure"/>.
+/// A recipe-store failure that is the store's state rather than a bug: throttled (429), or
+/// unavailable (503) or timed out (408), both reported as 503. These are reported with their own
+/// status, so a client can back off and retry, instead of as the generic 500. Every other
+/// exception is not a <see cref="StoreFailure"/>.
 /// </summary>
 internal readonly record struct StoreFailure(int StatusCode, TimeSpan? RetryAfter, string? ActivityId)
 {
@@ -36,6 +37,8 @@ internal readonly record struct StoreFailure(int StatusCode, TimeSpan? RetryAfte
     {
         HttpStatusCode.TooManyRequests => new StoreFailure(StatusCodes.Status429TooManyRequests, retryAfter, activityId),
         HttpStatusCode.ServiceUnavailable => new StoreFailure(StatusCodes.Status503ServiceUnavailable, retryAfter, activityId),
+        // The store did not answer in time: temporarily unavailable from the caller's side.
+        HttpStatusCode.RequestTimeout => new StoreFailure(StatusCodes.Status503ServiceUnavailable, retryAfter, activityId),
         _ => null,
     };
 }

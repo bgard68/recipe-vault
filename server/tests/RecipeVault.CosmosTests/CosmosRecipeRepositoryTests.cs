@@ -132,7 +132,8 @@ public sealed class CosmosRecipeRepositoryTests(CosmosEmulatorFixture fixture)
         await repository.UpsertAsync(TestRecipes.Make(userId, "taken", title: "Already here"), None);
         var batch = new[] { TestRecipes.Make(userId, "new-1"), TestRecipes.Make(userId, "taken", title: "Clash"), TestRecipes.Make(userId, "new-2") };
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => repository.AddRangeAsync(userId, batch, None));
+        var failure = await Assert.ThrowsAsync<Infrastructure.Cosmos.CosmosBatchException>(() => repository.AddRangeAsync(userId, batch, None));
+        Assert.Equal(System.Net.HttpStatusCode.Conflict, failure.StatusCode);
 
         var stored = Assert.Single(await repository.ListByUserAsync(userId, None));
         Assert.Equal("taken", stored.Id);
