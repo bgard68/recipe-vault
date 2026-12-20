@@ -39,6 +39,35 @@ export function isAlreadyGone(err: unknown): boolean {
   return err instanceof ApiError && err.status === 404;
 }
 
+/**
+ * True when a keyed POST (create, duplicate, import) ended in 409: the server is still working
+ * on the first request with that Idempotency-Key, which outlasted every retry. The outcome is
+ * not known yet: the server can still fail the write and release the key. Only meaningful for
+ * keyed POSTs: on a PUT, 409 is a real edit conflict, so never call this for an update.
+ */
+export function isKeyedSaveStillRunning(err: unknown): boolean {
+  return err instanceof ApiError && err.status === 409;
+}
+
+/** Shown for duplicate and import when isKeyedSaveStillRunning is true. Promises nothing. */
+export const STILL_SAVING_MESSAGE = 'Still saving - refresh in a few seconds to check.';
+
+/**
+ * Shown in the recipe form when saving a new recipe is still running. The form stays open with
+ * the input, and Save resends it with the same key, so pressing it again cannot save twice.
+ */
+export const STILL_SAVING_RETRY_MESSAGE =
+  "Still saving - wait a moment, then press Save again. It won't create a duplicate.";
+
+/**
+ * The message the recipe form shows when saving fails. A 409 means "still saving" only for a
+ * new recipe (a keyed POST); for an update it is an edit conflict and keeps its own message.
+ */
+export function formSaveErrorMessage(err: unknown, creating: boolean): string {
+  if (creating && isKeyedSaveStillRunning(err)) return STILL_SAVING_RETRY_MESSAGE;
+  return errorMessage(err, 'Could not save recipe.');
+}
+
 /** True when err is a DOMException whose name is one of the given names. */
 export function isDomException(err: unknown, ...names: string[]): err is DOMException {
   return err instanceof DOMException && names.includes(err.name);

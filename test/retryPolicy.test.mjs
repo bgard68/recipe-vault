@@ -24,14 +24,16 @@ test('idempotent methods retry 429/502/503/504 and network errors', () => {
   }
 });
 
-test('a keyed POST retries only 429 while the server ignores Idempotency-Key', () => {
-  assert.equal(SERVER_DEDUPLICATES_IDEMPOTENCY_KEYS, false);
+test('a keyed POST retries 429/502/503/504 and network errors now the server deduplicates', () => {
+  assert.equal(SERVER_DEDUPLICATES_IDEMPOTENCY_KEYS, true);
   const base = { method: 'POST', networkError: false, hasIdempotencyKey: true, attempt: 1 };
-  assert.equal(shouldRetry({ ...base, status: 429 }), true);
-  for (const status of [502, 503, 504]) {
+  for (const status of [429, 502, 503, 504]) {
+    assert.equal(shouldRetry({ ...base, status }), true, `${status}`);
+  }
+  assert.equal(shouldRetry({ ...base, networkError: true }), true, 'network');
+  for (const status of [400, 422, 500]) {
     assert.equal(shouldRetry({ ...base, status }), false, `${status}`);
   }
-  assert.equal(shouldRetry({ ...base, networkError: true }), false, 'network');
 });
 
 test('an unkeyed POST retries only 429', () => {
@@ -43,12 +45,28 @@ test('an unkeyed POST retries only 429', () => {
   assert.equal(shouldRetry({ ...base, networkError: true }), false, 'network');
 });
 
-test('other 4xx and 500 are never retried, keyed or not', () => {
+test('other 4xx and 500 are never retried, keyed or not (except 409 on a keyed POST)', () => {
   for (const method of ['GET', 'PUT', 'DELETE', 'POST']) {
     for (const hasIdempotencyKey of [false, true]) {
       for (const status of NEVER_STATUSES) {
+        // The one exception, pinned by its own test just below.
+        if (method === 'POST' && hasIdempotencyKey && status === 409) continue;
         assert.equal(shouldRetry({ method, status, networkError: false, hasIdempotencyKey, attempt: 1 }), false, `${method} ${status}`);
       }
+    }
+  }
+});
+
+test('409 is retried only on a keyed POST (the same key is still being processed)', () => {
+  const base = { status: 409, networkError: false, attempt: 1 };
+  assert.equal(shouldRetry({ ...base, method: 'POST', hasIdempotencyKey: true }), true, 'keyed POST');
+  assert.equal(shouldRetry({ ...base, method: 'post', hasIdempotencyKey: true }), true, 'keyed post');
+  assert.equal(shouldRetry({ ...base, method: 'POST', hasIdempotencyKey: true, attempt: MAX_ATTEMPTS }), false, 'cap');
+  assert.equal(shouldRetry({ ...base, method: 'POST', hasIdempotencyKey: false }), false, 'unkeyed POST');
+  // PUT answers 409 for a concurrent edit: a real conflict, keyed or not.
+  for (const method of ['GET', 'HEAD', 'OPTIONS', 'PUT', 'DELETE', 'PATCH', undefined]) {
+    for (const hasIdempotencyKey of [false, true]) {
+      assert.equal(shouldRetry({ ...base, method, hasIdempotencyKey }), false, `${method} keyed=${hasIdempotencyKey}`);
     }
   }
 });
@@ -162,7 +180,7 @@ test('fetch wiring: a Retry-After over 10 s returns the 429 at once', async () =
 });
 
 test('fetch wiring: the same Idempotency-Key is sent on every attempt', async () => {
-  // 429s: the only failures a keyed POST is retried on until the server honours the key.
+  // 429s here; the keyed-POST retry rules themselves are pinned by the shouldRetry tests above.
   const { fetch, calls } = fakeFetch([res(429), res(429), res(201)]);
   const response = await fetchWithRetry(
     '/x',

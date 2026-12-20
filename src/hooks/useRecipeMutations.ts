@@ -1,7 +1,9 @@
 import { useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { newIdempotencyKey } from '../api/idempotencyKey';
 import { createRecipe, deleteRecipe, updateRecipe } from '../api/recipesApi';
-import { errorMessage, reportError } from '../utils/errors';
+import { errorMessage, isKeyedSaveStillRunning, reportError, STILL_SAVING_MESSAGE } from '../utils/errors';
 import type { Recipe, RecipeInput, StorageMode } from '../types/recipe';
+import { useSubmissionKey } from './useSubmissionKey';
 
 interface UseRecipeMutationsOptions {
   storageMode: StorageMode;
@@ -26,9 +28,19 @@ export function useRecipeMutations({
   const favoritesInFlight = useRef(new Set<string>());
   const ratingsInFlight = useRef(new Set<string>());
   const duplicatesInFlight = useRef(new Set<string>());
+  const saveInFlight = useRef(false);
+  const submissionKey = useSubmissionKey();
 
-  /** Saves the form: an update when `editing` is set, otherwise a new recipe. */
+  /**
+   * Saves the form: an update when `editing` is set, otherwise a new recipe. Errors reach the
+   * form, which shows them and keeps the input; for a new recipe still being saved (409) it asks
+   * the user to press Save again, which reuses the key while the input is unchanged.
+   */
   const handleSave = async (input: RecipeInput, editing: Recipe | null, closeForm: () => void) => {
+    // `saving` disables the button only after a re-render; a fast double-click gets here twice
+    // before that, and the second click must not send a second save.
+    if (saveInFlight.current) return;
+    saveInFlight.current = true;
     const isCurrent = captureSession();
     setSaving(true);
     try {
@@ -39,13 +51,16 @@ export function useRecipeMutations({
         setSelectedRecipe(updated);
         notify('Recipe updated');
       } else {
-        const created = await createRecipe(input, storageMode);
+        const created = await createRecipe(input, storageMode, () => submissionKey.keyFor(input));
+        // Saved: the next new recipe is a new action, even with the same content.
+        submissionKey.reset();
         if (!isCurrent()) return;
         setRecipes((prev) => [created, ...prev]);
         notify('Recipe saved');
       }
       closeForm();
     } finally {
+      saveInFlight.current = false;
       setSaving(false);
     }
   };
@@ -110,7 +125,8 @@ export function useRecipeMutations({
       await duplicateRecipe(recipe);
     } catch (err) {
       reportError('Duplicate recipe', err);
-      notify(errorMessage(err, 'Could not duplicate recipe'));
+      // A 409 means the copy is still being saved, not that it failed.
+      notify(isKeyedSaveStillRunning(err) ? STILL_SAVING_MESSAGE : errorMessage(err, 'Could not duplicate recipe'));
     } finally {
       duplicatesInFlight.current.delete(recipe.id);
     }
@@ -136,7 +152,10 @@ export function useRecipeMutations({
         imageUrl: recipe.imageUrl,
         sourceUrl: recipe.sourceUrl,
       },
-      storageMode
+      storageMode,
+      // One key per click on Duplicate, made only if the API is called, and reused by every
+      // retry of this copy.
+      () => newIdempotencyKey()
     );
     if (!isCurrent()) return;
     setRecipes((prev) => [copy, ...prev]);

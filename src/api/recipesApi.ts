@@ -1,9 +1,11 @@
 import { INITIAL_RECIPES } from '../data/seedRecipes';
 import type { Recipe, RecipeInput, StorageMode } from '../types/recipe';
-import { ApiError, isAlreadyGone, isDomException } from '../utils/errors';
+import { isAlreadyGone, isDomException } from '../utils/errors';
 import { makeId } from '../utils/format';
+import { authenticatedFetchJson as sendAuthenticated } from './authenticatedFetch';
 import { getApiBearerToken, getCurrentSession } from './authApi';
-import { fetchWithRetry, type RetryRequestOptions } from './fetchWithRetry';
+import { type RetryRequestOptions } from './fetchWithRetry';
+import { createRecipeRequest, importRecipesRequest } from './recipeRequests';
 import { sanitizeRecipe } from './recipeSanitize';
 import {
   restoreSamplesInList,
@@ -65,48 +67,16 @@ function currentLocalUserId(): string {
   return getCurrentSession()?.userId ?? 'local-preview-user';
 }
 
+const API_DEPENDENCIES = { getToken: getApiBearerToken };
+
+// Stays async (it was before the token and 401 logic moved to authenticatedFetch.ts) so anything
+// that throws here reaches callers as a rejection, like every other API call.
 async function authenticatedFetchJson<T>(
   url: string,
   init?: RequestInit,
-  options: RetryRequestOptions = {},
-  retried = false
+  options: RetryRequestOptions = {}
 ): Promise<T> {
-  const headers = new Headers(init?.headers);
-  if (!headers.has('Content-Type') && init?.body) {
-    headers.set('Content-Type', 'application/json');
-  }
-
-  const token = await getApiBearerToken(retried);
-  if (token) {
-    headers.set('Authorization', `Bearer ${token}`);
-  }
-
-  // Transient failures (429, 502-504, network) are retried inside fetchWithRetry; a 401 is
-  // returned as-is and handled just below, separately from those retries.
-  const response = await fetchWithRetry(url, { ...init, headers }, options);
-
-  // Automatically force a silent Entra token refresh once if the API returned 401.
-  if (response.status === 401 && !retried && token) {
-    // One resend with the fresh token, without a second round of retries.
-    return authenticatedFetchJson<T>(url, init, { ...options, maxAttempts: 1 }, true);
-  }
-
-  if (!response.ok) {
-    let message = `Request failed (${response.status})`;
-    try {
-      const err = (await response.json()) as { error?: string } | null;
-      if (err?.error) message = err.error;
-    } catch (err) {
-      // response.json() throws SyntaxError when the error body is not JSON (for example a
-      // gateway's HTML page) and TypeError when the body stream fails mid-read. The status-code
-      // message set above is still thrown just below, so nothing is lost. Anything else is a
-      // bug and is rethrown.
-      if (!(err instanceof SyntaxError || err instanceof TypeError)) throw err;
-    }
-    throw new ApiError(message, response.status);
-  }
-
-  return (await response.json()) as T;
+  return await sendAuthenticated<T>(url, init, options, API_DEPENDENCIES);
 }
 
 export async function loadRecipes(mode: StorageMode): Promise<LoadResult> {
@@ -130,15 +100,19 @@ export async function loadRecipes(mode: StorageMode): Promise<LoadResult> {
   };
 }
 
+/**
+ * Saves a new recipe. getIdempotencyKey returns the key that identifies the user action (see
+ * idempotencyKey.ts): the same key only when repeating that same action. It is called only when
+ * a request is sent; browser-preview mode sends none and makes no key.
+ */
 export async function createRecipe(
   input: RecipeInput,
-  mode: StorageMode
+  mode: StorageMode,
+  getIdempotencyKey: () => string
 ): Promise<Recipe> {
   if (mode !== 'browser-local') {
-    return authenticatedFetchJson<Recipe>(`${API_BASE_URL}/api/recipes`, {
-      method: 'POST',
-      body: JSON.stringify(input),
-    });
+    const { url, init, options } = createRecipeRequest(API_BASE_URL, input, getIdempotencyKey());
+    return authenticatedFetchJson<Recipe>(url, init, options);
   }
 
   const userId = currentLocalUserId();
@@ -206,18 +180,18 @@ function localIds(userId: string) {
   return { userId, recipeId: () => makeId('recipe'), ingredientId: () => makeId('ing') };
 }
 
+/** Imports a backup. getIdempotencyKey works as for createRecipe. */
 export async function importRecipes(
   inputs: RecipeInput[],
-  mode: StorageMode
+  mode: StorageMode,
+  getIdempotencyKey: () => string
 ): Promise<Recipe[]> {
   if (mode !== 'browser-local') {
+    const { url, init, options } = importRecipesRequest(API_BASE_URL, inputs, getIdempotencyKey());
     const result = await authenticatedFetchJson<{
       importedCount: number;
       recipes: Recipe[];
-    }>(`${API_BASE_URL}/api/recipes/import`, {
-      method: 'POST',
-      body: JSON.stringify({ recipes: inputs }),
-    });
+    }>(url, init, options);
     return result.recipes;
   }
 

@@ -10,7 +10,7 @@ import {
   type RecipeInput,
 } from '../types/recipe';
 import { useDialogFocus } from '../hooks/useDialogFocus';
-import { errorMessage, reportError } from '../utils/errors';
+import { formSaveErrorMessage, reportError } from '../utils/errors';
 import { makeId, parseIngredientLine } from '../utils/format';
 
 interface RecipeFormModalProps {
@@ -152,7 +152,9 @@ export function RecipeFormModal({
       });
     } catch (err) {
       reportError('Save recipe', err);
-      setError(errorMessage(err, 'Could not save recipe.'));
+      // A new recipe still being saved (409) keeps the form open with a "press Save again"
+      // message; Save then resends the same key, so it cannot save twice.
+      setError(formSaveErrorMessage(err, !initial));
     }
   };
 

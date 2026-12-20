@@ -39,12 +39,13 @@ export interface RetryDecisionInput {
 }
 
 /**
- * Whether the API deduplicates POSTs on their Idempotency-Key. It does not yet: CORS lets the
- * header through, but the server ignores it. Until it does, a keyed POST is treated like an
- * unkeyed one, because repeating it after a 502/503/504 or a dropped connection could save
- * twice. Turn this on in the same change that makes the server honour the key.
+ * Whether the API deduplicates POSTs on their Idempotency-Key. It does, as of the stage 2 API
+ * change: the server stores the first response under the key and replays it for a repeat, so a
+ * keyed POST is safe to resend after a 502/503/504 or a dropped connection. It answers 409 while
+ * the first request with the key is still running, and 422 when the key is reused with a
+ * different body. Setting this to false makes a keyed POST retry like an unkeyed one again.
  */
-export const SERVER_DEDUPLICATES_IDEMPOTENCY_KEYS = false;
+export const SERVER_DEDUPLICATES_IDEMPOTENCY_KEYS = true;
 
 /** True when the failed attempt should be sent again. */
 export function shouldRetry({
@@ -63,6 +64,12 @@ export function shouldRetry({
   if (networkError) {
     // The request may have reached the server and done its work before the connection broke.
     return safeToRepeat;
+  }
+  // On a keyed POST, 409 means "the first request with this key is still being processed":
+  // waiting and resending gets its stored response. On any other request 409 is a real conflict
+  // (PUT answers 409 for a concurrent edit) and repeating it changes nothing.
+  if (status === 409) {
+    return verb === 'POST' && hasIdempotencyKey && SERVER_DEDUPLICATES_IDEMPOTENCY_KEYS;
   }
   if (status === undefined || !TRANSIENT_STATUSES.has(status)) return false;
 

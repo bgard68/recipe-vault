@@ -1,6 +1,7 @@
 import { useRef, useState, type ChangeEvent, type Dispatch, type SetStateAction } from 'react';
+import { newIdempotencyKey } from '../api/idempotencyKey';
 import { importRecipes } from '../api/recipesApi';
-import { errorMessage, reportError } from '../utils/errors';
+import { errorMessage, isKeyedSaveStillRunning, reportError, STILL_SAVING_MESSAGE } from '../utils/errors';
 import type { Recipe, RecipeInput, StorageMode } from '../types/recipe';
 
 interface UseImportExportOptions {
@@ -58,17 +59,23 @@ export function useImportExport({
         notify('Invalid JSON backup format');
         return;
       }
-      const created = await importRecipes(list as RecipeInput[], storageMode);
+      // One key per file picked, made only if the API is called: every retry of this import
+      // carries it, a new pick does not.
+      const created = await importRecipes(list as RecipeInput[], storageMode, () => newIdempotencyKey());
       if (!isCurrent()) return;
       setRecipes((prev) => [...created, ...prev]);
       notify(`Imported ${created.length} recipe${created.length === 1 ? '' : 's'}`);
     } catch (err) {
-      // JSON.parse's SyntaxError means the file itself is bad; anything else (a failed save
-      // to the API or to browser storage) keeps its own message instead of being blamed on
-      // the file.
+      // JSON.parse's SyntaxError means the file itself is bad; a 409 means the import is still
+      // running on the server, not that it failed; anything else (a failed save to the API or
+      // to browser storage) keeps its own message instead of being blamed on the file.
       reportError('Import recipes', err);
       notify(
-        err instanceof SyntaxError ? 'Could not read JSON file' : errorMessage(err, 'Import failed')
+        err instanceof SyntaxError
+          ? 'Could not read JSON file'
+          : isKeyedSaveStillRunning(err)
+          ? STILL_SAVING_MESSAGE
+          : errorMessage(err, 'Import failed')
       );
     } finally {
       importInFlight.current = false;
