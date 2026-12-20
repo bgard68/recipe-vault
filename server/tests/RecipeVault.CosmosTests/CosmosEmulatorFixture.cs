@@ -39,7 +39,7 @@ public sealed class CosmosEmulatorFixture : IAsyncLifetime
         "Start the Azure Cosmos DB emulator with a throwaway key of your own and point the tests at it:",
         $"  Set {KeyVariable} to a random key (64 random bytes, base64), for this terminal session only.",
         "  docker run --detach --name cosmos-emulator --publish 8081:8081 --publish 10250-10255:10250-10255 " +
-        "--env AZURE_COSMOS_EMULATOR_PARTITION_COUNT=3 --env AZURE_COSMOS_EMULATOR_ENABLE_DATA_PERSISTENCE=false " +
+        "--env AZURE_COSMOS_EMULATOR_PARTITION_COUNT=1 --env AZURE_COSMOS_EMULATOR_ENABLE_DATA_PERSISTENCE=false " +
         $"--env AZURE_COSMOS_EMULATOR_KEY=<the same key as {KeyVariable}> " +
         "mcr.microsoft.com/cosmosdb/linux/azure-cosmos-emulator@sha256:9a4f69121f20c1d6502db84625c71ebb441ab61b01880a7b2d3d8031c6dac429",
         $"  Set {EndpointVariable} if the emulator is not at {DefaultEndpoint}.",
@@ -135,6 +135,7 @@ public sealed class CosmosEmulatorFixture : IAsyncLifetime
             {
                 _database = (await client.CreateDatabaseIfNotExistsAsync(DatabaseId, cancellationToken: attempt.Token)).Database;
                 var response = await _database.CreateContainerIfNotExistsAsync(RecipesContainer(), cancellationToken: attempt.Token);
+                await WarmUpAsync(response.Container, attempt.Token);
                 return response.Container;
             }
             catch (Exception ex) when (IsEmulatorNotReady(ex))
@@ -158,6 +159,22 @@ public sealed class CosmosEmulatorFixture : IAsyncLifetime
             $"The Cosmos DB emulator at {endpoint} did not respond within {StartupTimeout.TotalMinutes:0} minutes." +
             $"{Environment.NewLine}{HowToRun}",
             lastFailure);
+    }
+
+    /// <summary>
+    /// One write, read and delete in a partition no test uses, before any test runs. A new
+    /// container can accept its creation before it is ready for data; the first writes are the
+    /// slow ones. Doing them here, inside the startup retry loop, means a cold container costs
+    /// startup time instead of failing whichever test happens to run first.
+    /// </summary>
+    private static async Task WarmUpAsync(Container container, CancellationToken cancellationToken)
+    {
+        var partition = new PartitionKey("fixture-warm-up");
+        var item = new { id = "warm-up", userId = "fixture-warm-up" };
+        await container.UpsertItemAsync(item, partition, cancellationToken: cancellationToken);
+        using var read = await container.ReadItemStreamAsync(item.id, partition, cancellationToken: cancellationToken);
+        read.EnsureSuccessStatusCode();
+        await container.DeleteItemAsync<object>(item.id, partition, cancellationToken: cancellationToken);
     }
 
     /// <summary>The substatus the emulator gives with 403 while it is still starting its account.</summary>

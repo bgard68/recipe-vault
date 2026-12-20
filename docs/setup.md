@@ -259,7 +259,7 @@ You make up your own throwaway key and start the emulator with it, so there is n
    ```powershell
    docker run --detach --name cosmos-emulator `
      --publish 8081:8081 --publish 10250-10255:10250-10255 `
-     --env AZURE_COSMOS_EMULATOR_PARTITION_COUNT=3 `
+     --env AZURE_COSMOS_EMULATOR_PARTITION_COUNT=1 `
      --env AZURE_COSMOS_EMULATOR_ENABLE_DATA_PERSISTENCE=false `
      --env "AZURE_COSMOS_EMULATOR_KEY=$env:COSMOS_EMULATOR_KEY" `
      mcr.microsoft.com/cosmosdb/linux/azure-cosmos-emulator@sha256:9a4f69121f20c1d6502db84625c71ebb441ab61b01880a7b2d3d8031c6dac429
