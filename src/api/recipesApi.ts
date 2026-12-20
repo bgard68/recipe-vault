@@ -1,6 +1,6 @@
 import { INITIAL_RECIPES } from '../data/seedRecipes';
 import type { Recipe, RecipeInput, StorageMode } from '../types/recipe';
-import { isDomException } from '../utils/errors';
+import { ApiError, isDomException } from '../utils/errors';
 import { makeId } from '../utils/format';
 import { getApiBearerToken, getCurrentSession } from './authApi';
 import { sanitizeRecipe } from './recipeSanitize';
@@ -101,7 +101,7 @@ async function authenticatedFetchJson<T>(
       // bug and is rethrown.
       if (!(err instanceof SyntaxError || err instanceof TypeError)) throw err;
     }
-    throw new Error(message);
+    throw new ApiError(message, response.status);
   }
 
   return (await response.json()) as T;

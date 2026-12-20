@@ -30,7 +30,7 @@ import { RecipeDetailModal } from './components/RecipeDetailModal';
 import { RecipeFormModal } from './components/RecipeFormModal';
 import { RestoreSamplesModal } from './components/RestoreSamplesModal';
 import { SecurityModal } from './components/SecurityModal';
-import { errorMessage, isDomException, reportError } from './utils/errors';
+import { errorMessage, isDomException, isSessionExpired, reportError } from './utils/errors';
 import {
   RECIPE_CATEGORIES,
   type AuthSessionState,
@@ -103,8 +103,32 @@ export function App() {
   const [restoringSamples, setRestoringSamples] = useState(false);
   const [restoreError, setRestoreError] = useState<string | null>(null);
 
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [importing, setImporting] = useState(false);
+
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const favoritesInFlight = useRef(new Set<string>());
+  const ratingsInFlight = useRef(new Set<string>());
+  const duplicatesInFlight = useRef(new Set<string>());
+  const importInFlight = useRef(false);
+
+  // Bumped on every sign-in and sign-out. A request captures it when it starts and drops its
+  // result if it changed meanwhile, so a late reply for the previous session (possibly another
+  // person on a shared device) can never land in the current one.
+  const sessionGen = useRef(0);
+  // Bumped on every recipe load, so only the newest load updates the list.
+  const loadSeq = useRef(0);
+
+  const changeSession = useCallback((next: AuthSessionState | null) => {
+    sessionGen.current += 1;
+    setSession(next);
+  }, []);
+
+  /** Returns a check that is true while the session that was current when it was called still is. */
+  const captureSession = () => {
+    const gen = sessionGen.current;
+    return () => gen === sessionGen.current;
+  };
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -117,7 +141,7 @@ export function App() {
       .then((res) => {
         if (!active) return;
         setStorageMode(res.storage);
-        setSession(res.session);
+        changeSession(res.session);
         setAuthReady(true);
       })
       .catch((err) => {
@@ -129,23 +153,39 @@ export function App() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [changeSession]);
 
-  const fetchUserRecipes = useCallback(async (mode: StorageMode) => {
-    setLoading(true);
-    try {
-      const res = await loadRecipes(mode);
-      setRecipes(res.recipes);
-      setStorageMode(res.storage);
-    } catch (err) {
-      reportError('Load recipes', err);
-      setSession(null);
-      setRecipes([]);
-      setAlertMessage(errorMessage(err, 'Your session expired. Please sign in again.'));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const fetchUserRecipes = useCallback(
+    async (mode: StorageMode) => {
+      const seq = ++loadSeq.current;
+      const gen = sessionGen.current;
+      const isCurrent = () => seq === loadSeq.current && gen === sessionGen.current;
+      setLoading(true);
+      setLoadError(null);
+      try {
+        const res = await loadRecipes(mode);
+        if (!isCurrent()) return;
+        setRecipes(res.recipes);
+        setStorageMode(res.storage);
+      } catch (err) {
+        reportError('Load recipes', err);
+        if (!isCurrent()) return;
+        if (isSessionExpired(err)) {
+          // Only a 401 means the sign-in is no longer valid.
+          changeSession(null);
+          setRecipes([]);
+          setAlertMessage('Your session expired. Please sign in again.');
+        } else {
+          // A 500, a timeout or the network says nothing about the session: stay signed in
+          // and offer a retry.
+          setLoadError(errorMessage(err, 'Could not load your recipes.'));
+        }
+      } finally {
+        if (isCurrent()) setLoading(false);
+      }
+    },
+    [changeSession]
+  );
 
   useEffect(() => {
     if (!authReady) return;
@@ -168,7 +208,7 @@ export function App() {
   const handleAuthenticated = (nextSession: AuthSessionState) => {
     setAlertMessage(null);
     setStorageMode(nextSession.storage);
-    setSession(nextSession);
+    changeSession(nextSession);
     showToast(`Welcome, ${nextSession.displayName}`);
   };
 
@@ -179,7 +219,8 @@ export function App() {
     setShowSecurity(false);
     setShowRestoreSamples(false);
     setRecipes([]);
-    setSession(null);
+    setLoadError(null);
+    changeSession(null);
     try {
       await signOut();
     } catch (err) {
@@ -225,15 +266,18 @@ export function App() {
   );
 
   const handleSave = async (input: RecipeInput) => {
+    const isCurrent = captureSession();
     setSaving(true);
     try {
       if (editingRecipe) {
         const updated = await updateRecipe(editingRecipe.id, input, editingRecipe, storageMode);
+        if (!isCurrent()) return;
         setRecipes((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
         setSelectedRecipe(updated);
         showToast('Recipe updated');
       } else {
         const created = await createRecipe(input, storageMode);
+        if (!isCurrent()) return;
         setRecipes((prev) => [created, ...prev]);
         showToast('Recipe saved');
       }
@@ -254,6 +298,7 @@ export function App() {
     // again instead of undoing the first.
     if (favoritesInFlight.current.has(recipe.id)) return;
     favoritesInFlight.current.add(recipe.id);
+    const isCurrent = captureSession();
     try {
       const updated = await updateRecipe(
         recipe.id,
@@ -261,6 +306,7 @@ export function App() {
         recipe,
         storageMode
       );
+      if (!isCurrent()) return;
       setRecipes((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
       // Functional update: the dialog may have been closed (or another recipe opened) while
       // the request was in flight; only refresh it if it still shows this recipe.
@@ -274,8 +320,14 @@ export function App() {
   };
 
   const handleRate = async (recipe: Recipe, rating: number) => {
+    // One rating request per recipe at a time: two in flight could finish in either order and
+    // leave the older rating saved. Clicks during the request are ignored, as for favorites.
+    if (ratingsInFlight.current.has(recipe.id)) return;
+    ratingsInFlight.current.add(recipe.id);
+    const isCurrent = captureSession();
     try {
       const updated = await updateRecipe(recipe.id, { rating }, recipe, storageMode);
+      if (!isCurrent()) return;
       setRecipes((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
       // Functional update: the dialog may have been closed (or another recipe opened) while
       // the request was in flight; only refresh it if it still shows this recipe.
@@ -283,19 +335,27 @@ export function App() {
     } catch (err) {
       reportError('Save rating', err);
       showToast(errorMessage(err, 'Could not save rating'));
+    } finally {
+      ratingsInFlight.current.delete(recipe.id);
     }
   };
 
   const handleDuplicate = async (recipe: Recipe) => {
+    // A second click while the copy is being saved would create a second copy.
+    if (duplicatesInFlight.current.has(recipe.id)) return;
+    duplicatesInFlight.current.add(recipe.id);
     try {
       await duplicateRecipe(recipe);
     } catch (err) {
       reportError('Duplicate recipe', err);
       showToast(errorMessage(err, 'Could not duplicate recipe'));
+    } finally {
+      duplicatesInFlight.current.delete(recipe.id);
     }
   };
 
   const duplicateRecipe = async (recipe: Recipe) => {
+    const isCurrent = captureSession();
     const copy = await createRecipe(
       {
         title: `${recipe.title} (Copy)`,
@@ -316,14 +376,17 @@ export function App() {
       },
       storageMode
     );
+    if (!isCurrent()) return;
     setRecipes((prev) => [copy, ...prev]);
     setSelectedRecipe(copy);
     showToast('Recipe duplicated');
   };
 
   const handleDelete = async (recipe: Recipe) => {
+    const isCurrent = captureSession();
     try {
       await deleteRecipe(recipe.id, storageMode);
+      if (!isCurrent()) return;
       setRecipes((prev) => prev.filter((r) => r.id !== recipe.id));
       setSelectedRecipe((cur) => (cur?.id === recipe.id ? null : cur));
       showToast('Recipe deleted');
@@ -354,10 +417,12 @@ export function App() {
   // Runs from a click, so like the handlers above it is the UI boundary: every error is logged
   // with reportError and shown in the dialog, which stays open so the user can retry.
   const handleRestoreSamples = async (mode: SampleRestoreMode) => {
+    const isCurrent = captureSession();
     setRestoringSamples(true);
     setRestoreError(null);
     try {
       const result = await restoreSampleRecipes(mode, storageMode);
+      if (!isCurrent()) return;
       // Restored samples replace the ones in the list (matched by sample id, so an old
       // browser-preview "demo-" copy is replaced too) and the rest are added at the top.
       const byId = new Map(result.recipes.map((r) => [r.id, r]));
@@ -385,7 +450,12 @@ export function App() {
   const handleImportFile = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
-    if (!file) return;
+    // One import at a time: a second file picked while the first is saving would be imported
+    // alongside it. The Import button is also disabled while this runs.
+    if (!file || importInFlight.current) return;
+    importInFlight.current = true;
+    setImporting(true);
+    const isCurrent = captureSession();
 
     try {
       const text = await file.text();
@@ -400,6 +470,7 @@ export function App() {
         return;
       }
       const created = await importRecipes(list as RecipeInput[], storageMode);
+      if (!isCurrent()) return;
       setRecipes((prev) => [...created, ...prev]);
       showToast(`Imported ${created.length} recipe${created.length === 1 ? '' : 's'}`);
     } catch (err) {
@@ -410,6 +481,9 @@ export function App() {
       showToast(
         err instanceof SyntaxError ? 'Could not read JSON file' : errorMessage(err, 'Import failed')
       );
+    } finally {
+      importInFlight.current = false;
+      setImporting(false);
     }
   };
 
@@ -471,7 +545,8 @@ export function App() {
               type="button"
               className="icon-btn"
               onClick={() => fileInputRef.current?.click()}
-              title="Import recipes from JSON"
+              disabled={importing}
+              title={importing ? 'Importing recipes…' : 'Import recipes from JSON'}
               aria-label="Import recipes"
             >
               <Upload size={18} />
@@ -621,6 +696,19 @@ export function App() {
               <div key={n} className="skeleton-card" />
             ))}
           </div>
+        ) : loadError ? (
+          <div className="empty-state" role="alert">
+            <ChefHat size={40} />
+            <h3>Couldn't load your recipes</h3>
+            <p>{loadError}</p>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => session && void fetchUserRecipes(session.storage)}
+            >
+              <RotateCcw size={16} /> Try again
+            </button>
+          </div>
         ) : filteredRecipes.length === 0 ? (
           <div className="empty-state">
             <ChefHat size={40} />
@@ -709,6 +797,8 @@ export function App() {
         <SecurityModal
           session={session}
           onClose={() => setShowSecurity(false)}
+          // A token refresh for the same signed-in user: not a new session, so requests already
+          // in flight stay valid and sessionGen is left alone.
           onSessionUpdated={(next) => setSession(next)}
           onSignOut={() => void handleSignOut()}
         />

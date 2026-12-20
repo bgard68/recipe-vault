@@ -79,10 +79,22 @@ jobs:
 
       # staticwebapp.config.json lives at the repo root, not in public/, so Vite does not copy
       # it into dist. With skip_app_build the deploy uploads dist/ as-is, so put it there.
+      # Its Content-Security-Policy names the API by a placeholder, filled in here from
+      # VITE_API_BASE_URL so the API's address is never committed.
       - name: Add the Static Web Apps config to dist
         run: |
           test -f staticwebapp.config.json || { echo "::error::staticwebapp.config.json missing"; exit 1; }
-          cp staticwebapp.config.json dist/
+          api_origin="$(printf '%s' "$VITE_API_BASE_URL" | sed -E 's#^(https://[^/]+).*$#\1#')"
+          if ! printf '%s' "$api_origin" | grep -Eq '^https://[A-Za-z0-9.-]+(:[0-9]+)?$'; then
+            echo "::error::VITE_API_BASE_URL must be an https:// address to build the CSP"
+            exit 1
+          fi
+          sed "s#__API_ORIGIN__#${api_origin}#g" staticwebapp.config.json > dist/staticwebapp.config.json
+          if grep -q '__API_ORIGIN__' dist/staticwebapp.config.json; then
+            echo "::error::CSP placeholder was not filled in"
+            exit 1
+          fi
+          node -e "JSON.parse(require('fs').readFileSync('dist/staticwebapp.config.json','utf8'))"
 
       # Uploads dist/ only - the built bundle, never the source tree.
       - name: Deploy to Static Web Apps
