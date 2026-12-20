@@ -135,6 +135,78 @@ public sealed class EntraJwtTests : IDisposable
     }
 
     [Fact]
+    public async Task An_id_token_for_the_spa_with_no_scp_is_refused()
+    {
+        using var api = TestApi.WithEntra(_tenant);
+
+        // Shaped like the SPA's ID token: audience is the client id, a user id, but no scp.
+        var idToken = _tenant.Token(scope: null);
+
+        await AssertUnauthenticated(await GetMeAsync(api, idToken));
+    }
+
+    [Theory]
+    [InlineData("User.Read")]
+    [InlineData("recipes.read")]
+    [InlineData("recipes.access.extra")]
+    [InlineData("Recipes.Access")]
+    [InlineData("")]
+    public async Task A_token_without_the_api_scope_is_refused(string scope)
+    {
+        using var api = TestApi.WithEntra(_tenant);
+        await AssertUnauthenticated(await GetMeAsync(api, _tenant.Token(scope: scope)));
+    }
+
+    [Fact]
+    public async Task A_token_with_the_api_scope_among_others_is_accepted()
+    {
+        using var api = TestApi.WithEntra(_tenant);
+        var token = _tenant.Token(scope: "openid User.Read recipes.access offline_access");
+
+        var user = await UserOf(await GetMeAsync(api, token));
+
+        Assert.Equal("user-1", user.GetProperty("userId").GetString());
+    }
+
+    [Fact]
+    public async Task The_required_scope_defaults_to_the_one_setup_entra_creates_and_can_be_configured()
+    {
+        Assert.Equal("recipes.access", RecipeVault.WebApi.Auth.EntraOptions.DefaultRequiredScope);
+
+        using var api = TestApi.WithEntra(_tenant, settings: ("Entra:RequiredScope", "recipes.other"));
+        await AssertUnauthenticated(await GetMeAsync(api, _tenant.Token()));
+        Assert.Equal(HttpStatusCode.OK, (await GetMeAsync(api, _tenant.Token(scope: "recipes.other"))).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_blank_required_scope_setting_does_not_switch_the_check_off()
+    {
+        using var api = TestApi.WithEntra(_tenant, settings: ("Entra:RequiredScope", " "));
+        await AssertUnauthenticated(await GetMeAsync(api, _tenant.Token(scope: null)));
+        Assert.Equal(HttpStatusCode.OK, (await GetMeAsync(api, _tenant.Token())).StatusCode);
+    }
+
+    [Fact]
+    public async Task An_id_token_does_not_reach_a_protected_endpoint()
+    {
+        using var api = TestApi.WithEntra(_tenant);
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/recipes");
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _tenant.Token(scope: null));
+
+        var response = await api.Client.SendAsync(request);
+
+        // 401 in the API's error shape; this endpoint has its own sign-in message.
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.False(string.IsNullOrEmpty(body.GetProperty("error").GetString()));
+
+        // Control: the same endpoint with a real access token.
+        using var withScope = new HttpRequestMessage(HttpMethod.Get, "/api/recipes");
+        withScope.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _tenant.Token());
+        Assert.Equal(HttpStatusCode.OK, (await api.Client.SendAsync(withScope)).StatusCode);
+    }
+
+    [Fact]
     public async Task Sub_is_the_user_id_when_there_is_no_oid_and_email_falls_back_to_preferred_username()
     {
         using var api = TestApi.WithEntra(_tenant);

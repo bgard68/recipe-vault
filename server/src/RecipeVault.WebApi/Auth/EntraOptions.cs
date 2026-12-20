@@ -18,6 +18,23 @@ public sealed class EntraOptions
     /// <summary>Optional extra accepted audience, for an access token issued to a separate API registration.</summary>
     public string? ApiAudience { get; set; }
 
+    /// <summary>
+    /// The delegated scope the SPA requests for this API (scripts/setup-entra.ps1 creates it). A
+    /// token must carry it in its space-separated <c>scp</c> claim: that is what makes it an
+    /// access token for this API, rather than, say, the SPA's own ID token (whose audience is
+    /// also the client id).
+    /// </summary>
+    public const string DefaultRequiredScope = "recipes.access";
+
+    /// <summary>
+    /// Overrides <see cref="DefaultRequiredScope"/>. A blank value does not switch the check off;
+    /// it falls back to the default (see <see cref="EffectiveRequiredScope"/>).
+    /// </summary>
+    public string? RequiredScope { get; set; }
+
+    public string EffectiveRequiredScope =>
+        string.IsNullOrWhiteSpace(RequiredScope) ? DefaultRequiredScope : RequiredScope.Trim();
+
     public bool IsConfigured => !string.IsNullOrWhiteSpace(Authority) && !string.IsNullOrWhiteSpace(ClientId);
 
     public string NormalizedAuthority => (Authority ?? string.Empty).Trim().TrimEnd('/');

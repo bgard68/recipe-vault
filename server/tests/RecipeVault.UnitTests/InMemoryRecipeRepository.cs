@@ -40,8 +40,20 @@ public sealed class InMemoryRecipeRepository(string backend = StorageBackends.Lo
 
     public void Remove(string userId, string id) => _recipes.TryRemove((userId, id), out _);
 
+    /// <summary>
+    /// When set, <see cref="ListByUserAsync"/> waits until its token is cancelled (the client
+    /// hanging up) and then throws the resulting <see cref="OperationCanceledException"/>.
+    /// Completed when the call has started waiting.
+    /// </summary>
+    public TaskCompletionSource? ListWaitsForCancellation { get; set; }
+
     public Task<IReadOnlyList<Recipe>> ListByUserAsync(string userId, CancellationToken cancellationToken)
     {
+        if (ListWaitsForCancellation is { } started)
+        {
+            return WaitForCancellationAsync(started, cancellationToken);
+        }
+
         ThrowIfFailing();
         IReadOnlyList<Recipe> list = _recipes.Values
             .Where(r => r.UserId == userId)
@@ -179,6 +191,13 @@ public sealed class InMemoryRecipeRepository(string backend = StorageBackends.Lo
         {
             throw new ArgumentException("Every recipe in the batch must belong to the given user.", nameof(recipes));
         }
+    }
+
+    private static async Task<IReadOnlyList<Recipe>> WaitForCancellationAsync(TaskCompletionSource started, CancellationToken cancellationToken)
+    {
+        started.TrySetResult();
+        await Task.Delay(Timeout.Infinite, cancellationToken);
+        throw new InvalidOperationException("Unreachable: an infinite delay only ends by cancellation.");
     }
 
     private void ThrowIfFailing()

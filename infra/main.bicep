@@ -18,6 +18,10 @@ param entraClientId string
 @description('Optional custom API audience URI if you exposed a scope (defaults to entraClientId).')
 param entraApiAudience string = ''
 
+@description('Delegated scope a bearer token must carry in its scp claim; the one scripts/setup-entra.ps1 creates. Must not be empty.')
+@minLength(1)
+param entraRequiredScope string = 'recipes.access'
+
 @description('App Service plan SKU for the API. F1 (Free) by default; B1 or higher enables Always On and health checks.')
 param appServiceSkuName string = 'F1'
 
@@ -243,6 +247,10 @@ resource webApp 'Microsoft.Web/sites@2024-04-01' = {
         {
           name: 'Entra__ApiAudience'
           value: !empty(entraApiAudience) ? entraApiAudience : entraClientId
+        }
+        {
+          name: 'Entra__RequiredScope'
+          value: entraRequiredScope
         }
         {
           name: 'Cors__AllowedOrigins__0'

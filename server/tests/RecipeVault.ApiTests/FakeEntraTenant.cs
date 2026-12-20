@@ -27,14 +27,29 @@ internal sealed class FakeEntraTenant : HttpMessageHandler
 
     public int Requests { get; private set; }
 
+    /// <summary>The delegated scope a real access token for the API carries (the API's default).</summary>
+    public const string ApiScope = "recipes.access";
+
+    /// <summary>
+    /// A signed token. Like a real access token for the API it carries <paramref name="scope"/> as
+    /// its <c>scp</c> claim, unless <paramref name="claims"/> sets <c>scp</c> itself or
+    /// <paramref name="scope"/> is null (an ID-token-shaped token, with no <c>scp</c> at all).
+    /// </summary>
     public string Token(
         IDictionary<string, object>? claims = null,
         string audience = ClientId,
         string issuer = Authority,
         DateTime? expires = null,
-        SigningCredentials? signing = null)
+        SigningCredentials? signing = null,
+        string? scope = ApiScope)
     {
         var expiry = expires ?? DateTime.UtcNow.AddHours(1);
+        claims = new Dictionary<string, object>(claims ?? new Dictionary<string, object> { ["oid"] = "user-1", ["name"] = "Test User" });
+        if (scope is not null)
+        {
+            claims.TryAdd("scp", scope);
+        }
+
         var descriptor = new SecurityTokenDescriptor
         {
             Issuer = issuer,
@@ -42,7 +57,7 @@ internal sealed class FakeEntraTenant : HttpMessageHandler
             IssuedAt = expiry.AddHours(-2),
             NotBefore = expiry.AddHours(-2),
             Expires = expiry,
-            Claims = claims ?? new Dictionary<string, object> { ["oid"] = "user-1", ["name"] = "Test User" },
+            Claims = claims,
             SigningCredentials = signing ?? new SigningCredentials(new RsaSecurityKey(Key) { KeyId = KeyId }, SecurityAlgorithms.RsaSha256),
         };
         return new JsonWebTokenHandler { SetDefaultTimesOnTokenCreation = false }.CreateToken(descriptor);

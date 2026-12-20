@@ -9,7 +9,8 @@ namespace RecipeVault.WebApi.Auth;
 /// <summary>
 /// Identity comes from exactly two places:
 /// <list type="number">
-/// <item>A Microsoft Entra External ID bearer token (RS256, issuer, audience and lifetime checked;
+/// <item>A Microsoft Entra External ID access token (RS256, issuer, audience, lifetime and the
+/// delegated scope <see cref="EntraOptions.EffectiveRequiredScope"/> checked;
 /// signing keys fetched, cached and rotated by the framework's OIDC configuration manager).</item>
 /// <item>The local development bypass, only where <see cref="LocalDevAuthGate"/> allows it.</item>
 /// </list>
@@ -64,6 +65,7 @@ public static class AuthenticationSetup
         }
 
         var authority = entra.NormalizedAuthority;
+        var requiredScope = entra.EffectiveRequiredScope;
         jwt.Authority = authority;
         jwt.MapInboundClaims = false;
         jwt.TokenValidationParameters = new TokenValidationParameters
@@ -113,11 +115,29 @@ public static class AuthenticationSetup
                 {
                     context.Fail("The token has neither an oid nor a sub claim.");
                 }
+                else if (!HasScope(principal, requiredScope))
+                {
+                    // Not an access token for this API (an ID token, or a token for another scope
+                    // with an accepted audience): the caller is not signed in to the API, so 401.
+                    context.Fail("The token does not carry the API's delegated scope.");
+                }
 
                 return Task.CompletedTask;
             },
         };
     }
+
+    /// <summary>
+    /// Whether one of the principal's <c>scp</c> claims, split on spaces, is exactly
+    /// <paramref name="requiredScope"/> (ordinal, as Entra issues it).
+    /// </summary>
+    internal static bool HasScope(System.Security.Claims.ClaimsPrincipal? principal, string requiredScope) =>
+        principal is not null &&
+        principal.FindAll(ScopeClaim).Any(claim =>
+            claim.Value.Split(' ', StringSplitOptions.RemoveEmptyEntries).Contains(requiredScope, StringComparer.Ordinal));
+
+    /// <summary>The delegated-scope claim of an Entra access token (inbound claim mapping is off).</summary>
+    internal const string ScopeClaim = "scp";
 
     private static bool IsTokenProblem(Exception exception) =>
         exception is SecurityTokenException or SecurityTokenArgumentException;

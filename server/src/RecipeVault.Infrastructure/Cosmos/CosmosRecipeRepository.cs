@@ -10,7 +10,8 @@ namespace RecipeVault.Infrastructure.Cosmos;
 /// Recipes in a Cosmos DB container partitioned by <c>/userId</c>. Every call names the partition,
 /// so one user's request can never read or change another user's documents. Point reads and
 /// deletes use the stream API, where "not found" is a status code rather than an exception;
-/// any other failure status throws <see cref="CosmosException"/> for the global 500 handler.
+/// any other failure status throws <see cref="CosmosException"/> for the global handler (429 and
+/// 503 keep their status; anything else is a 500).
 /// Updates replace with <c>If-Match</c> on the ETag that was read (412 means someone else changed
 /// it); imports are one transactional batch in the user's partition. The user's "samples added"
 /// marker (<see cref="SamplesMarker"/>) lives in the same partition and is invisible to every
@@ -257,14 +258,10 @@ public sealed class CosmosRecipeRepository(Container container, TimeProvider clo
         }
     }
 
-    private static void ThrowIfBatchFailed(TransactionalBatchResponse response, string what)
-    {
-        if (!response.IsSuccessStatusCode)
-        {
-            // Status and activity id only: the error text can quote the documents, i.e. user content.
-            throw new InvalidOperationException(
-                $"Cosmos DB rejected the batch for {what} with status {(int)response.StatusCode} " +
-                $"({response.StatusCode}); nothing was saved. Activity id: {response.ActivityId}.");
-        }
-    }
+    /// <summary>
+    /// Status and activity id only (see <see cref="CosmosBatchException"/>), and the status is kept,
+    /// so a throttled (429) or unavailable (503) batch is reported as such rather than as a 500.
+    /// </summary>
+    private static void ThrowIfBatchFailed(TransactionalBatchResponse response, string what) =>
+        CosmosBatchException.ThrowIfFailed(response, what);
 }

@@ -6,7 +6,10 @@ namespace RecipeVault.WebApi.Http;
 /// Turns any unhandled exception into a generic JSON 500. The exception (with its stack) is logged
 /// here, which reaches Application Insights when it is configured; the client gets a fixed body
 /// with no message, stack or URL. Expected failures (bad input, missing auth, not found) are 4xx
-/// results returned by the endpoints themselves and never get here.
+/// results returned by the endpoints themselves and never get here. Two exceptions are not
+/// errors: a throttled or unavailable recipe store (<see cref="StoreFailure"/>) is a 429 with
+/// Retry-After or a 503, logged as a warning; a request the client abandoned is answered by the
+/// framework before this handler (499, Debug log, no body).
 /// </summary>
 internal static class GlobalExceptionHandler
 {
@@ -23,6 +26,33 @@ internal static class GlobalExceptionHandler
     {
         var exception = context.Features.Get<IExceptionHandlerFeature>()?.Error;
         var logger = context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(GlobalExceptionHandler));
+
+        // A request the client abandoned never gets here: the framework's exception handler
+        // middleware answers an OperationCanceledException or IOException on an aborted request
+        // itself, with 499, no body and a Debug log (pinned by StoreFailureTests).
+
+        // Throttled or unavailable store: the store's state, not a bug, so a warning and the real
+        // status. The exception itself is not logged: its text can quote request content.
+        if (StoreFailure.From(exception) is { } failure)
+        {
+            logger.LogWarning(
+                "Recipe store returned {StatusCode} in {Method} {Path} (trace {TraceId}, activity {ActivityId})",
+                failure.StatusCode,
+                LogSafe.Text(context.Request.Method),
+                LogSafe.Text(context.Request.Path.Value),
+                context.TraceIdentifier,
+                LogSafe.Text(failure.ActivityId));
+            context.Response.StatusCode = failure.StatusCode;
+            context.Response.Headers.CacheControl = "no-store";
+            if (failure.StatusCode == StatusCodes.Status429TooManyRequests)
+            {
+                context.Response.Headers.RetryAfter = failure.RetryAfterSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            }
+
+            await context.Response.WriteAsJsonAsync(new ApiError(failure.Message), context.RequestAborted);
+            return;
+        }
+
         logger.LogError(
             exception,
             "Unhandled error in {Method} {Path} (trace {TraceId})",
