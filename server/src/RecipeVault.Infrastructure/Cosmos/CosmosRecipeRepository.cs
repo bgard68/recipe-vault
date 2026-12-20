@@ -13,9 +13,11 @@ namespace RecipeVault.Infrastructure.Cosmos;
 /// any other failure status throws <see cref="CosmosException"/> for the global handler (429 and
 /// 503 keep their status; anything else is a 500).
 /// Updates replace with <c>If-Match</c> on the ETag that was read (412 means someone else changed
-/// it); imports are one transactional batch in the user's partition. The user's "samples added"
-/// marker (<see cref="SamplesMarker"/>) lives in the same partition and is invisible to every
-/// recipe operation.
+/// it), and a conditional delete does the same; every single-recipe read and write returns the
+/// document's ETag (Cosmos gives it quoted, a strong HTTP entity tag as it stands); imports are
+/// one transactional batch in the user's partition. The user's "samples added" marker
+/// (<see cref="SamplesMarker"/>) lives in the same partition and is invisible to every recipe
+/// operation.
 /// </summary>
 public sealed class CosmosRecipeRepository(Container container, TimeProvider clock) : IRecipeRepository
 {
@@ -81,7 +83,7 @@ public sealed class CosmosRecipeRepository(Container container, TimeProvider clo
         return new VersionedRecipe(recipe, etag);
     }
 
-    public async Task<Recipe> UpsertAsync(Recipe recipe, CancellationToken cancellationToken)
+    public async Task<VersionedRecipe> UpsertAsync(Recipe recipe, CancellationToken cancellationToken)
     {
         // Recipe ids are server-generated, so this cannot happen through the API; it guards the
         // marker against a future caller that passes an id through.
@@ -91,7 +93,8 @@ public sealed class CosmosRecipeRepository(Container container, TimeProvider clo
         }
 
         var response = await container.UpsertItemAsync(recipe, new PartitionKey(recipe.UserId), cancellationToken: cancellationToken);
-        return response.Resource ?? recipe;
+        var etag = response.ETag ?? throw new InvalidDataException("Cosmos DB saved a recipe without returning an ETag.");
+        return new VersionedRecipe(response.Resource ?? recipe, etag);
     }
 
     public async Task<ReplaceOutcome> ReplaceAsync(Recipe recipe, string version, CancellationToken cancellationToken)
@@ -116,7 +119,9 @@ public sealed class CosmosRecipeRepository(Container container, TimeProvider clo
         }
 
         response.EnsureSuccessStatusCode();
-        return ReplaceOutcome.Replaced(recipe);
+        var etag = response.Headers.ETag
+            ?? throw new InvalidDataException("Cosmos DB replaced a recipe without returning an ETag.");
+        return ReplaceOutcome.Replaced(recipe, etag);
     }
 
     public async Task<IReadOnlyList<Recipe>> AddRangeAsync(string userId, IReadOnlyList<Recipe> recipes, CancellationToken cancellationToken)
@@ -147,21 +152,34 @@ public sealed class CosmosRecipeRepository(Container container, TimeProvider clo
         return recipes;
     }
 
-    public async Task<bool> DeleteAsync(string userId, string id, CancellationToken cancellationToken)
+    public async Task<bool> DeleteAsync(string userId, string id, CancellationToken cancellationToken) =>
+        await DeleteCoreAsync(userId, id, version: null, cancellationToken) == DeleteStatus.Deleted;
+
+    public Task<DeleteStatus> DeleteIfMatchAsync(string userId, string id, string version, CancellationToken cancellationToken) =>
+        DeleteCoreAsync(userId, id, version, cancellationToken);
+
+    /// <summary>A delete, conditional on the ETag when <paramref name="version"/> is given (412 is a conflict).</summary>
+    private async Task<DeleteStatus> DeleteCoreAsync(string userId, string id, string? version, CancellationToken cancellationToken)
     {
         if (SamplesMarker.IsReserved(id))
         {
-            return false;
+            return DeleteStatus.NotFound;
         }
 
-        using var response = await container.DeleteItemStreamAsync(id, new PartitionKey(userId), cancellationToken: cancellationToken);
+        var options = version is null ? null : new ItemRequestOptions { IfMatchEtag = version };
+        using var response = await container.DeleteItemStreamAsync(id, new PartitionKey(userId), options, cancellationToken);
         if (response.StatusCode == HttpStatusCode.NotFound)
         {
-            return false;
+            return DeleteStatus.NotFound;
+        }
+
+        if (response.StatusCode == HttpStatusCode.PreconditionFailed)
+        {
+            return DeleteStatus.Conflict;
         }
 
         response.EnsureSuccessStatusCode();
-        return true;
+        return DeleteStatus.Deleted;
     }
 
     public async Task<bool> SeedSamplesOnceAsync(string userId, IReadOnlyList<Recipe> samples, CancellationToken cancellationToken)

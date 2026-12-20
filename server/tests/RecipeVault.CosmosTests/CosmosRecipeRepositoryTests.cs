@@ -113,6 +113,66 @@ public sealed class CosmosRecipeRepositoryTests(CosmosEmulatorFixture fixture)
     }
 
     [Fact]
+    public async Task Upsert_and_replace_return_the_documents_etag_as_a_strong_entity_tag()
+    {
+        var repository = fixture.Repository();
+        var userId = TestRecipes.NewUserId("etag");
+
+        var saved = await repository.UpsertAsync(TestRecipes.Make(userId, "r-1", title: "Before"), None);
+        // Sent to browsers as the ETag header unchanged, so it must already be a quoted strong tag.
+        Assert.Matches("^\"[\\x21\\x23-\\x7E]*\"$", saved.Version);
+        Assert.Equal(saved.Version, (await repository.GetForUpdateAsync(userId, "r-1", None))!.Version);
+
+        var replaced = await repository.ReplaceAsync(saved.Recipe with { Title = "After" }, saved.Version, None);
+        Assert.Equal(ReplaceStatus.Replaced, replaced.Status);
+        Assert.NotEqual(saved.Version, replaced.Version);
+        Assert.Equal(replaced.Version, (await repository.GetForUpdateAsync(userId, "r-1", None))!.Version);
+    }
+
+    [Fact]
+    public async Task Conditional_replace_with_the_etag_another_writer_replaced_is_a_conflict()
+    {
+        var repository = fixture.Repository();
+        var userId = TestRecipes.NewUserId("cond-replace");
+        var saved = await repository.UpsertAsync(TestRecipes.Make(userId, "r-1", title: "Original"), None);
+        var theirs = await repository.ReplaceAsync(saved.Recipe with { Title = "Theirs" }, saved.Version, None);
+
+        var mine = await repository.ReplaceAsync(saved.Recipe with { Title = "Mine" }, saved.Version, None);
+
+        Assert.Equal(ReplaceStatus.Conflict, mine.Status);
+        var stored = await repository.GetForUpdateAsync(userId, "r-1", None);
+        Assert.Equal("Theirs", stored!.Recipe.Title);
+        Assert.Equal(theirs.Version, stored.Version);
+    }
+
+    [Fact]
+    public async Task Conditional_delete_with_a_stale_etag_is_a_conflict_and_deletes_nothing()
+    {
+        var repository = fixture.Repository();
+        var userId = TestRecipes.NewUserId("cond-delete-stale");
+        var saved = await repository.UpsertAsync(TestRecipes.Make(userId, "r-1", title: "Original"), None);
+        await repository.ReplaceAsync(saved.Recipe with { Title = "Theirs" }, saved.Version, None);
+
+        var outcome = await repository.DeleteIfMatchAsync(userId, "r-1", saved.Version, None);
+
+        Assert.Equal(DeleteStatus.Conflict, outcome);
+        Assert.Equal("Theirs", (await repository.GetByIdAsync(userId, "r-1", None))!.Title);
+    }
+
+    [Fact]
+    public async Task Conditional_delete_with_the_current_etag_deletes_and_then_is_not_found()
+    {
+        var repository = fixture.Repository();
+        var userId = TestRecipes.NewUserId("cond-delete");
+        var saved = await repository.UpsertAsync(TestRecipes.Make(userId, "r-1"), None);
+
+        Assert.Equal(DeleteStatus.NotFound, await repository.DeleteIfMatchAsync(TestRecipes.NewUserId("other"), "r-1", saved.Version, None));
+        Assert.Equal(DeleteStatus.Deleted, await repository.DeleteIfMatchAsync(userId, "r-1", saved.Version, None));
+        Assert.Null(await repository.GetByIdAsync(userId, "r-1", None));
+        Assert.Equal(DeleteStatus.NotFound, await repository.DeleteIfMatchAsync(userId, "r-1", saved.Version, None));
+    }
+
+    [Fact]
     public async Task AddRange_saves_every_recipe()
     {
         var repository = fixture.Repository();

@@ -19,6 +19,9 @@ public sealed class RecipeService(IRecipeRepository repository, ISampleRecipeSou
     public const string ConcurrentUpdateMessage =
         "This recipe was changed at the same time by another request. Reload and try again.";
 
+    public const string PreconditionFailedMessage =
+        "This recipe was changed since you loaded it. Reload it and try again.";
+
     private static readonly Func<string> NewId = static () => Guid.NewGuid().ToString();
 
     public string StorageBackend => repository.Backend;
@@ -66,6 +69,10 @@ public sealed class RecipeService(IRecipeRepository repository, ISampleRecipeSou
     public Task<Recipe?> GetAsync(string userId, string id, CancellationToken cancellationToken) =>
         repository.GetByIdAsync(userId, id, cancellationToken);
 
+    /// <summary>The recipe with its current version (the HTTP ETag); null when the user has none with that id.</summary>
+    public Task<VersionedRecipe?> GetVersionedAsync(string userId, string id, CancellationToken cancellationToken) =>
+        repository.GetForUpdateAsync(userId, id, cancellationToken);
+
     public async Task<RecipeResult<Recipe>> CreateAsync(string userId, RecipeInput input, CancellationToken cancellationToken)
     {
         // Checked before anything else, so a create without a title says so even when other
@@ -81,7 +88,8 @@ public sealed class RecipeService(IRecipeRepository repository, ISampleRecipeSou
             return RecipeResult<Recipe>.Invalid(built.Error);
         }
 
-        return RecipeResult<Recipe>.Ok(await repository.UpsertAsync(built.Recipe, cancellationToken));
+        var stored = await repository.UpsertAsync(built.Recipe, cancellationToken);
+        return RecipeResult<Recipe>.Ok(stored.Recipe, stored.Version);
     }
 
     public async Task<RecipeResult<Recipe>> UpdateAsync(
@@ -111,7 +119,7 @@ public sealed class RecipeService(IRecipeRepository repository, ISampleRecipeSou
             switch (outcome.Status)
             {
                 case ReplaceStatus.Replaced:
-                    return RecipeResult<Recipe>.Ok(outcome.Recipe!);
+                    return RecipeResult<Recipe>.Ok(outcome.Recipe!, outcome.Version!);
                 case ReplaceStatus.NotFound:
                     return RecipeResult<Recipe>.NotFound();
             }
@@ -120,8 +128,96 @@ public sealed class RecipeService(IRecipeRepository repository, ISampleRecipeSou
         return RecipeResult<Recipe>.Conflict(ConcurrentUpdateMessage);
     }
 
+    /// <summary>
+    /// An update conditional on the caller's version (an HTTP <c>If-Match</c>, compared strongly:
+    /// ordinal, so a weak tag never matches). When the stored recipe is not at
+    /// <paramref name="expectedVersion"/> the result is <see cref="RecipeResultStatus.PreconditionFailed"/>
+    /// with the current version, and nothing is written. Unlike <see cref="UpdateAsync(string, string, RecipeInput, CancellationToken)"/>
+    /// this never retries: the caller asked for exactly that version, so a concurrent change is
+    /// theirs to see and merge, not ours to overwrite. The precondition is checked before the
+    /// input is validated, as RFC 9110 orders them; a missing recipe is still 404.
+    /// </summary>
+    public async Task<RecipeResult<Recipe>> UpdateIfMatchAsync(
+        string userId,
+        string id,
+        RecipeInput input,
+        string expectedVersion,
+        CancellationToken cancellationToken)
+    {
+        var current = await repository.GetForUpdateAsync(userId, id, cancellationToken);
+        if (current is null)
+        {
+            return RecipeResult<Recipe>.NotFound();
+        }
+
+        if (!string.Equals(current.Version, expectedVersion, StringComparison.Ordinal))
+        {
+            return RecipeResult<Recipe>.PreconditionFailed(current.Version, PreconditionFailedMessage);
+        }
+
+        var built = RecipeBuilder.Build(input, userId, current.Recipe, NewId, clock.GetUtcNow());
+        if (!built.IsValid)
+        {
+            return RecipeResult<Recipe>.Invalid(built.Error);
+        }
+
+        // One conditional write with the caller's version; a change that landed between the read
+        // and this write makes the store refuse it.
+        var outcome = await repository.ReplaceAsync(built.Recipe, expectedVersion, cancellationToken);
+        return outcome.Status switch
+        {
+            ReplaceStatus.Replaced => RecipeResult<Recipe>.Ok(outcome.Recipe!, outcome.Version!),
+            ReplaceStatus.NotFound => RecipeResult<Recipe>.NotFound(),
+            _ => await PreconditionFailedAsync<Recipe>(userId, id, cancellationToken),
+        };
+    }
+
     public Task<bool> DeleteAsync(string userId, string id, CancellationToken cancellationToken) =>
         repository.DeleteAsync(userId, id, cancellationToken);
+
+    /// <summary>
+    /// A delete conditional on the caller's version (an HTTP <c>If-Match</c>, compared strongly),
+    /// as one conditional write and no retry. <see cref="RecipeResultStatus.PreconditionFailed"/>
+    /// carries the current version; a missing recipe is <see cref="RecipeResultStatus.NotFound"/>.
+    /// </summary>
+    public async Task<RecipeResult<bool>> DeleteIfMatchAsync(
+        string userId,
+        string id,
+        string expectedVersion,
+        CancellationToken cancellationToken)
+    {
+        // Read first, so a version the store could never hold (a weak tag) is refused here and
+        // never sent to the store, and a refusal can name the current version.
+        var current = await repository.GetForUpdateAsync(userId, id, cancellationToken);
+        if (current is null)
+        {
+            return RecipeResult<bool>.NotFound();
+        }
+
+        if (!string.Equals(current.Version, expectedVersion, StringComparison.Ordinal))
+        {
+            return RecipeResult<bool>.PreconditionFailed(current.Version, PreconditionFailedMessage);
+        }
+
+        return await repository.DeleteIfMatchAsync(userId, id, expectedVersion, cancellationToken) switch
+        {
+            DeleteStatus.Deleted => RecipeResult<bool>.Ok(true),
+            DeleteStatus.NotFound => RecipeResult<bool>.NotFound(),
+            _ => await PreconditionFailedAsync<bool>(userId, id, cancellationToken),
+        };
+    }
+
+    /// <summary>
+    /// The store refused a conditional write: the recipe changed after it was read. Reads it once
+    /// more (a read, not a retry of the write) for the version to report; gone meanwhile is 404.
+    /// </summary>
+    private async Task<RecipeResult<T>> PreconditionFailedAsync<T>(string userId, string id, CancellationToken cancellationToken)
+    {
+        var latest = await repository.GetForUpdateAsync(userId, id, cancellationToken);
+        return latest is null
+            ? RecipeResult<T>.NotFound()
+            : RecipeResult<T>.PreconditionFailed(latest.Version, PreconditionFailedMessage);
+    }
 
     /// <summary>
     /// Imports up to <see cref="MaxImportCount"/> recipes. Entries that are not objects or have no

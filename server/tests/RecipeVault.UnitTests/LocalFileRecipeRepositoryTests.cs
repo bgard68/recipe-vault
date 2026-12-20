@@ -156,6 +156,36 @@ public sealed class LocalFileRecipeRepositoryTests : IDisposable
     }
 
     [Fact]
+    public async Task Upsert_and_replace_return_the_version_a_read_then_sees_as_a_strong_entity_tag()
+    {
+        using var store = new LocalFileRecipeRepository(DataFile);
+
+        var saved = await store.UpsertAsync(InMemoryRecipeRepository.Sample("u", "r-1"), CancellationToken.None);
+        Assert.Matches("^\"[0-9A-F]{64}\"$", saved.Version);
+        Assert.Equal(saved.Version, (await store.GetForUpdateAsync("u", "r-1", CancellationToken.None))!.Version);
+
+        var replaced = await store.ReplaceAsync(saved.Recipe with { Title = "Mine" }, saved.Version, CancellationToken.None);
+        Assert.NotEqual(saved.Version, replaced.Version);
+        Assert.Equal(replaced.Version, (await store.GetForUpdateAsync("u", "r-1", CancellationToken.None))!.Version);
+    }
+
+    [Fact]
+    public async Task A_conditional_delete_with_a_stale_version_is_a_conflict_and_deletes_nothing()
+    {
+        using var store = new LocalFileRecipeRepository(DataFile);
+        var first = await store.UpsertAsync(InMemoryRecipeRepository.Sample("u", "r-1"), CancellationToken.None);
+        var second = await store.UpsertAsync(first.Recipe with { Title = "Changed meanwhile" }, CancellationToken.None);
+
+        Assert.Equal(DeleteStatus.Conflict, await store.DeleteIfMatchAsync("u", "r-1", first.Version, CancellationToken.None));
+        Assert.Equal("Changed meanwhile", (await store.GetByIdAsync("u", "r-1", CancellationToken.None))!.Title);
+
+        Assert.Equal(DeleteStatus.NotFound, await store.DeleteIfMatchAsync("other", "r-1", second.Version, CancellationToken.None));
+        Assert.Equal(DeleteStatus.Deleted, await store.DeleteIfMatchAsync("u", "r-1", second.Version, CancellationToken.None));
+        Assert.Null(await store.GetByIdAsync("u", "r-1", CancellationToken.None));
+        Assert.Equal(DeleteStatus.NotFound, await store.DeleteIfMatchAsync("u", "r-1", second.Version, CancellationToken.None));
+    }
+
+    [Fact]
     public async Task A_replace_of_a_deleted_recipe_is_not_found_and_does_not_recreate_it()
     {
         using var store = new LocalFileRecipeRepository(DataFile);

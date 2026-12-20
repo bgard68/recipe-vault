@@ -55,8 +55,14 @@ internal static class RecipeEndpoints
     private static async Task<IResult> GetAsync(string id, HttpContext context, RecipeService recipes, CancellationToken cancellationToken)
     {
         var user = ClientUser.SignedIn(context.User);
-        var recipe = await recipes.GetAsync(user.UserId, id, cancellationToken);
-        return recipe is null ? ApiResults.RecipeNotFound() : Results.Json(recipe);
+        var found = await recipes.GetVersionedAsync(user.UserId, id, cancellationToken);
+        if (found is null)
+        {
+            return ApiResults.RecipeNotFound();
+        }
+
+        SetETag(context, found.Version);
+        return Results.Json(found.Recipe);
     }
 
     private static async Task<IResult> CreateAsync(HttpContext context, RecipeService recipes, CancellationToken cancellationToken)
@@ -69,28 +75,62 @@ internal static class RecipeEndpoints
         }
 
         var result = await recipes.CreateAsync(user.UserId, RecipeInputMapper.FromBody(body.Body), cancellationToken);
-        return ToResult(result, StatusCodes.Status201Created);
+        return ToResult(context, result, StatusCodes.Status201Created);
     }
 
+    /// <summary>
+    /// With <c>If-Match: "tag"</c>, one conditional replace (412 with the current ETag when the
+    /// recipe changed); without it, or with <c>If-Match: *</c> ("it exists", and a missing recipe
+    /// is 404 either way), the unconditional update existing clients rely on.
+    /// </summary>
     private static async Task<IResult> UpdateAsync(string id, HttpContext context, RecipeService recipes, CancellationToken cancellationToken)
     {
         var user = ClientUser.SignedIn(context.User);
+        var ifMatch = EntityTag.ParseIfMatch(context.Request.Headers.IfMatch);
+        if (ifMatch.Kind == IfMatchKind.Malformed)
+        {
+            return ApiResults.Error(StatusCodes.Status400BadRequest, EntityTag.MalformedIfMatchMessage);
+        }
+
         var body = await JsonBodyReader.ReadAsync(context.Request, MaxRecipeBodyBytes, cancellationToken);
         if (!body.IsOk)
         {
             return body.Error;
         }
 
-        var result = await recipes.UpdateAsync(user.UserId, id, RecipeInputMapper.FromBody(body.Body), cancellationToken);
-        return ToResult(result, StatusCodes.Status200OK);
+        var input = RecipeInputMapper.FromBody(body.Body);
+        var result = ifMatch.Kind == IfMatchKind.Tag
+            ? await recipes.UpdateIfMatchAsync(user.UserId, id, input, ifMatch.Tag!, cancellationToken)
+            : await recipes.UpdateAsync(user.UserId, id, input, cancellationToken);
+        return ToResult(context, result, StatusCodes.Status200OK);
     }
 
+    /// <summary>As <see cref="UpdateAsync"/>: <c>If-Match: "tag"</c> makes it one conditional delete.</summary>
     private static async Task<IResult> DeleteAsync(string id, HttpContext context, RecipeService recipes, CancellationToken cancellationToken)
     {
         var user = ClientUser.SignedIn(context.User);
-        var deleted = await recipes.DeleteAsync(user.UserId, id, cancellationToken);
-        return deleted ? Results.Json(new { deleted = true, id }) : ApiResults.RecipeNotFound();
+        var ifMatch = EntityTag.ParseIfMatch(context.Request.Headers.IfMatch);
+        if (ifMatch.Kind == IfMatchKind.Malformed)
+        {
+            return ApiResults.Error(StatusCodes.Status400BadRequest, EntityTag.MalformedIfMatchMessage);
+        }
+
+        if (ifMatch.Kind != IfMatchKind.Tag)
+        {
+            var deleted = await recipes.DeleteAsync(user.UserId, id, cancellationToken);
+            return deleted ? Deleted(id) : ApiResults.RecipeNotFound();
+        }
+
+        var result = await recipes.DeleteIfMatchAsync(user.UserId, id, ifMatch.Tag!, cancellationToken);
+        return result.Status switch
+        {
+            RecipeResultStatus.Ok => Deleted(id),
+            RecipeResultStatus.PreconditionFailed => PreconditionFailed(context, result.Version!, result.Error!),
+            _ => ApiResults.RecipeNotFound(),
+        };
     }
+
+    private static IResult Deleted(string id) => Results.Json(new { deleted = true, id });
 
     private static async Task<IResult> ImportAsync(HttpContext context, RecipeService recipes, CancellationToken cancellationToken)
     {
@@ -160,11 +200,31 @@ internal static class RecipeEndpoints
         };
     }
 
-    private static IResult ToResult(RecipeResult<Recipe> result, int successStatus) => result.Status switch
+    private static IResult ToResult(HttpContext context, RecipeResult<Recipe> result, int successStatus)
     {
-        RecipeResultStatus.Ok => Results.Json(result.Value, statusCode: successStatus),
-        RecipeResultStatus.NotFound => ApiResults.RecipeNotFound(),
-        RecipeResultStatus.Conflict => ApiResults.Error(StatusCodes.Status409Conflict, result.Error!),
-        _ => ApiResults.Error(StatusCodes.Status400BadRequest, result.Error!),
-    };
+        switch (result.Status)
+        {
+            case RecipeResultStatus.Ok:
+                SetETag(context, result.Version!);
+                return Results.Json(result.Value, statusCode: successStatus);
+            case RecipeResultStatus.NotFound:
+                return ApiResults.RecipeNotFound();
+            case RecipeResultStatus.Conflict:
+                return ApiResults.Error(StatusCodes.Status409Conflict, result.Error!);
+            case RecipeResultStatus.PreconditionFailed:
+                return PreconditionFailed(context, result.Version!, result.Error!);
+            default:
+                return ApiResults.Error(StatusCodes.Status400BadRequest, result.Error!);
+        }
+    }
+
+    /// <summary>412 with the recipe's current ETag, so the client can reload or merge and retry.</summary>
+    private static IResult PreconditionFailed(HttpContext context, string currentVersion, string message)
+    {
+        SetETag(context, currentVersion);
+        return ApiResults.Error(StatusCodes.Status412PreconditionFailed, message);
+    }
+
+    private static void SetETag(HttpContext context, string version) =>
+        context.Response.Headers.ETag = EntityTag.FromVersion(version);
 }

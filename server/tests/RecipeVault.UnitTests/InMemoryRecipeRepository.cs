@@ -28,6 +28,9 @@ public sealed class InMemoryRecipeRepository(string backend = StorageBackends.Lo
 
     public Action<Recipe>? BeforeReplace { get; set; }
 
+    /// <summary>Runs between a conditional delete's call and its version check (user id, recipe id).</summary>
+    public Action<string, string>? BeforeDelete { get; set; }
+
     public int UpsertCount { get; private set; }
 
     public int AddRangeCount { get; private set; }
@@ -68,18 +71,42 @@ public sealed class InMemoryRecipeRepository(string backend = StorageBackends.Lo
         return Task.FromResult(_recipes.GetValueOrDefault((userId, id)));
     }
 
-    public Task<Recipe> UpsertAsync(Recipe recipe, CancellationToken cancellationToken)
+    public Task<VersionedRecipe> UpsertAsync(Recipe recipe, CancellationToken cancellationToken)
     {
         ThrowIfFailing();
         UpsertCount++;
         _recipes[(recipe.UserId, recipe.Id)] = recipe;
-        return Task.FromResult(recipe);
+        return Task.FromResult(new VersionedRecipe(recipe, RecipeContentVersion.Of(recipe)));
     }
 
     public Task<bool> DeleteAsync(string userId, string id, CancellationToken cancellationToken)
     {
         ThrowIfFailing();
         return Task.FromResult(_recipes.TryRemove((userId, id), out _));
+    }
+
+    public int DeleteIfMatchCount { get; private set; }
+
+    public Task<DeleteStatus> DeleteIfMatchAsync(string userId, string id, string version, CancellationToken cancellationToken)
+    {
+        ThrowIfFailing();
+        DeleteIfMatchCount++;
+        BeforeDelete?.Invoke(userId, id);
+        lock (_gate)
+        {
+            if (!_recipes.TryGetValue((userId, id), out var stored))
+            {
+                return Task.FromResult(DeleteStatus.NotFound);
+            }
+
+            if (RecipeContentVersion.Of(stored) != version)
+            {
+                return Task.FromResult(DeleteStatus.Conflict);
+            }
+
+            _recipes.TryRemove((userId, id), out _);
+            return Task.FromResult(DeleteStatus.Deleted);
+        }
     }
 
     public Task<VersionedRecipe?> GetForUpdateAsync(string userId, string id, CancellationToken cancellationToken)
@@ -108,7 +135,7 @@ public sealed class InMemoryRecipeRepository(string backend = StorageBackends.Lo
             }
 
             _recipes[key] = recipe;
-            return Task.FromResult(ReplaceOutcome.Replaced(recipe));
+            return Task.FromResult(ReplaceOutcome.Replaced(recipe, RecipeContentVersion.Of(recipe)));
         }
     }
 

@@ -35,11 +35,7 @@ public static class DependencyInjection
             return new CosmosClient(
                 options.Endpoint!.Trim(),
                 sp.GetRequiredService<TokenCredential>(),
-                new CosmosClientOptions
-                {
-                    ApplicationName = "RecipeVault",
-                    UseSystemTextJsonSerializerWithOptions = RecipeJson.Options,
-                });
+                CosmosClientOptionsFactory.Create());
         });
 
         services.AddSingleton<IRecipeRepository>(sp =>

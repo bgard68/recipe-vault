@@ -80,6 +80,37 @@ public sealed class ErrorHandlingAndCorsTests
     }
 
     [Fact]
+    public async Task The_preflight_allows_if_match_and_idempotency_key_and_no_other_extra_header()
+    {
+        using var api = TestApi.HostSettings(Environments.Production, ("Cors:AllowedOrigins:0", "https://app.example.com"));
+
+        string[] expected = ["authorization", "content-type", "idempotency-key", "if-match"];
+        var allowed = await PreflightAllowedHeaders(api, "PUT", "authorization,content-type,if-match,idempotency-key");
+        Assert.Equal(expected, allowed.Order());
+
+        // ASP.NET Core answers with the policy's list and leaves the refusal to the browser, so an
+        // unlisted header is refused by not being in it.
+        var withUnlisted = await PreflightAllowedHeaders(api, "PUT", "if-match,x-not-allowed");
+        Assert.DoesNotContain("x-not-allowed", withUnlisted);
+        Assert.Equal(expected, withUnlisted.Order());
+    }
+
+    [Fact]
+    public async Task A_cross_origin_response_exposes_etag_and_retry_after_and_nothing_else()
+    {
+        using var api = TestApi.HostSettings(Environments.Production, ("Cors:AllowedOrigins:0", "https://app.example.com"));
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/health");
+        request.Headers.Add("Origin", "https://app.example.com");
+
+        var response = await api.Client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(response.Headers.TryGetValues("Access-Control-Expose-Headers", out var values));
+        var exposed = values.SelectMany(v => v.Split(',')).Select(v => v.Trim().ToLowerInvariant()).Order().ToArray();
+        Assert.Equal(["etag", "retry-after"], exposed);
+    }
+
+    [Fact]
     public async Task No_configured_origins_means_no_cross_origin_access()
     {
         using var api = TestApi.Create(Environments.Production);
@@ -102,5 +133,18 @@ public sealed class ErrorHandlingAndCorsTests
         request.Headers.Add("Access-Control-Request-Headers", "authorization,content-type");
         var response = await api.Client.SendAsync(request);
         return response.Headers.TryGetValues("Access-Control-Allow-Origin", out var values) ? values.Single() : null;
+    }
+
+    /// <summary>The request headers a preflight allows, lower-cased; empty when it allows none.</summary>
+    private static async Task<HashSet<string>> PreflightAllowedHeaders(TestApi api, string method, string requestHeaders)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Options, "/api/recipes/r-1");
+        request.Headers.Add("Origin", "https://app.example.com");
+        request.Headers.Add("Access-Control-Request-Method", method);
+        request.Headers.Add("Access-Control-Request-Headers", requestHeaders);
+        var response = await api.Client.SendAsync(request);
+        return response.Headers.TryGetValues("Access-Control-Allow-Headers", out var values)
+            ? values.SelectMany(v => v.Split(',')).Select(v => v.Trim().ToLowerInvariant()).Where(v => v.Length > 0).ToHashSet()
+            : [];
     }
 }

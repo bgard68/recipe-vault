@@ -17,17 +17,18 @@ public interface IRecipeRepository
     Task<Recipe?> GetByIdAsync(string userId, string id, CancellationToken cancellationToken);
 
     /// <summary>
-    /// The recipe with its current version, for <see cref="ReplaceAsync"/>; null when the user has
-    /// no recipe with that id.
+    /// The recipe with its current version, for <see cref="ReplaceAsync"/> and for the ETag of a
+    /// read; null when the user has no recipe with that id.
     /// </summary>
     Task<VersionedRecipe?> GetForUpdateAsync(string userId, string id, CancellationToken cancellationToken);
 
-    /// <summary>Inserts or replaces the recipe and returns what was stored.</summary>
-    Task<Recipe> UpsertAsync(Recipe recipe, CancellationToken cancellationToken);
+    /// <summary>Inserts or replaces the recipe and returns what was stored, with its new version.</summary>
+    Task<VersionedRecipe> UpsertAsync(Recipe recipe, CancellationToken cancellationToken);
 
     /// <summary>
     /// Replaces the recipe only if the stored one is still at <paramref name="version"/> (from
-    /// <see cref="GetForUpdateAsync"/>). Never re-creates a recipe that was deleted meanwhile.
+    /// <see cref="GetForUpdateAsync"/>), and returns the new version. Never re-creates a recipe
+    /// that was deleted meanwhile.
     /// </summary>
     Task<ReplaceOutcome> ReplaceAsync(Recipe recipe, string version, CancellationToken cancellationToken);
 
@@ -39,6 +40,12 @@ public interface IRecipeRepository
 
     /// <summary>False when the user has no recipe with that id.</summary>
     Task<bool> DeleteAsync(string userId, string id, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Deletes the recipe only if the stored one is still at <paramref name="version"/>, as one
+    /// conditional write: <see cref="DeleteStatus.Conflict"/> (nothing deleted) when it is not.
+    /// </summary>
+    Task<DeleteStatus> DeleteIfMatchAsync(string userId, string id, string version, CancellationToken cancellationToken);
 
     /// <summary>
     /// Gives the user the sample recipes once per account. When the user's "samples added" marker

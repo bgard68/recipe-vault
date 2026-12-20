@@ -137,9 +137,10 @@ public sealed class CosmosEmulatorFixture : IAsyncLifetime
             catch (Exception ex) when (IsEmulatorNotReady(ex))
             {
                 // An emulator that is not up yet refuses the connection (HttpRequestException), answers
-                // 503 or 408 while its partitions start, or does not answer before this attempt's
-                // deadline (cancellation). Those are the waits this loop exists for; anything else,
-                // such as 401 for a wrong key, is not caught and fails the run at once.
+                // 503 or 408 -- or 403 with substatus 1008, "the account is not available yet" --
+                // while its partitions start, or does not answer before this attempt's deadline
+                // (cancellation). Those are the waits this loop exists for; anything else, such as
+                // 401 for a wrong key or any other 403, is not caught and fails the run at once.
                 lastFailure = ex;
             }
 
@@ -156,9 +157,14 @@ public sealed class CosmosEmulatorFixture : IAsyncLifetime
             lastFailure);
     }
 
+    /// <summary>The substatus the emulator gives with 403 while it is still starting its account.</summary>
+    private const int AccountNotReadySubStatus = 1008;
+
     private static bool IsEmulatorNotReady(Exception ex) => ex switch
     {
-        CosmosException cosmos => cosmos.StatusCode is HttpStatusCode.ServiceUnavailable or HttpStatusCode.RequestTimeout,
+        CosmosException cosmos =>
+            cosmos.StatusCode is HttpStatusCode.ServiceUnavailable or HttpStatusCode.RequestTimeout
+            || (cosmos.StatusCode == HttpStatusCode.Forbidden && cosmos.SubStatusCode == AccountNotReadySubStatus),
         HttpRequestException => true,
         OperationCanceledException => true,
         _ => false,

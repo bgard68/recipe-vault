@@ -39,7 +39,7 @@ public sealed class LocalFileRecipeRepository(string filePath) : IRecipeReposito
             return all.FirstOrDefault(r => r.UserId == userId && r.Id == id);
         }, cancellationToken);
 
-    public Task<Recipe> UpsertAsync(Recipe recipe, CancellationToken cancellationToken) =>
+    public Task<VersionedRecipe> UpsertAsync(Recipe recipe, CancellationToken cancellationToken) =>
         LockedAsync(async ct =>
         {
             var all = await ReadAllAsync(ct);
@@ -54,7 +54,7 @@ public sealed class LocalFileRecipeRepository(string filePath) : IRecipeReposito
             }
 
             await WriteAllAsync(all, ct);
-            return recipe;
+            return new VersionedRecipe(recipe, RecipeContentVersion.Of(recipe));
         }, cancellationToken);
 
     public Task<VersionedRecipe?> GetForUpdateAsync(string userId, string id, CancellationToken cancellationToken) =>
@@ -82,7 +82,7 @@ public sealed class LocalFileRecipeRepository(string filePath) : IRecipeReposito
 
             all[index] = recipe;
             await WriteAllAsync(all, ct);
-            return ReplaceOutcome.Replaced(recipe);
+            return ReplaceOutcome.Replaced(recipe, RecipeContentVersion.Of(recipe));
         }, cancellationToken);
 
     public Task<IReadOnlyList<Recipe>> AddRangeAsync(string userId, IReadOnlyList<Recipe> recipes, CancellationToken cancellationToken)
@@ -103,18 +103,32 @@ public sealed class LocalFileRecipeRepository(string filePath) : IRecipeReposito
         }, cancellationToken);
     }
 
-    public Task<bool> DeleteAsync(string userId, string id, CancellationToken cancellationToken) =>
+    public async Task<bool> DeleteAsync(string userId, string id, CancellationToken cancellationToken) =>
+        await DeleteCoreAsync(userId, id, version: null, cancellationToken) == DeleteStatus.Deleted;
+
+    public Task<DeleteStatus> DeleteIfMatchAsync(string userId, string id, string version, CancellationToken cancellationToken) =>
+        DeleteCoreAsync(userId, id, version, cancellationToken);
+
+    /// <summary>A delete, conditional on the content version when <paramref name="version"/> is given.</summary>
+    private Task<DeleteStatus> DeleteCoreAsync(string userId, string id, string? version, CancellationToken cancellationToken) =>
         LockedAsync(async ct =>
         {
             var all = await ReadAllAsync(ct);
-            var removed = all.RemoveAll(r => r.UserId == userId && r.Id == id);
-            if (removed == 0)
+            var index = all.FindIndex(r => r.UserId == userId && r.Id == id);
+            if (index < 0)
             {
-                return false;
+                return DeleteStatus.NotFound;
             }
 
+            if (version is not null && RecipeContentVersion.Of(all[index]) != version)
+            {
+                return DeleteStatus.Conflict;
+            }
+
+            // Every match, as before: a hand-edited file could hold the same id twice.
+            all.RemoveAll(r => r.UserId == userId && r.Id == id);
             await WriteAllAsync(all, ct);
-            return true;
+            return DeleteStatus.Deleted;
         }, cancellationToken);
 
     public Task<bool> SeedSamplesOnceAsync(string userId, IReadOnlyList<Recipe> samples, CancellationToken cancellationToken)
