@@ -117,7 +117,7 @@ Each rule is also run against code that breaks it, to prove the check can fail.
 | Frontend | lint, web tests, type-check, build, and a check that the production bundle has no test path | Yes |
 | API | build (warnings are errors) and the unit and API tests | Yes |
 | Browser E2E | Playwright | Yes (not part of the deploy gates) |
-| Cosmos DB, blocking | 61 emulator tests, in batches on fresh emulators; a batch that failed only on the emulator's dropped connection runs once more. First, 16 tests of that retry rule | Yes; gates Deploy API |
+| Cosmos DB, blocking | 61 emulator tests, in batches on fresh emulators; a batch that failed only from an emulator fault (a dropped connection, or a crash Docker reports) runs once more. First, 23 tests of that retry rule | Yes; gates Deploy API |
 | Cosmos DB, large batch | the 2 `EmulatorLargeBatch` tests | No: reports only |
 
 Deploy API and Deploy web both run CI first and deploy only if it passes. The Cosmos DB jobs keep

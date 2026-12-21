@@ -5,7 +5,9 @@ each case below that must NOT retry is a way a real failure could otherwise be h
 Run: python3 scripts/test_trx_only_connection_errors.py   (CI's cosmos job runs it)
 """
 
+import contextlib
 import importlib.util
+import io
 import os
 import sys
 import tempfile
@@ -24,6 +26,15 @@ DROPPED = (
     "---- System.Net.Http.HttpIOException : The response ended prematurely. (ResponseEnded)"
 )
 ASSERTION = "Assert.Equal() Failure: Values differ\nExpected: 3\nActual:   2"
+# What a crashed emulator leaves behind (from CI run 50784888776, PR #15).
+CRASH_SSL = (
+    "System.Net.Http.HttpRequestException : The SSL connection could not be established, see inner exception.\n"
+    "---- System.IO.IOException : Received an unexpected EOF or 0 bytes from the transport stream."
+)
+CRASH_REFUSED = (
+    "System.Net.Http.HttpRequestException : Connection refused (localhost:8081)\n"
+    "---- System.Net.Sockets.SocketException : Connection refused"
+)
 
 
 def result(name, outcome, message=None):
@@ -47,21 +58,21 @@ def trx(results, failed=None, error=0, timeout=0, aborted=0):
 
 
 class RetryRule(unittest.TestCase):
-    def check(self, content):
+    def check(self, content, crashed=False):
         with tempfile.NamedTemporaryFile("w", suffix=".trx", delete=False, encoding="utf-8") as handle:
             handle.write(content)
             path = handle.name
         try:
-            return trx_check.verdict(path)
+            return trx_check.verdict(path, crashed)
         finally:
             os.remove(path)
 
-    def assert_retry(self, content):
-        retry, reason = self.check(content)
+    def assert_retry(self, content, crashed=False):
+        retry, reason = self.check(content, crashed)
         self.assertTrue(retry, reason)
 
-    def assert_no_retry(self, content, because):
-        retry, reason = self.check(content)
+    def assert_no_retry(self, content, because, crashed=False):
+        retry, reason = self.check(content, crashed)
         self.assertFalse(retry, reason)
         self.assertIn(because, reason)
 
@@ -110,6 +121,45 @@ class RetryRule(unittest.TestCase):
         retry, reason = trx_check.verdict(os.path.join(tempfile.gettempdir(), "no-such-file-for-trx-test.trx"))
         self.assertFalse(retry, reason)
         self.assertIn("cannot read", reason)
+
+    # A crash: its lost and refused connections retry only when Docker saw the emulator exit.
+    def test_a_crashed_emulator_retries(self):
+        content = trx([result("A", "Passed"), result("B", "Failed", CRASH_SSL),
+                       result("C", "Failed", CRASH_REFUSED), result("D", "Failed", CRASH_REFUSED)])
+        retry, reason = self.check(content, crashed=True)
+        self.assertTrue(retry, reason)
+        self.assertIn("an emulator crash", reason)
+
+    def test_refused_connections_without_a_crash_do_not_retry(self):
+        self.assert_no_retry(trx([result("A", "Failed", CRASH_REFUSED)]), "failed with something else")
+
+    def test_a_lost_ssl_connection_without_a_crash_does_not_retry(self):
+        self.assert_no_retry(trx([result("A", "Failed", CRASH_SSL)]), "failed with something else")
+
+    def test_a_real_failure_before_a_crash_does_not_retry(self):
+        content = trx([result("A", "Failed", ASSERTION), result("B", "Failed", CRASH_REFUSED)])
+        self.assert_no_retry(content, "A failed with something else", crashed=True)
+
+    def test_a_crash_still_needs_the_whole_fault_message(self):
+        ssl_only = "System.Net.Http.HttpRequestException : The SSL connection could not be established"
+        self.assert_no_retry(trx([result("A", "Failed", ssl_only)]), "failed with something else", crashed=True)
+
+    def test_a_dropped_connection_still_retries_when_the_emulator_also_crashed(self):
+        self.assert_retry(trx([result("A", "Failed", DROPPED), result("B", "Failed", CRASH_REFUSED)]), crashed=True)
+
+    def test_the_command_line_flag_turns_on_the_crash_faults(self):
+        with tempfile.NamedTemporaryFile("w", suffix=".trx", delete=False, encoding="utf-8") as handle:
+            handle.write(trx([result("A", "Failed", CRASH_REFUSED)]))
+            path = handle.name
+        printed = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(printed), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(trx_check.main(["x", path]), 1)
+                self.assertEqual(trx_check.main(["x", "--emulator-crashed", path]), 0)
+                self.assertEqual(trx_check.main(["x"]), 2)
+        finally:
+            os.remove(path)
+        self.assertIn("1 failed, all from an emulator crash: A", printed.getvalue())
 
     # The reason goes into a GitHub ::warning:: line, so it must stay on one line.
     def test_a_line_break_in_a_test_name_cannot_start_a_workflow_command(self):

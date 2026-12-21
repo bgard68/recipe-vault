@@ -1,18 +1,31 @@
-"""Says whether a failed Cosmos DB test batch failed ONLY because the emulator dropped a connection.
+"""Says whether a failed Cosmos DB test batch failed ONLY because of the emulator, not the code.
 
 scripts/cosmos-tests-in-batches.sh calls this on a failed batch's .trx file, and re-runs the batch
-once, on a fresh emulator, only when this exits 0. The Linux emulator sometimes closes a connection
-mid-response on GitHub's runners; the client then fails with
-    System.Net.Http.HttpIOException : The response ended prematurely. (ResponseEnded)
-That is the emulator, not the code under test: our code is the client, so a bug of ours shows up
-as a wrong result or another exception, never as the server hanging up.
+once, on a fresh emulator, only when this exits 0. Two emulator faults are recognised:
+
+1. A dropped connection. The Linux emulator sometimes closes a connection mid-response on
+   GitHub's runners; the client then fails with
+       System.Net.Http.HttpIOException : The response ended prematurely. (ResponseEnded)
+2. A crash. The emulator process dies ("Last Chance", container exit code 1). The test running at
+   that moment loses its connection, and every later test cannot connect at all:
+       HttpRequestException : The SSL connection could not be established ...
+           IOException : Received an unexpected EOF or 0 bytes from the transport stream.
+       HttpRequestException : Connection refused (localhost:8081)
+   These two count ONLY with --emulator-crashed, which the batch script passes only when Docker
+   itself reports the emulator container as exited or dead after the batch. Without that, a
+   refused connection could be anything, and it is not retried.
+
+Either way that is the emulator, not the code under test: our code is the client, so a bug of
+ours shows up as a wrong result or another exception, never as the server hanging up or going
+away.
 
 Exit 0 (retry) only when ALL of these hold:
   * the file parses as a .trx and lists at least one test result;
   * at least one test failed;
   * every result is Passed, Failed or NotExecuted (no Error, Timeout, Aborted and so on);
   * the summary counts no errors, timeouts or aborts, and its failed count matches the results;
-  * every failed test's error message names both HttpIOException and (ResponseEnded).
+  * every failed test's error message matches one of the faults above (the crash ones only with
+    --emulator-crashed). One assertion or other failure anywhere means no retry.
 Anything else exits 1 (do not retry), with the reason printed. The test results are read from the
 .trx, never from console output, which a test or the emulator could print anything into.
 
@@ -20,7 +33,7 @@ The reason is printed on one line with every control character (CR, LF and the r
 line separator replaced by a space, because the batch script puts it in a GitHub ::warning::
 line: a line break in a test name or message must not start a new workflow command.
 
-Usage: python3 trx-only-connection-errors.py <file.trx>
+Usage: python3 trx-only-connection-errors.py [--emulator-crashed] <file.trx>
 """
 
 import sys
@@ -29,21 +42,33 @@ import xml.etree.ElementTree as ET
 
 NS = {"t": "http://microsoft.com/schemas/VisualStudio/TeamTest/2010"}
 ALLOWED_OUTCOMES = {"Passed", "Failed", "NotExecuted"}
-MARKERS = ("HttpIOException", "(ResponseEnded)")
+
+# Each fault: every marker must appear in the failed test's error message.
+DROPPED_CONNECTION = ("HttpIOException", "(ResponseEnded)")
+CRASH_FAULTS = (
+    ("HttpRequestException", "The SSL connection could not be established",
+     "Received an unexpected EOF or 0 bytes from the transport stream"),
+    ("HttpRequestException", "SocketException", "Connection refused"),
+)
 
 
-def verdict(path):
+def matches(message, markers):
+    return all(marker in message for marker in markers)
+
+
+def verdict(path, emulator_crashed=False):
     """Returns (retry, reason)."""
     try:
         root = ET.parse(path).getroot()
     except (OSError, ET.ParseError) as error:
-        # A missing or truncated .trx means the test host itself died: not a known emulator drop.
+        # A missing or truncated .trx means the test host itself died: not a known emulator fault.
         return False, f"cannot read {path}: {error}"
 
     results = root.findall(".//t:Results/t:UnitTestResult", NS)
     if not results:
         return False, "the .trx lists no test results"
 
+    faults = (DROPPED_CONNECTION,) + (CRASH_FAULTS if emulator_crashed else ())
     failed = []
     for result in results:
         outcome = result.get("outcome", "")
@@ -52,7 +77,7 @@ def verdict(path):
             return False, f"{name} has outcome {outcome!r}"
         if outcome == "Failed":
             message = result.findtext("t:Output/t:ErrorInfo/t:Message", default="", namespaces=NS)
-            if not all(marker in message for marker in MARKERS):
+            if not any(matches(message, fault) for fault in faults):
                 first_line = message.strip().splitlines()[0] if message.strip() else "(no message)"
                 return False, f"{name} failed with something else: {first_line}"
             failed.append(name)
@@ -69,7 +94,8 @@ def verdict(path):
     if counters.get("failed") != str(len(failed)):
         return False, f"the summary counts failed={counters.get('failed')}, the results {len(failed)}"
 
-    return True, f"{len(failed)} failed, all with the emulator's dropped connection: " + ", ".join(failed)
+    cause = "an emulator crash" if emulator_crashed else "the emulator's dropped connection"
+    return True, f"{len(failed)} failed, all from {cause}: " + ", ".join(failed)
 
 
 def one_line(text):
@@ -79,10 +105,15 @@ def one_line(text):
 
 
 def main(argv):
-    if len(argv) != 2:
-        print("usage: trx-only-connection-errors.py <file.trx>", file=sys.stderr)
+    args = argv[1:]
+    emulator_crashed = False
+    if args[:1] == ["--emulator-crashed"]:
+        emulator_crashed = True
+        args = args[1:]
+    if len(args) != 1:
+        print("usage: trx-only-connection-errors.py [--emulator-crashed] <file.trx>", file=sys.stderr)
         return 2
-    retry, reason = verdict(argv[1])
+    retry, reason = verdict(args[0], emulator_crashed)
     print(one_line(reason))
     return 0 if retry else 1
 

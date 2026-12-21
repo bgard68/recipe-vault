@@ -204,8 +204,8 @@ jobs:
             exclude: EmulatorLargeBatch!=true
             only: ''
             non-blocking: false
-            # One retry of a batch that failed only on the emulator's dropped connection (see the
-            # script). Owner's choice, 2026-12-21, on the senior reviewers' recommendation.
+            # One retry of a batch that failed only from an emulator fault: its dropped connection,
+            # or a crash Docker reports (see the script). Owner's choice, 2026-12-21.
             retry: '1'
             logs: cosmos-test-logs
           - name: large batch, non-blocking
@@ -246,7 +246,7 @@ jobs:
         run: dotnet build server/tests/RecipeVault.CosmosTests --no-restore -c Release -warnaserror
 
       # The rule that decides when a batch may be retried (scripts/trx-only-connection-errors.py),
-      # tested before it is trusted: only dropped connections retry, every other failure does not.
+      # tested before it is trusted: only emulator faults retry, every other failure does not.
       - name: Test the retry rule
         run: python3 -I scripts/test_trx_only_connection_errors.py
 
@@ -254,7 +254,8 @@ jobs:
       # run crashes the emulator itself (see the script). The script starts the emulator (pinned
       # by digest there) with the key generated above, prints its log and state for any failed
       # batch, and fails if any batch fails or a named batch runs no tests. In the blocking check,
-      # a batch whose only failures are the emulator's dropped connection runs once more first.
+      # a batch whose only failures come from an emulator fault (a dropped connection, or a
+      # crash that Docker reports) runs once more first.
       - name: Test (Cosmos DB emulator, in batches)
         run: bash scripts/cosmos-tests-in-batches.sh
         env:

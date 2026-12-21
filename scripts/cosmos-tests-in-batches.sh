@@ -24,8 +24,10 @@
 #
 # Retry: with COSMOS_RETRY_CONNECTION_ERRORS=1 (CI's blocking check sets it; nothing else does),
 # a named batch that failed is run once more, on a fresh emulator, ONLY when every failed test
-# failed with the emulator's dropped connection (HttpIOException, ResponseEnded), read from the
-# batch's .trx by scripts/trx-only-connection-errors.py. Any other failure fails at once, and a
+# failed from an emulator fault, read from the batch's .trx by scripts/trx-only-connection-errors.py:
+# the emulator's dropped connection (HttpIOException, ResponseEnded), or, when Docker reports the
+# emulator container exited or dead after the batch (it crashed), the lost and refused
+# connections a crash leaves behind. Any other failure fails at once, and a
 # retry that fails fails the run. Every test still runs with every assertion; the retry runs the
 # whole batch again and must pass all of it. Each retry prints a warning (and a line in the job
 # summary) and keeps both attempts' logs, the second as <n>-<batch>-retry.*, so how often it
@@ -95,9 +97,11 @@ batch_base() {
   echo "$1-${2//[^A-Za-z0-9]/+}${3:-}"
 }
 
-# Runs one filter against a fresh emulator; prints "<total> <exit code>". Keeps all its logs.
+# Runs one filter against a fresh emulator; prints "<total> <exit code> <crashed>", where crashed
+# is 1 when Docker reports the emulator container exited or dead once the tests are done (it
+# should still be running), else 0. Keeps all its logs.
 run_batch() {
-  local number="$1" name="$2" filter="$3" suffix="${4:-}" base status total
+  local number="$1" name="$2" filter="$3" suffix="${4:-}" base status total state crashed=0
   base="$(batch_base "$number" "$name" "$suffix")"
   echo "==> Batch: $name (logs: $LOG_DIR/$base.*)" >&2
   start_emulator
@@ -113,6 +117,10 @@ run_batch() {
   # "Total tests: N" at normal verbosity ("Total: N" at the default); no line means 0, which fails.
   total="$(grep -oE 'Total( tests)?: +[0-9]+' "$LOG_DIR/$base.log" | grep -oE '[0-9]+' | tail -1 || true)"
   emulator_evidence >"$LOG_DIR/$base-emulator.log" 2>&1
+  # From Docker itself, never from the emulator's log text, which the emulator writes. If inspect
+  # fails the container is gone for another reason; that is not counted as a crash.
+  state="$(docker inspect --format '{{.State.Status}}' "$CONTAINER" 2>/dev/null || echo unknown)"
+  case "$state" in exited|dead) crashed=1 ;; esac
   if [ "$status" -ne 0 ]; then
     echo "::group::Emulator log and state ($base)" >&2
     tail -n 400 "$LOG_DIR/$base-emulator.log" >&2
@@ -120,7 +128,7 @@ run_batch() {
   fi
   # The container may already be gone; removing it is cleanup only, so a failure is not an error.
   docker rm --force "$CONTAINER" >/dev/null 2>&1 || true
-  echo "${total:-0} $status"
+  echo "${total:-0} $status $crashed"
 }
 
 # python3 on GitHub's runners; on Windows python3 can be a Store stub that only prints a message.
@@ -138,18 +146,19 @@ python_command() {
 # run_batch, plus the one retry described at the top. Prints "<total> <exit code>" of the attempt
 # that counts: the retry's, when there was one.
 run_batch_with_retry() {
-  local number="$1" name="$2" filter="$3" total status trx python reason
-  read -r total status < <(run_batch "$number" "$name" "$filter")
+  local number="$1" name="$2" filter="$3" total status crashed trx python reason crash_flag=()
+  read -r total status crashed < <(run_batch "$number" "$name" "$filter")
   if [ "$status" -ne 0 ] && [ "$total" -gt 0 ] && [ "${COSMOS_RETRY_CONNECTION_ERRORS:-}" = 1 ]; then
     trx="$LOG_DIR/$(batch_base "$number" "$name").trx"
+    [ "$crashed" = 1 ] && crash_flag=(--emulator-crashed)
     if ! python="$(python_command)"; then
       echo "::error::Batch '$name' failed and Python 3.8+ is not available to check whether a retry is allowed; not retrying." >&3
-    elif reason="$("$python" -I "$(dirname "$0")/trx-only-connection-errors.py" "$trx")"; then
-      echo "::warning::Batch '$name' failed only on the emulator's dropped connection ($reason). Running it once more on a fresh emulator; the first attempt's logs are kept." >&3
+    elif reason="$("$python" -I "$(dirname "$0")/trx-only-connection-errors.py" "${crash_flag[@]}" "$trx")"; then
+      echo "::warning::Batch '$name' failed only from an emulator fault ($reason). Running it once more on a fresh emulator; the first attempt's logs are kept." >&3
       if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
         echo "- Retried Cosmos DB batch \`$name\` once: $reason" >>"$GITHUB_STEP_SUMMARY"
       fi
-      read -r total status < <(run_batch "$number" "$name" "$filter" "-retry")
+      read -r total status crashed < <(run_batch "$number" "$name" "$filter" "-retry")
       echo "    $name (retry): $total tests, exit $status" >&3
     else
       echo "    $name: not retried ($reason)" >&3
@@ -162,7 +171,7 @@ failed=0
 sum=0
 
 if [ -n "${COSMOS_TEST_ONLY:-}" ]; then
-  read -r total status < <(run_batch 1 "only $COSMOS_TEST_ONLY" "Category=CosmosEmulator&($COSMOS_TEST_ONLY)")
+  read -r total status _ < <(run_batch 1 "only $COSMOS_TEST_ONLY" "Category=CosmosEmulator&($COSMOS_TEST_ONLY)")
   echo "    only $COSMOS_TEST_ONLY: $total tests, exit $status"
   if [ "$total" -eq 0 ]; then
     echo "::error::'$COSMOS_TEST_ONLY' selected no tests; was the trait renamed?"

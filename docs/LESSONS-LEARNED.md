@@ -254,6 +254,13 @@ guessing.
   once more on a fresh emulator. The decision is read from the `.trx`, not the console, and its
   rule has its own tests. Any other failure still fails at once; each retry is a warning, and
   both attempts' logs are kept.
+- **Then a crash reached it:** on PR #15 (Actions run 50784888776) the emulator died mid-batch
+  ("Last Chance", container exit code 1, memory not exhausted). The test running then lost its
+  SSL connection and the six after it got "connection refused"; the retry did not cover that,
+  and a manual re-run passed. With the owner's approval the retry now also covers a crash, but
+  only when Docker itself reports the emulator container exited or dead after the batch (never
+  from the emulator's own log), and only if every failed test failed on one of those
+  connection errors. An assertion failure before the crash still fails at once.
 
 ### 20. A log file name made the test run skip every test
 
