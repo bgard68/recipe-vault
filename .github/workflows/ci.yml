@@ -1,12 +1,26 @@
 name: CI
 
-# The gate. Runs on every push and pull request to main, and is also called by both deploy
+# The gate. Runs on every push and pull request to main that changes more than docs (see the
+# paths-ignore below), and is also called by both deploy
 # workflows (workflow_call) so "the build passed" means the same thing everywhere.
 on:
+  # Not for changes that ship nothing and test nothing: docs, the licence, .gitignore. A push that
+  # touches any other file still runs every job. The deploys call this workflow directly
+  # (workflow_call), so their gate is unaffected.
   push:
     branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'LICENSE'
+      - '.gitignore'
   pull_request:
     branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'LICENSE'
+      - '.gitignore'
   workflow_call:
 
 permissions:
