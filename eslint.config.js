@@ -5,12 +5,19 @@
 // comment giving the reason.
 import tseslint from 'typescript-eslint';
 
+//
+// The browser E2E tests (e2e/, playwright.config.ts) get the same rules. There a missing
+// `await` on a Playwright `expect` is a test that can never fail, so no-floating-promises
+// matters as much as in src/.
+const E2E_TS = ['e2e/**/*.ts', 'playwright.config.ts'];
+
 export default tseslint.config(
   {
-    ignores: ['dist/**', 'node_modules/**', 'server/**'],
+    // Playwright's outputs (traces, screenshots, the HTML report) are generated, not source.
+    ignores: ['dist/**', 'node_modules/**', 'server/**', 'test-results/**', 'playwright-report/**'],
   },
   {
-    files: ['src/**/*.{ts,tsx}'],
+    files: ['src/**/*.{ts,tsx}', ...E2E_TS, 'e2e/**/*.mjs'],
     languageOptions: {
       parser: tseslint.parser,
     },
@@ -26,6 +33,26 @@ export default tseslint.config(
     languageOptions: {
       parserOptions: {
         projectService: true,
+        tsconfigRootDir: import.meta.dirname,
+      },
+    },
+    rules: {
+      '@typescript-eslint/no-floating-promises': 'error',
+      '@typescript-eslint/no-misused-promises': 'error',
+    },
+    plugins: { '@typescript-eslint': tseslint.plugin },
+  },
+  // The same type-aware rules over the E2E TypeScript (e2e/tsconfig.json). playwright.config.ts
+  // sits at the root, outside the root tsconfig.json (which is src/ only), so it is typed with
+  // e2e/tsconfig.json too.
+  {
+    files: E2E_TS,
+    languageOptions: {
+      parserOptions: {
+        projectService: {
+          allowDefaultProject: ['playwright.config.ts'],
+          defaultProject: 'e2e/tsconfig.json',
+        },
         tsconfigRootDir: import.meta.dirname,
       },
     },

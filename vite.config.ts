@@ -24,7 +24,10 @@ export default defineConfig({
     },
     proxy: {
       '/api': {
-        target: 'http://127.0.0.1:7071',
+        // The E2E run (playwright.config.ts) starts its own API on another port, so it never
+        // touches the API, or the data, of a developer's running `npm run dev`. Dev server only:
+        // the production build has no proxy.
+        target: process.env.RECIPE_VAULT_DEV_API_TARGET || 'http://127.0.0.1:7071',
         changeOrigin: true,
       },
     },

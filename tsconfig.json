@@ -14,7 +14,10 @@
     "strict": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true,
-    "noFallthroughCasesInSwitch": true
+    "noFallthroughCasesInSwitch": true,
+    // No global @types: @types/node is installed for the E2E tests (e2e/tsconfig.json), and
+    // browser code must not type-check against Node globals such as process.
+    "types": []
   },
   "include": ["src"]
 }

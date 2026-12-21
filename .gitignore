@@ -4,6 +4,10 @@ node_modules
 # Build outputs
 dist
 
+# Playwright E2E outputs (traces, screenshots, HTML report)
+test-results
+playwright-report
+
 # Local data, environment overrides, keys & certificates
 .env
 .env.*

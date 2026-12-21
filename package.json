@@ -8,9 +8,10 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p e2e",
     "lint": "eslint --max-warnings 0 .",
     "test": "node --import ./test/support/register.mjs --test \"test/**/*.test.mjs\"",
+    "test:e2e": "playwright test",
     "api:start": "dotnet run --project server/src/RecipeVault.WebApi",
     "api:test": "dotnet test server/RecipeVault.slnx",
     "swa:start": "npx @azure/static-web-apps-cli start"
@@ -23,8 +24,10 @@
   },
   "devDependencies": {
     "@happy-dom/global-registrator": "21.0.4",
+    "@playwright/test": "1.66.1",
     "@testing-library/dom": "10.4.2",
     "@testing-library/react": "16.3.3",
+    "@types/node": "22.20.8",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
