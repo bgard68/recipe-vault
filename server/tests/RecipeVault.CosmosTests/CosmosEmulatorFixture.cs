@@ -47,6 +47,9 @@ public sealed class CosmosEmulatorFixture : IAsyncLifetime
 
     private CosmosClient? _client;
     private Database? _database;
+    private Uri? _endpoint;
+    private string? _key;
+    private readonly List<CosmosClient> _extraClients = [];
 
     public Container Container { get; private set; } = null!;
 
@@ -55,6 +58,21 @@ public sealed class CosmosEmulatorFixture : IAsyncLifetime
     public CosmosRecipeRepository Repository(TimeProvider? clock = null) => new(Container, clock ?? TimeProvider.System);
 
     public CosmosIdempotencyStore IdempotencyStore() => new(Container);
+
+    /// <summary>
+    /// A repository on this run's container through its own client, with <paramref name="handler"/>
+    /// first in the request pipeline: for tests that need the store to answer in a way the
+    /// emulator cannot be made to on demand, such as a 408. The client is disposed with the fixture.
+    /// </summary>
+    public CosmosRecipeRepository RepositoryWith(RequestHandler handler)
+    {
+        ArgumentNullException.ThrowIfNull(handler);
+        var options = ClientOptions(_endpoint!.Host);
+        options.CustomHandlers.Insert(0, handler);
+        var client = new CosmosClient(_endpoint.AbsoluteUri, _key!, options);
+        _extraClients.Add(client);
+        return new(client.GetContainer(DatabaseId, ContainerId), TimeProvider.System);
+    }
 
     public async Task InitializeAsync()
     {
@@ -75,7 +93,9 @@ public sealed class CosmosEmulatorFixture : IAsyncLifetime
             throw new InvalidOperationException($"{EndpointVariable} must be an absolute https URL, such as {DefaultEndpoint}.{Environment.NewLine}{HowToRun}");
         }
 
-        _client = new CosmosClient(endpoint.AbsoluteUri, key.Trim(), ClientOptions(endpoint.Host));
+        _endpoint = endpoint;
+        _key = key.Trim();
+        _client = new CosmosClient(endpoint.AbsoluteUri, _key, ClientOptions(endpoint.Host));
         Container = await ProvisionWhenReadyAsync(_client, endpoint);
     }
 
@@ -90,6 +110,11 @@ public sealed class CosmosEmulatorFixture : IAsyncLifetime
         }
         finally
         {
+            foreach (var client in _extraClients)
+            {
+                client.Dispose();
+            }
+
             _client?.Dispose();
         }
     }
