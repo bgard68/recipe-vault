@@ -1,11 +1,14 @@
 name: CI
 
-# The gate. Runs on every push and pull request to main that changes more than docs (see the
-# paths-ignore below), and is also called by both deploy
+# The gate. Runs on every push and pull request to main that changes something it builds or
+# tests (see the paths-ignore below), and is also called by both deploy
 # workflows (workflow_call) so "the build passed" means the same thing everywhere.
 on:
-  # Not for changes that ship nothing and test nothing: docs, the licence, .gitignore. A push that
-  # touches any other file still runs every job. The deploys call this workflow directly
+  # Not for changes that nothing here builds or tests: docs, the licence, .gitignore, the Bicep
+  # templates, the PowerShell setup scripts, local-only config, and the other workflows (CodeQL
+  # scans those, and a deploy workflow runs this one itself when it runs). The .sh script and
+  # this file are not skipped: the cosmos job runs the one, and the other is the gate. A push
+  # that touches any other file still runs every job. The deploys call this workflow directly
   # (workflow_call), so their gate is unaffected.
   push:
     branches: [main]
@@ -14,6 +17,18 @@ on:
       - 'docs/**'
       - 'LICENSE'
       - '.gitignore'
+      - 'infra/**'
+      - 'scripts/*.ps1'
+      - '.env.example'
+      - 'swa-cli.config.json'
+      - '.github/dependabot.yml'
+      - '.github/workflows/codeql.yml'
+      - '.github/workflows/cosmos-soak.yml'
+      - '.github/workflows/dependency-review.yml'
+      - '.github/workflows/deploy-api.yml'
+      - '.github/workflows/deploy-web.yml'
+      - '.github/workflows/keep-warm.yml'
+      - '.github/workflows/secret-scan.yml'
   pull_request:
     branches: [main]
     paths-ignore:
@@ -21,6 +36,18 @@ on:
       - 'docs/**'
       - 'LICENSE'
       - '.gitignore'
+      - 'infra/**'
+      - 'scripts/*.ps1'
+      - '.env.example'
+      - 'swa-cli.config.json'
+      - '.github/dependabot.yml'
+      - '.github/workflows/codeql.yml'
+      - '.github/workflows/cosmos-soak.yml'
+      - '.github/workflows/dependency-review.yml'
+      - '.github/workflows/deploy-api.yml'
+      - '.github/workflows/deploy-web.yml'
+      - '.github/workflows/keep-warm.yml'
+      - '.github/workflows/secret-scan.yml'
   workflow_call:
 
 permissions:

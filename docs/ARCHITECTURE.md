@@ -265,7 +265,10 @@ to rotate.
 | --- | --- |
 | API code (`server/`, not tests or docs) | CI, then Deploy API if it passes |
 | Web code (`src/`, `public/`, build files) | CI, then Deploy web if it passes |
-| Docs, `LICENSE`, `.gitignore` | Secret scan only (a pull request also gets dependency review) |
+| Docs, `LICENSE`, `.gitignore` | Secret scan only |
+| `infra/`, PowerShell scripts, local-only config, `dependabot.yml` | Secret scan only (nothing builds or tests them) |
+| `scripts/cosmos-tests-in-batches.sh` | CI and secret scan (CodeQL does not scan shell) |
+| A workflow other than CI | CodeQL and secret scan; a deploy workflow also runs that deploy, which runs CI first |
 
 Both deploys run in the `production` environment, which only `main` can deploy from. There is
 no manual approval step. Setup and the workflows are in [setup.md](setup.md).

@@ -336,8 +336,13 @@ guessing.
   never checked against the same rule when workflows changed.
 - **Fix:** CI skips changes that touch only Markdown, `docs/`, `LICENSE` or `.gitignore`
   (`2d32671`). The secret scan still runs on every push.
+- **It happened again:** a commit that changed docs, a Bicep comment and two PowerShell messages
+  ran full CI and CodeQL, because "docs" had been read narrowly. CI and CodeQL now also skip
+  `infra/`, the PowerShell scripts, local-only config and (for CI) the other workflows, and
+  dependency review runs only when a package file or workflow changes.
 - **Prevention:** any workflow change now gets every workflow's triggers checked, not only the
-  one being edited.
+  one being edited, and before each commit the changed paths are checked against what they will
+  trigger.
 
 ### 31. Line endings changed whole files
 

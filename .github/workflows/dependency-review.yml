@@ -1,14 +1,21 @@
 name: Dependency review
 
 # Refuses a pull request that ADDS a vulnerable dependency, while the change is still a
-# proposal rather than something already on main. Covers both npm projects (/ and /api) and
-# the Actions these workflows consume.
+# proposal rather than something already on main. Covers the npm project, the .NET projects
+# and the Actions these workflows consume.
 #
 # Pull requests only, by design: the action diffs a base against a head, so there is nothing
-# for it to compare on a push.
+# for it to compare on a push. Only when a dependency can change: a pull request that touches
+# none of these files adds none.
 on:
   pull_request:
     branches: [main]
+    paths:
+      - 'package.json'
+      - 'package-lock.json'
+      - 'server/**/*.csproj'
+      - 'server/global.json'
+      - '.github/workflows/**'
 
 permissions:
   contents: read

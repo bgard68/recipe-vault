@@ -1,18 +1,32 @@
 name: CodeQL
 
 on:
+  # Skips changes with no C#, JavaScript/TypeScript or workflow code to scan: docs, the licence,
+  # .gitignore, the Bicep templates, the scripts (PowerShell and shell) and local-only config.
   push:
     branches: [main]
     paths-ignore:
       - '**.md'
+      - 'docs/**'
       - 'LICENSE'
       - '.gitignore'
+      - 'infra/**'
+      - 'scripts/**'
+      - '.env.example'
+      - 'swa-cli.config.json'
+      - '.github/dependabot.yml'
   pull_request:
     branches: [main]
     paths-ignore:
       - '**.md'
+      - 'docs/**'
       - 'LICENSE'
       - '.gitignore'
+      - 'infra/**'
+      - 'scripts/**'
+      - '.env.example'
+      - 'swa-cli.config.json'
+      - '.github/dependabot.yml'
   schedule:
     - cron: "13 7 * * 1"
   # On demand, with no paths-ignore: a manual run is an explicit request for a full scan.
