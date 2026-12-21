@@ -84,7 +84,7 @@ no credentials).
 
 | Task | Command |
 | --- | --- |
-| Install | `npm install` |
+| Install (Node 24 or later; CI and the web deploy use Node 26) | `npm install` |
 | Run the web app | `npm run dev` |
 | Run the local API (.NET 11 SDK) | `npm run api:start` (listens on `http://localhost:7071`) |
 | Build | `npm run build` |

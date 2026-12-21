@@ -86,8 +86,8 @@ jobs:
       - name: Lint
         run: npm run lint
 
-      # Node's built-in test runner over the frontend's pure modules. It imports the .ts
-      # sources directly, which needs Node 22.18+ (type stripping on by default).
+      # Node's built-in test runner over the frontend's pure modules. test/support/tsLoader.mjs
+      # transpiles the .ts and .tsx sources with the project's TypeScript compiler.
       - name: Test
         run: npm test
 
