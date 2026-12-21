@@ -123,7 +123,7 @@ Each rule is also run against code that breaks it, to prove the check can fail.
 | Frontend | lint, web tests, type-check, build, and a check that the production bundle has no test path | Yes |
 | API | build (warnings are errors) and the unit and API tests | Yes |
 | Browser E2E | Playwright | Yes; gates both deploys |
-| Cosmos DB, blocking | 99 emulator tests, in batches on fresh emulators; a batch that failed only from an emulator fault (a dropped connection, or a crash Docker reports) runs once more. First, 23 tests of that retry rule | Yes; gates Deploy API |
+| Cosmos DB, blocking | 99 emulator tests, in batches on fresh emulators; a batch that failed only from an emulator fault (a dropped connection, a thrown 408 timeout, or a crash Docker reports) runs once more. First, 27 tests of that retry rule | Yes; gates Deploy API |
 | Cosmos DB, large batch | the 2 `EmulatorLargeBatch` tests | No: reports only |
 | Decide what to deploy | the tests of the deploy rule (`scripts/test_deploy_targets.py`), then, on `main`, which part to deploy | Yes |
 

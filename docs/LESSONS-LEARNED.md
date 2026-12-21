@@ -263,6 +263,12 @@ guessing.
   only when Docker itself reports the emulator container exited or dead after the batch (never
   from the emulator's own log), and only if every failed test failed on one of those
   connection errors. An assertion failure before the crash still fails at once.
+- **Then the 408 again:** on 2026-12-21 the senior reviewers recommended, and the owner approved,
+  that the retry also cover the 408 that failed run 50777740731, matched only as the exception the
+  Cosmos client throws (`CosmosException ... RequestTimeout (408)`). A test that reads a 408
+  status and asserts on it is still a failure: `Cosmos_itself_refuses_that_batch` got one in a
+  local run that day and is NOT covered. Moving it to the non-blocking job was held back under
+  the owner's rule not to weaken tests: it would loosen the gate on an unchanged test.
 
 ### 20. A log file name made the test run skip every test
 

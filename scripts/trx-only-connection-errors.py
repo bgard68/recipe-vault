@@ -1,12 +1,18 @@
 """Says whether a failed Cosmos DB test batch failed ONLY because of the emulator, not the code.
 
 scripts/cosmos-tests-in-batches.sh calls this on a failed batch's .trx file, and re-runs the batch
-once, on a fresh emulator, only when this exits 0. Two emulator faults are recognised:
+once, on a fresh emulator, only when this exits 0. Three emulator faults are recognised:
 
 1. A dropped connection. The Linux emulator sometimes closes a connection mid-response on
    GitHub's runners; the client then fails with
        System.Net.Http.HttpIOException : The response ended prematurely. (ResponseEnded)
-2. A crash. The emulator process dies ("Last Chance", container exit code 1). The test running at
+2. A request the emulator timed out (CI run 50777740731, Concurrent_writes_are_all_kept). The
+   Cosmos client throws it, so it reaches the test as an exception, not an assertion:
+       Microsoft.Azure.Cosmos.CosmosException : Response status code does not indicate success:
+           RequestTimeout (408)
+   A test that READS a 408 status and asserts on it fails with an assertion message instead
+   ("Expected: ... Actual: RequestTimeout"), which this never matches: that stays a failure.
+3. A crash. The emulator process dies ("Last Chance", container exit code 1). The test running at
    that moment loses its connection, and every later test cannot connect at all:
        HttpRequestException : The SSL connection could not be established ...
            IOException : Received an unexpected EOF or 0 bytes from the transport stream.
@@ -45,6 +51,8 @@ ALLOWED_OUTCOMES = {"Passed", "Failed", "NotExecuted"}
 
 # Each fault: every marker must appear in the failed test's error message.
 DROPPED_CONNECTION = ("HttpIOException", "(ResponseEnded)")
+TIMED_OUT = ("Microsoft.Azure.Cosmos.CosmosException",
+             "Response status code does not indicate success: RequestTimeout (408)")
 CRASH_FAULTS = (
     ("HttpRequestException", "The SSL connection could not be established",
      "Received an unexpected EOF or 0 bytes from the transport stream"),
@@ -68,7 +76,7 @@ def verdict(path, emulator_crashed=False):
     if not results:
         return False, "the .trx lists no test results"
 
-    faults = (DROPPED_CONNECTION,) + (CRASH_FAULTS if emulator_crashed else ())
+    faults = (DROPPED_CONNECTION, TIMED_OUT) + (CRASH_FAULTS if emulator_crashed else ())
     failed = []
     for result in results:
         outcome = result.get("outcome", "")
@@ -94,7 +102,7 @@ def verdict(path, emulator_crashed=False):
     if counters.get("failed") != str(len(failed)):
         return False, f"the summary counts failed={counters.get('failed')}, the results {len(failed)}"
 
-    cause = "an emulator crash" if emulator_crashed else "the emulator's dropped connection"
+    cause = "an emulator crash" if emulator_crashed else "the emulator's dropped connection or timeout"
     return True, f"{len(failed)} failed, all from {cause}: " + ", ".join(failed)
 
 

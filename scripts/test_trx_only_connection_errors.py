@@ -1,5 +1,6 @@
 """Tests for trx-only-connection-errors.py: the rule that decides whether CI may retry a Cosmos DB
-test batch. Only a batch whose every failure is the emulator's dropped connection may be retried;
+test batch. Only a batch whose every failure is an emulator fault (a dropped connection, a thrown
+408 timeout, or with a Docker-reported crash the connection errors it leaves) may be retried;
 each case below that must NOT retry is a way a real failure could otherwise be hidden.
 
 Run: python3 scripts/test_trx_only_connection_errors.py   (CI's cosmos job runs it)
@@ -26,6 +27,14 @@ DROPPED = (
     "---- System.Net.Http.HttpIOException : The response ended prematurely. (ResponseEnded)"
 )
 ASSERTION = "Assert.Equal() Failure: Values differ\nExpected: 3\nActual:   2"
+# A request the emulator timed out, thrown by the Cosmos client (from CI run 50777740731).
+TIMED_OUT = (
+    "RecipeVault.Application.Recipes.RecipeStoreException : The recipe store is unavailable.\n"
+    "---- Microsoft.Azure.Cosmos.CosmosException : Response status code does not indicate success: "
+    'RequestTimeout (408); Substatus: 0; Reason: ({"code":"RequestTimeout"})'
+)
+# A test that read a 408 status and asserted on it (local run, 2026-12-21): a real failure.
+ASSERTED_408 = "Assert.Equal() Failure: Values differ\nExpected: RequestEntityTooLarge\nActual:   RequestTimeout"
 # What a crashed emulator leaves behind (from CI run 50784888776, PR #15).
 CRASH_SSL = (
     "System.Net.Http.HttpRequestException : The SSL connection could not be established, see inner exception.\n"
@@ -80,7 +89,23 @@ class RetryRule(unittest.TestCase):
     def test_only_dropped_connections_retries(self):
         self.assert_retry(trx([result("A", "Passed"), result("B", "Failed", DROPPED), result("C", "Failed", DROPPED)]))
 
+    def test_a_thrown_emulator_timeout_retries(self):
+        self.assert_retry(trx([result("A", "Passed"), result("B", "Failed", TIMED_OUT), result("C", "Failed", DROPPED)]))
+
     # Everything else does not.
+    def test_an_asserted_408_status_does_not_retry(self):
+        self.assert_no_retry(trx([result("A", "Failed", ASSERTED_408)]), "failed with something else")
+
+    def test_a_timeout_among_real_failures_does_not_retry(self):
+        self.assert_no_retry(
+            trx([result("A", "Failed", TIMED_OUT), result("B", "Failed", ASSERTION)]), "B failed with something else"
+        )
+
+    def test_another_cosmos_status_does_not_retry(self):
+        message = ("Microsoft.Azure.Cosmos.CosmosException : Response status code does not indicate success: "
+                   "ServiceUnavailable (503)")
+        self.assert_no_retry(trx([result("A", "Failed", message)]), "failed with something else")
+
     def test_an_assertion_failure_does_not_retry(self):
         self.assert_no_retry(trx([result("A", "Failed", ASSERTION)]), "failed with something else")
 

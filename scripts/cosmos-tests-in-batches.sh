@@ -25,9 +25,10 @@
 # Retry: with COSMOS_RETRY_CONNECTION_ERRORS=1 (CI's blocking check sets it; nothing else does),
 # a named batch that failed is run once more, on a fresh emulator, ONLY when every failed test
 # failed from an emulator fault, read from the batch's .trx by scripts/trx-only-connection-errors.py:
-# the emulator's dropped connection (HttpIOException, ResponseEnded), or, when Docker reports the
-# emulator container exited or dead after the batch (it crashed), the lost and refused
-# connections a crash leaves behind. Any other failure fails at once, and a
+# the emulator's dropped connection (HttpIOException, ResponseEnded), a request it timed out (the
+# Cosmos client throws RequestTimeout (408); a test asserting on a 408 status is NOT retried),
+# or, when Docker reports the emulator container exited or dead after the batch (it crashed),
+# the lost and refused connections a crash leaves behind. Any other failure fails at once, and a
 # retry that fails fails the run. Every test still runs with every assertion; the retry runs the
 # whole batch again and must pass all of it. Each retry prints a warning (and a line in the job
 # summary) and keeps both attempts' logs, the second as <n>-<batch>-retry.*, so how often it

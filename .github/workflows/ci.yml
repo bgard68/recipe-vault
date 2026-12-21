@@ -251,7 +251,8 @@ jobs:
             only: ''
             non-blocking: false
             # One retry of a batch that failed only from an emulator fault: its dropped connection,
-            # or a crash Docker reports (see the script). Owner's choice, 2026-12-21.
+            # a thrown 408 timeout, or a crash Docker reports (see the script). Owner's choice,
+            # 2026-12-21.
             retry: '1'
             logs: cosmos-test-logs
           - name: large batch, non-blocking
@@ -300,8 +301,8 @@ jobs:
       # run crashes the emulator itself (see the script). The script starts the emulator (pinned
       # by digest there) with the key generated above, prints its log and state for any failed
       # batch, and fails if any batch fails or a named batch runs no tests. In the blocking check,
-      # a batch whose only failures come from an emulator fault (a dropped connection, or a
-      # crash that Docker reports) runs once more first.
+      # a batch whose only failures come from an emulator fault (a dropped connection, a thrown
+      # 408 timeout, or a crash that Docker reports) runs once more first.
       - name: Test (Cosmos DB emulator, in batches)
         run: bash scripts/cosmos-tests-in-batches.sh
         env:
