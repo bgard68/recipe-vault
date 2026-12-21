@@ -8,6 +8,26 @@
 /** Attempts in total, the first one included. */
 export const MAX_ATTEMPTS = 3;
 
+/**
+ * How long one attempt of an API request may go unanswered before it is aborted and counts as a
+ * network failure (retried when the method allows, see shouldRetry). Without it a hung request
+ * held the recipe form in "Saving..." with every way out disabled.
+ *
+ * 30 s matches the health probe's API_PROBE_TIMEOUT_MS (apiWakeup.ts). The API can sleep and
+ * take up to API_WAKE_BUDGET_MS (90 s) to wake: the sign-in wake-up wait has its own probe loop
+ * and does not use this limit, and a request that hits a sleeping API later is covered by the
+ * retries, since MAX_ATTEMPTS attempts of 30 s span the 90 s budget. A request that cannot be
+ * retried (an unkeyed POST) should pass the whole wake budget as its own limit instead.
+ *
+ * Known limit, accepted: a keyed import (or create) that the server takes over 30 s to finish
+ * times out on the client while the server keeps working. The retry carries the same
+ * Idempotency-Key, so the server answers 409 "still running" rather than importing twice, and
+ * 409 on a keyed POST is itself retried. If every attempt is used up first, the user sees
+ * STILL_SAVING_MESSAGE ("Still saving - refresh in a few seconds to check"), which is true:
+ * nothing is lost or duplicated, and a refresh shows the result.
+ */
+export const API_ATTEMPT_TIMEOUT_MS = 30_000;
+
 /** The longest server-requested wait honoured. A longer Retry-After means give up now. */
 export const MAX_RETRY_AFTER_MS = 10_000;
 

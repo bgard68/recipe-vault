@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { loadRecipes } from '../api/recipesApi';
+import { RecipeVersions } from '../api/recipeVersions';
 import { errorMessage, isSessionExpired, reportError } from '../utils/errors';
 import type { AuthSessionState, Recipe, StorageMode } from '../types/recipe';
 
@@ -10,9 +11,15 @@ interface UseRecipesOptions {
   setAlertMessage: (message: string | null) => void;
   changeSession: (next: AuthSessionState | null) => void;
   captureSession: () => () => boolean;
+  /** Replaceable for tests; production loads through the API client. */
+  load?: typeof loadRecipes;
 }
 
-/** The signed-in user's recipe list: loading it whenever the session changes, and its state. */
+/**
+ * The signed-in user's recipe list: loading it whenever the session changes, and its state.
+ * Also owns `versions`, each recipe's entity tag as last read, which the mutation hooks send
+ * back in If-Match and update from every response.
+ */
 export function useRecipes({
   authReady,
   session,
@@ -20,10 +27,14 @@ export function useRecipes({
   setAlertMessage,
   changeSession,
   captureSession,
+  load = loadRecipes,
 }: UseRecipesOptions) {
   const [recipes, setRecipes] = useState<Recipe[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  // Not React state: nothing renders from it, and every handler must see the latest versions at
+  // once, not after a re-render. One instance for the life of the hook.
+  const [versions] = useState(() => new RecipeVersions());
 
   // Bumped on every recipe load, so only the newest load updates the list.
   const loadSeq = useRef(0);
@@ -36,8 +47,9 @@ export function useRecipes({
       setLoading(true);
       setLoadError(null);
       try {
-        const res = await loadRecipes(mode);
+        const res = await load(mode);
         if (!isCurrent()) return;
+        versions.replaceAll(res.etags);
         setRecipes(res.recipes);
         setStorageMode(res.storage);
       } catch (err) {
@@ -46,6 +58,7 @@ export function useRecipes({
         if (isSessionExpired(err)) {
           // Only a 401 means the sign-in is no longer valid.
           changeSession(null);
+          versions.clear();
           setRecipes([]);
           setAlertMessage('Your session expired. Please sign in again.');
         } else {
@@ -57,25 +70,27 @@ export function useRecipes({
         if (isCurrent()) setLoading(false);
       }
     },
-    [captureSession, changeSession, setAlertMessage, setStorageMode]
+    [captureSession, changeSession, setAlertMessage, setStorageMode, load, versions]
   );
 
   useEffect(() => {
     if (!authReady) return;
     if (!session) {
+      versions.clear();
       setRecipes([]);
       setLoading(false);
       return;
     }
     // fetchUserRecipes catches and reports every error itself.
     void fetchUserRecipes(session.storage);
-  }, [authReady, session?.userId, session?.storage, fetchUserRecipes]);
+  }, [authReady, session?.userId, session?.storage, fetchUserRecipes, versions]);
 
   /** Empties the list on sign-out, before the session itself is dropped. */
   const clearRecipes = () => {
+    versions.clear();
     setRecipes([]);
     setLoadError(null);
   };
 
-  return { recipes, setRecipes, loading, loadError, fetchUserRecipes, clearRecipes };
+  return { recipes, setRecipes, versions, loading, loadError, fetchUserRecipes, clearRecipes };
 }

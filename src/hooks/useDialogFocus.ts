@@ -9,6 +9,11 @@ const FOCUSABLE_SELECTOR = [
   '[tabindex]:not([tabindex="-1"])',
 ].join(',');
 
+// The panels of the open dialogs, oldest first. Only the newest one traps Tab: a dialog opened
+// on top of another (the save-conflict dialog over the recipe form) would otherwise have both
+// traps pulling focus, each into its own panel.
+const openPanels: HTMLElement[] = [];
+
 function visibleFocusables(panel: HTMLElement): HTMLElement[] {
   return Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
     (el) => el.getClientRects().length > 0
@@ -22,7 +27,8 @@ function visibleFocusables(panel: HTMLElement): HTMLElement[] {
  * it: without this, Tab walks out of the dialog into controls the user cannot see, and on
  * close focus drops to <body>, losing the user's place. This hook:
  * - moves focus into the panel on open (leaving an autoFocus child alone),
- * - keeps Tab / Shift+Tab cycling inside the panel,
+ * - keeps Tab / Shift+Tab cycling inside the panel (only the most recently opened dialog's
+ *   panel, when one dialog opens over another),
  * - returns focus to the element that opened the dialog when it closes.
  *
  * The panel element should have tabIndex={-1} so it can take focus when it has no controls.
@@ -52,8 +58,10 @@ export function useDialogFocus(panelRef: RefObject<HTMLElement | null>): void {
       panel.focus();
     }
 
+    openPanels.push(panel);
+
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Tab') return;
+      if (e.key !== 'Tab' || openPanels[openPanels.length - 1] !== panel) return;
       const focusables = visibleFocusables(panel);
       if (focusables.length === 0) {
         e.preventDefault();
@@ -80,6 +88,8 @@ export function useDialogFocus(panelRef: RefObject<HTMLElement | null>): void {
     document.addEventListener('keydown', onKeyDown);
     return () => {
       document.removeEventListener('keydown', onKeyDown);
+      const index = openPanels.lastIndexOf(panel);
+      if (index !== -1) openPanels.splice(index, 1);
       if (opener?.isConnected) opener.focus();
     };
   }, [panelRef, opener]);

@@ -1,6 +1,7 @@
 import { useRef, useState, type ChangeEvent, type Dispatch, type SetStateAction } from 'react';
 import { newIdempotencyKey } from '../api/idempotencyKey';
 import { importRecipes } from '../api/recipesApi';
+import type { RecipeVersions } from '../api/recipeVersions';
 import { errorMessage, isKeyedSaveStillRunning, reportError, STILL_SAVING_MESSAGE } from '../utils/errors';
 import type { Recipe, RecipeInput, StorageMode } from '../types/recipe';
 
@@ -10,6 +11,8 @@ interface UseImportExportOptions {
   captureSession: () => () => boolean;
   notify: (message: string) => void;
   setRecipes: Dispatch<SetStateAction<Recipe[]>>;
+  /** Each recipe's version; imported recipes are recorded here. */
+  versions: RecipeVersions;
 }
 
 /** Exporting the list as a JSON backup, and importing one through a hidden file input. */
@@ -19,6 +22,7 @@ export function useImportExport({
   captureSession,
   notify,
   setRecipes,
+  versions,
 }: UseImportExportOptions) {
   const [importing, setImporting] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -61,8 +65,13 @@ export function useImportExport({
       }
       // One key per file picked, made only if the API is called: every retry of this import
       // carries it, a new pick does not.
-      const created = await importRecipes(list as RecipeInput[], storageMode, () => newIdempotencyKey());
+      const { recipes: created, etags } = await importRecipes(
+        list as RecipeInput[],
+        storageMode,
+        () => newIdempotencyKey()
+      );
       if (!isCurrent()) return;
+      versions.recordEach(created, etags);
       setRecipes((prev) => [...created, ...prev]);
       notify(`Imported ${created.length} recipe${created.length === 1 ? '' : 's'}`);
     } catch (err) {

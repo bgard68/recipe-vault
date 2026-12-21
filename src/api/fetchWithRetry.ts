@@ -2,6 +2,7 @@
 // recipesApi.ts (which reads Vite's import.meta.env and the sign-in state) so the retry loop can
 // be tested with a fake fetch. Authentication, including the 401 token refresh, stays with the
 // caller: a 401 is returned here like any other final response.
+import { RequestTimeoutError } from '../utils/errors.ts';
 import { retryDelayMs, shouldRetry } from './retryPolicy.ts';
 
 export interface RetryRequestOptions {
@@ -14,6 +15,15 @@ export interface RetryRequestOptions {
    * so a refresh does not start a second round of retries.
    */
   maxAttempts?: number;
+  /**
+   * Aborts an attempt that has not finished within this many ms (headers and body together)
+   * and treats it like a network failure: retried when the policy allows, otherwise a
+   * RequestTimeoutError is thrown. Unset means no limit. authenticatedFetchJson sets
+   * API_ATTEMPT_TIMEOUT_MS by default.
+   */
+  attemptTimeoutMs?: number;
+  /** Called with the 1-based attempt number just before each attempt is sent. */
+  onAttempt?: (attempt: number) => void;
 }
 
 /** Replaceable for tests; production uses the globals. */
@@ -77,14 +87,31 @@ export async function fetchWithRetry(
   for (let attempt = 1; ; attempt++) {
     signal?.throwIfAborted();
 
+    // A fresh timer per attempt, so a retry gets the full limit. It is left running after the
+    // response arrives so that it also bounds reading the body; it is never cleared because
+    // AbortSignal.timeout has no clear, and firing after the body is read does nothing.
+    const limit = options.attemptTimeoutMs;
+    const timeout = limit === undefined ? undefined : AbortSignal.timeout(limit);
+    const attemptSignal = timeout && signal ? AbortSignal.any([signal, timeout]) : (timeout ?? signal);
+
     let response: Response;
     try {
-      response = await send(url, { ...init, headers, signal });
+      options.onAttempt?.(attempt);
+      response = await send(url, { ...init, headers, signal: attemptSignal });
     } catch (err) {
       // fetch rejects with a TypeError when no response arrived (offline, DNS, connection
       // reset, CORS failure) and with the signal's reason when the caller aborted. Only the
       // first is a candidate for a retry; an abort, or anything else, is rethrown untouched.
-      if (signal?.aborted || !(err instanceof TypeError)) throw err;
+      // The caller's abort is checked first: it wins even when the attempt timer fired too.
+      if (signal?.aborted) throw err;
+      // The attempt timer fired: no answer in time. The request may have reached the server,
+      // exactly as with a dropped connection, so it is retried by the same rule.
+      if (timeout?.aborted && limit !== undefined) {
+        if (!mayRetry(attempt, { networkError: true })) throw new RequestTimeoutError(limit, err);
+        await sleep(retryDelayMs({ attempt, retryAfterHeader: null, random, now }) ?? 0, signal);
+        continue;
+      }
+      if (!(err instanceof TypeError)) throw err;
       if (!mayRetry(attempt, { networkError: true })) throw err;
       await sleep(retryDelayMs({ attempt, retryAfterHeader: null, random, now }) ?? 0, signal);
       continue;

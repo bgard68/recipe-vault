@@ -7,6 +7,7 @@ import { RecipeFormModal } from './components/RecipeFormModal';
 import { RecipeGrid } from './components/RecipeGrid';
 import { RecipeToolbar } from './components/RecipeToolbar';
 import { RestoreSamplesModal } from './components/RestoreSamplesModal';
+import { SaveConflictDialog } from './components/SaveConflictDialog';
 import { SecurityModal } from './components/SecurityModal';
 import { useImportExport } from './hooks/useImportExport';
 import { useRecipeFilters } from './hooks/useRecipeFilters';
@@ -23,7 +24,7 @@ export function App() {
   const { theme, toggleTheme } = useTheme();
   const auth = useSession({ notify: showToast });
   const { authReady, session, storageMode, captureSession } = auth;
-  const { recipes, setRecipes, loading, loadError, fetchUserRecipes, clearRecipes } = useRecipes(auth);
+  const { recipes, setRecipes, versions, loading, loadError, fetchUserRecipes, clearRecipes } = useRecipes(auth);
   const filters = useRecipeFilters(recipes);
 
   const [showSecurity, setShowSecurity] = useState(false);
@@ -31,12 +32,20 @@ export function App() {
   const [editingRecipe, setEditingRecipe] = useState<Recipe | null>(null);
   const [showForm, setShowForm] = useState(false);
 
-  const recipeContext = { storageMode, captureSession, notify: showToast, setRecipes, setSelectedRecipe };
+  const recipeContext = { storageMode, captureSession, notify: showToast, setRecipes, setSelectedRecipe, versions };
   const mutations = useRecipeMutations(recipeContext);
   const restore = useRestoreSamples(recipeContext);
-  const importExport = useImportExport({ recipes, storageMode, captureSession, notify: showToast, setRecipes });
+  const importExport = useImportExport({
+    recipes,
+    storageMode,
+    captureSession,
+    notify: showToast,
+    setRecipes,
+    versions,
+  });
 
   const openForm = (recipe: Recipe | null) => {
+    mutations.startEditing(recipe);
     setEditingRecipe(recipe);
     setShowForm(true);
   };
@@ -50,6 +59,7 @@ export function App() {
     setSelectedRecipe(null);
     setEditingRecipe(null);
     setShowForm(false);
+    mutations.dismissConflict();
     setShowSecurity(false);
     restore.setShowRestoreSamples(false);
     clearRecipes();
@@ -156,6 +166,16 @@ export function App() {
           saving={mutations.saving}
           onCancel={closeForm}
           onSubmit={(input) => mutations.handleSave(input, editingRecipe, closeForm)}
+        />
+      )}
+
+      {mutations.conflict && (
+        <SaveConflictDialog
+          recipeTitle={mutations.conflict.recipe.title}
+          busy={mutations.resolving}
+          onLoadTheirs={() => void mutations.loadTheirVersion()}
+          onKeepMine={() => void mutations.keepMyChanges()}
+          onDismiss={mutations.dismissConflict}
         />
       )}
 

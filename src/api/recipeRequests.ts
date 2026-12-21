@@ -1,6 +1,7 @@
-// The keyed POSTs that create data, built as plain values. Kept apart from recipesApi.ts (which
-// reads Vite's import.meta.env and the MSAL sign-in state) so a test can check that each one
-// carries its idempotency key.
+// The recipe requests, built as plain values: the keyed POSTs that create data and the
+// conditional PUT and DELETE. Kept apart from recipesApi.ts (which reads Vite's import.meta.env
+// and the MSAL sign-in state) so a test can check that each POST carries its idempotency key and
+// each write its If-Match.
 import type { RecipeInput } from '../types/recipe.ts';
 import type { RetryRequestOptions } from './fetchWithRetry.ts';
 
@@ -17,6 +18,46 @@ export function createRecipeRequest(baseUrl: string, input: RecipeInput, idempot
     init: { method: 'POST', body: JSON.stringify(input) },
     options: { idempotencyKey },
   };
+}
+
+function recipeUrl(baseUrl: string, id: string): string {
+  return `${baseUrl}/api/recipes/${encodeURIComponent(id)}`;
+}
+
+// If-Match makes the write conditional: the API answers 412 when the recipe's version is no
+// longer ifMatch, instead of overwriting someone else's change. When no version is known (an
+// older API that sends none, or browser-preview data) the header is left off and the write is
+// unconditional, as it always was: refusing every write would be worse than the old behaviour.
+function conditionalHeaders(ifMatch: string | undefined): HeadersInit | undefined {
+  return ifMatch ? { 'If-Match': ifMatch } : undefined;
+}
+
+/** PUT /api/recipes/{id}, conditional on ifMatch when a version is known. */
+export function updateRecipeRequest(
+  baseUrl: string,
+  id: string,
+  input: Partial<RecipeInput>,
+  ifMatch: string | undefined
+): ApiRequest {
+  return {
+    url: recipeUrl(baseUrl, id),
+    init: { method: 'PUT', body: JSON.stringify(input), headers: conditionalHeaders(ifMatch) },
+    options: {},
+  };
+}
+
+/** DELETE /api/recipes/{id}, conditional on ifMatch when a version is known. */
+export function deleteRecipeRequest(baseUrl: string, id: string, ifMatch: string | undefined): ApiRequest {
+  return {
+    url: recipeUrl(baseUrl, id),
+    init: { method: 'DELETE', headers: conditionalHeaders(ifMatch) },
+    options: {},
+  };
+}
+
+/** GET /api/recipes/{id}: the recipe as stored now, with its version. */
+export function getRecipeRequest(baseUrl: string, id: string): ApiRequest {
+  return { url: recipeUrl(baseUrl, id), init: { method: 'GET' }, options: {} };
 }
 
 /** POST /api/recipes/import for a backup's recipes. */

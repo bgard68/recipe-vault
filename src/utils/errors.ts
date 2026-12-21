@@ -14,14 +14,55 @@ export function reportError(context: string, err: unknown): void {
   console.error(`[recipe-vault] ${context}:`, err);
 }
 
+/** Extra facts about a failed API call, beyond its status. */
+export interface ApiErrorDetails {
+  /** The response's ETag header: on a 412, the recipe's current version. Null when absent. */
+  etag?: string | null;
+  /**
+   * True when the request was sent more than once (the retry policy resent it). A 412 on a
+   * resent PUT may be caused by our own earlier attempt having been saved.
+   */
+  retried?: boolean;
+}
+
 /** A failed API call, with the HTTP status the API answered. */
 export class ApiError extends Error {
   readonly status: number;
+  readonly etag: string | null;
+  readonly retried: boolean;
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, details: ApiErrorDetails = {}) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
+    this.etag = details.etag ?? null;
+    this.retried = details.retried ?? false;
+  }
+}
+
+/**
+ * True when a PUT or DELETE sent with If-Match was refused because the recipe changed since
+ * that version was read (412 Precondition Failed). err.etag then holds the current version.
+ */
+export function isPreconditionFailed(err: unknown): err is ApiError {
+  return err instanceof ApiError && err.status === 412;
+}
+
+/**
+ * Thrown when an API request got no answer within its time limit, on every attempt the retry
+ * policy allowed. The underlying TimeoutError DOMException is kept as `cause`; this class
+ * exists so the user sees a sentence instead of "signal timed out".
+ */
+export class RequestTimeoutError extends Error {
+  // Declared here because the project's lib is ES2020, whose Error type has no `cause`.
+  readonly cause: unknown;
+
+  constructor(timeoutMs: number, cause: unknown) {
+    super(
+      `The recipe service did not answer within ${Math.round(timeoutMs / 1000)} seconds. Please try again.`
+    );
+    this.name = 'RequestTimeoutError';
+    this.cause = cause;
   }
 }
 

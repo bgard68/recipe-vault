@@ -2,14 +2,21 @@
 // and turns a failed response into an ApiError. Kept apart from recipesApi.ts (which reads
 // Vite's import.meta.env and the MSAL sign-in state) so the 401 resend can be tested with a fake
 // token source and a fake fetch.
-import { ApiError } from '../utils/errors.ts';
+import { ApiError, isDomException, RequestTimeoutError } from '../utils/errors.ts';
 import { fetchWithRetry, type RetryDependencies, type RetryRequestOptions } from './fetchWithRetry.ts';
+import { API_ATTEMPT_TIMEOUT_MS } from './retryPolicy.ts';
 
 export interface AuthenticatedFetchDependencies {
   /** Returns the bearer token, or null when signed out; forceRefresh skips the token cache. */
   getToken: (forceRefresh: boolean) => Promise<string | null>;
   /** Passed through to fetchWithRetry; tests replace fetch and sleep here. */
   retry?: RetryDependencies;
+}
+
+/** A successful response's parsed body and its entity tag (null when it sent none). */
+export interface FetchedJson<T> {
+  body: T;
+  etag: string | null;
 }
 
 /**
@@ -21,29 +28,73 @@ export async function authenticatedFetchJson<T>(
   url: string,
   init: RequestInit | undefined,
   options: RetryRequestOptions,
-  deps: AuthenticatedFetchDependencies,
-  retried = false
+  deps: AuthenticatedFetchDependencies
 ): Promise<T> {
+  return (await authenticatedFetch<T>(url, init, options, deps)).body;
+}
+
+/**
+ * As authenticatedFetchJson, but also returns the response's ETag header, as given by
+ * parseEtag. A failed response throws an ApiError that carries the failure's ETag (on a 412,
+ * the current version) and whether the request had been resent by the retry policy.
+ */
+export async function authenticatedFetch<T>(
+  url: string,
+  init: RequestInit | undefined,
+  options: RetryRequestOptions,
+  deps: AuthenticatedFetchDependencies
+): Promise<FetchedJson<T>> {
+  return await sendAuthenticated<T>(url, init, options, deps, false, false);
+}
+
+/**
+ * refreshed: this is the one resend after a 401, with a freshly fetched token.
+ * resentBefore: the call before the 401 had already sent the request more than once. An
+ * attempt before the 401 may have timed out after being saved, so a 412 on the resend can still
+ * be caused by our own write; ApiError.retried must say so.
+ */
+async function sendAuthenticated<T>(
+  url: string,
+  init: RequestInit | undefined,
+  options: RetryRequestOptions,
+  deps: AuthenticatedFetchDependencies,
+  refreshed: boolean,
+  resentBefore: boolean
+): Promise<FetchedJson<T>> {
   const headers = new Headers(init?.headers);
   if (!headers.has('Content-Type') && init?.body) {
     headers.set('Content-Type', 'application/json');
   }
 
-  const token = await deps.getToken(retried);
+  const token = await deps.getToken(refreshed);
   if (token) {
     headers.set('Authorization', `Bearer ${token}`);
   }
 
+  // Attempts of this call; resentBefore carries the count across the resend after a 401.
+  let attempts = 0;
+  const attemptTimeoutMs = options.attemptTimeoutMs ?? API_ATTEMPT_TIMEOUT_MS;
+  const sendOptions: RetryRequestOptions = {
+    ...options,
+    attemptTimeoutMs,
+    onAttempt: (attempt) => {
+      attempts = attempt;
+      options.onAttempt?.(attempt);
+    },
+  };
+
   // Transient failures are retried inside fetchWithRetry, as retryPolicy.ts allows; a 401 is
   // returned as-is and handled just below, separately from those retries.
-  const response = await fetchWithRetry(url, { ...init, headers }, options, deps.retry);
+  const response = await fetchWithRetry(url, { ...init, headers }, sendOptions, deps.retry);
 
   // Automatically force a silent Entra token refresh once if the API returned 401.
-  if (response.status === 401 && !retried && token) {
+  if (response.status === 401 && !refreshed && token) {
     // One resend with the fresh token, without a second round of retries. The options, and so
     // the idempotency key, are the same: it is still the same user action.
-    return authenticatedFetchJson<T>(url, init, { ...options, maxAttempts: 1 }, deps, true);
+    return sendAuthenticated<T>(url, init, { ...options, maxAttempts: 1 }, deps, true, attempts > 1);
   }
+
+  const etag = parseEtag(response.headers.get('ETag'));
 
   if (!response.ok) {
     let message = `Request failed (${response.status})`;
@@ -52,13 +103,45 @@ export async function authenticatedFetchJson<T>(
       if (err?.error) message = err.error;
     } catch (err) {
       // response.json() throws SyntaxError when the error body is not JSON (for example a
-      // gateway's HTML page) and TypeError when the body stream fails mid-read. The status-code
-      // message set above is still thrown just below, so nothing is lost. Anything else is a
-      // bug and is rethrown.
-      if (!(err instanceof SyntaxError || err instanceof TypeError)) throw err;
+      // gateway's HTML page) and TypeError when the body stream fails mid-read; the attempt's
+      // time limit firing mid-read is a TimeoutError DOMException. The status-code message set
+      // above is still thrown just below, so nothing is lost. Anything else is a bug and is
+      // rethrown.
+      if (!(err instanceof SyntaxError || err instanceof TypeError || isDomException(err, 'TimeoutError'))) {
+        throw err;
+      }
     }
-    throw new ApiError(message, response.status);
+    throw new ApiError(message, response.status, { etag, retried: resentBefore || attempts > 1 });
   }
 
-  return (await response.json()) as T;
+  try {
+    return { body: (await response.json()) as T, etag };
+  } catch (err) {
+    // The attempt's time limit also bounds reading the body (see fetchWithRetry). A body that
+    // stalls past it rejects with a TimeoutError DOMException, reported like any other timeout.
+    // Everything else (a malformed body, a dropped stream) is rethrown unchanged.
+    //
+    // Known limit, accepted: the status line said the write succeeded but its body did not
+    // arrive in time, so a saved PUT is reported as "did not answer". The form stays open with
+    // the edits; pressing Save again sends the version the form opened with, gets a 412 (our own
+    // write changed it) and shows the conflict dialog, where "Load their version" shows the saved
+    // edit and "Keep my changes" saves it again harmlessly. Nothing is lost or duplicated, and a
+    // body stalling for 30 s after its headers is rare enough not to justify a special path.
+    if (isDomException(err, 'TimeoutError')) throw new RequestTimeoutError(attemptTimeoutMs, err);
+    throw err;
+  }
+}
+
+// RFC 9110 section 8.8.3: entity-tag = [ "W/" ] DQUOTE *etagc DQUOTE, where etagc excludes the
+// double quote, controls and space. The length cap keeps a hostile header out of memory and logs.
+const ENTITY_TAG = /^(W\/)?"[\x21\x23-\x7e\x80-\xff]*"$/;
+const MAX_ETAG_LENGTH = 256;
+
+/**
+ * The entity tag exactly as received, to send back in If-Match, or null when the value is
+ * missing or is not a well-formed entity tag. Untrusted input: never echoed if malformed.
+ */
+export function parseEtag(value: unknown): string | null {
+  if (typeof value !== 'string' || value.length > MAX_ETAG_LENGTH) return null;
+  return ENTITY_TAG.test(value) ? value : null;
 }

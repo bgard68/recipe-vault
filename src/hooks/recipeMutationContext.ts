@@ -1,0 +1,51 @@
+import type { Dispatch, SetStateAction } from 'react';
+import { createRecipe, deleteRecipe, getRecipe, updateRecipe, type VersionedRecipe } from '../api/recipesApi';
+import type { RecipeVersions } from '../api/recipeVersions';
+import type { Recipe, StorageMode } from '../types/recipe';
+
+/** The API calls the recipe mutation hooks make. Replaceable so the hooks can be tested. */
+export interface RecipeMutationsApi {
+  createRecipe: typeof createRecipe;
+  updateRecipe: typeof updateRecipe;
+  deleteRecipe: typeof deleteRecipe;
+  getRecipe: typeof getRecipe;
+}
+
+export const DEFAULT_RECIPE_API: RecipeMutationsApi = { createRecipe, updateRecipe, deleteRecipe, getRecipe };
+
+/** What every recipe mutation hook needs from the app. */
+export interface RecipeMutationContext {
+  storageMode: StorageMode;
+  captureSession: () => () => boolean;
+  notify: (message: string) => void;
+  setRecipes: Dispatch<SetStateAction<Recipe[]>>;
+  setSelectedRecipe: Dispatch<SetStateAction<Recipe | null>>;
+  /** Each recipe's version, sent back in If-Match and updated from every response. */
+  versions: RecipeVersions;
+  /** Defaults to DEFAULT_RECIPE_API. */
+  api?: RecipeMutationsApi;
+}
+
+/** Shown when a quick change (favorite, rating) hit a newer version, which is now shown. */
+export const CHANGED_ELSEWHERE_MESSAGE = 'This recipe was changed elsewhere and has been reloaded.';
+
+/** Shown when a recipe being changed turns out to have been deleted elsewhere. */
+export const DELETED_ELSEWHERE_MESSAGE = 'This recipe was deleted elsewhere.';
+
+/**
+ * Puts a recipe as just read or saved into the list, records its version, and refreshes the
+ * detail dialog only if it still shows that recipe (it may have been closed or another opened
+ * while the request was in flight).
+ */
+export function showLatest(ctx: RecipeMutationContext, { recipe, etag }: VersionedRecipe): void {
+  ctx.versions.set(recipe.id, etag);
+  ctx.setRecipes((prev) => prev.map((r) => (r.id === recipe.id ? recipe : r)));
+  ctx.setSelectedRecipe((cur) => (cur?.id === recipe.id ? recipe : cur));
+}
+
+/** Takes a recipe out of the list, its version and the detail dialog. */
+export function removeRecipe(ctx: RecipeMutationContext, id: string): void {
+  ctx.versions.delete(id);
+  ctx.setRecipes((prev) => prev.filter((r) => r.id !== id));
+  ctx.setSelectedRecipe((cur) => (cur?.id === id ? null : cur));
+}

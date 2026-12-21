@@ -1,67 +1,68 @@
-import { useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { useRef } from 'react';
 import { newIdempotencyKey } from '../api/idempotencyKey';
-import { createRecipe, deleteRecipe, updateRecipe } from '../api/recipesApi';
-import { errorMessage, isKeyedSaveStillRunning, reportError, STILL_SAVING_MESSAGE } from '../utils/errors';
-import type { Recipe, RecipeInput, StorageMode } from '../types/recipe';
-import { useSubmissionKey } from './useSubmissionKey';
+import {
+  errorMessage,
+  isAlreadyGone,
+  isKeyedSaveStillRunning,
+  isPreconditionFailed,
+  reportError,
+  STILL_SAVING_MESSAGE,
+} from '../utils/errors';
+import type { Recipe, RecipeInput } from '../types/recipe';
+import {
+  CHANGED_ELSEWHERE_MESSAGE,
+  DEFAULT_RECIPE_API,
+  DELETED_ELSEWHERE_MESSAGE,
+  removeRecipe,
+  showLatest,
+  type RecipeMutationContext,
+} from './recipeMutationContext';
+import { useRecipeSave } from './useRecipeSave';
 
-interface UseRecipeMutationsOptions {
-  storageMode: StorageMode;
-  captureSession: () => () => boolean;
-  notify: (message: string) => void;
-  setRecipes: Dispatch<SetStateAction<Recipe[]>>;
-  setSelectedRecipe: Dispatch<SetStateAction<Recipe | null>>;
+/** Asked before deleting a recipe that changed since it was loaded. */
+export const DELETE_CHANGED_PROMPT = 'This recipe changed since you loaded it. Delete it anyway?';
+
+interface UseRecipeMutationsOptions extends RecipeMutationContext {
+  /** Asks the user a yes/no question; window.confirm by default, replaceable for tests. */
+  confirm?: (message: string) => boolean;
 }
 
 /**
  * Saving, favoriting, rating, duplicating and deleting a recipe. Each change updates the list
- * (and the open detail dialog) only if the session it started in is still current.
+ * (and the open detail dialog) only if the session it started in is still current. Every PUT
+ * and DELETE carries the recipe's known version in If-Match; see useRecipeSave for the form's
+ * conflict handling and below for the quick changes and delete.
  */
-export function useRecipeMutations({
-  storageMode,
-  captureSession,
-  notify,
-  setRecipes,
-  setSelectedRecipe,
-}: UseRecipeMutationsOptions) {
-  const [saving, setSaving] = useState(false);
-  const favoritesInFlight = useRef(new Set<string>());
-  const ratingsInFlight = useRef(new Set<string>());
+export function useRecipeMutations(options: UseRecipeMutationsOptions) {
+  const { storageMode, captureSession, notify, setRecipes, setSelectedRecipe, versions } = options;
+  const api = options.api ?? DEFAULT_RECIPE_API;
+  const confirm = options.confirm ?? ((message: string) => window.confirm(message));
+  const save = useRecipeSave(options);
+  // One set for favorite AND rating: both are PUTs of the same recipe with the same If-Match, so
+  // a second one sent while the first is in flight would be refused (412) because of the user's
+  // own first change, and reported as "changed elsewhere".
+  const quickUpdatesInFlight = useRef(new Set<string>());
   const duplicatesInFlight = useRef(new Set<string>());
-  const saveInFlight = useRef(false);
-  const submissionKey = useSubmissionKey();
 
   /**
-   * Saves the form: an update when `editing` is set, otherwise a new recipe. Errors reach the
-   * form, which shows them and keeps the input; for a new recipe still being saved (409) it asks
-   * the user to press Save again, which reuses the key while the input is unchanged.
+   * After a 412, shows the recipe as stored now and says so: the quick change is not re-applied
+   * on top of someone else's edit without the user seeing it. A 404 means it was deleted.
    */
-  const handleSave = async (input: RecipeInput, editing: Recipe | null, closeForm: () => void) => {
-    // `saving` disables the button only after a re-render; a fast double-click gets here twice
-    // before that, and the second click must not send a second save.
-    if (saveInFlight.current) return;
-    saveInFlight.current = true;
-    const isCurrent = captureSession();
-    setSaving(true);
+  const reloadChanged = async (recipe: Recipe, isCurrent: () => boolean) => {
     try {
-      if (editing) {
-        const updated = await updateRecipe(editing.id, input, editing, storageMode);
+      const latest = await api.getRecipe(recipe.id, storageMode);
+      if (!isCurrent()) return;
+      showLatest(options, latest);
+      notify(CHANGED_ELSEWHERE_MESSAGE);
+    } catch (err) {
+      if (isAlreadyGone(err)) {
         if (!isCurrent()) return;
-        setRecipes((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
-        setSelectedRecipe(updated);
-        notify('Recipe updated');
-      } else {
-        const created = await createRecipe(input, storageMode, () => submissionKey.keyFor(input));
-        // Saved: the next new recipe is a new action, even with the same content.
-        submissionKey.reset();
-        if (!isCurrent()) return;
-        setRecipes((prev) => [created, ...prev]);
-        notify('Recipe saved');
+        removeRecipe(options, recipe.id);
+        notify(DELETED_ELSEWHERE_MESSAGE);
+        return;
       }
-      closeForm();
-    } finally {
-      saveInFlight.current = false;
-      setSaving(false);
+      reportError('Reload changed recipe', err);
+      notify(errorMessage(err, 'This recipe was changed elsewhere and could not be reloaded.'));
     }
   };
 
@@ -69,53 +70,36 @@ export function useRecipeMutations({
   // unhandled rejection and the user would never learn that the change was not saved. They are
   // the UI boundary, so they catch everything: nothing is swallowed, every error is logged with
   // reportError and its message shown in a toast.
-  const handleToggleFavorite = async (recipe: Recipe) => {
-    // Ignore further clicks on this recipe's heart until its request finishes: each click sends
-    // !recipe.favorite from the same snapshot, so a quick second click would send the same value
-    // again instead of undoing the first.
-    if (favoritesInFlight.current.has(recipe.id)) return;
-    favoritesInFlight.current.add(recipe.id);
+  const quickUpdate = async (recipe: Recipe, patch: Partial<RecipeInput>, action: string, fallback: string) => {
+    // One quick update per recipe at a time, favorite and rating together: each click sends a
+    // value from the same snapshot, so a quick second click would repeat the first instead of
+    // undoing it; two requests could finish in either order; and the second would carry the
+    // version the first one replaces. Clicks during the request are ignored.
+    const inFlight = quickUpdatesInFlight.current;
+    if (inFlight.has(recipe.id)) return;
+    inFlight.add(recipe.id);
     const isCurrent = captureSession();
     try {
-      const updated = await updateRecipe(
-        recipe.id,
-        { favorite: !recipe.favorite },
-        recipe,
-        storageMode
-      );
+      const saved = await api.updateRecipe(recipe.id, patch, recipe, storageMode, versions.get(recipe.id));
       if (!isCurrent()) return;
-      setRecipes((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
-      // Functional update: the dialog may have been closed (or another recipe opened) while
-      // the request was in flight; only refresh it if it still shows this recipe.
-      setSelectedRecipe((cur) => (cur?.id === updated.id ? updated : cur));
+      showLatest(options, saved);
     } catch (err) {
-      reportError('Update favorite', err);
-      notify(errorMessage(err, 'Could not update favorite'));
+      if (isPreconditionFailed(err)) {
+        await reloadChanged(recipe, isCurrent);
+        return;
+      }
+      reportError(action, err);
+      notify(errorMessage(err, fallback));
     } finally {
-      favoritesInFlight.current.delete(recipe.id);
+      inFlight.delete(recipe.id);
     }
   };
 
-  const handleRate = async (recipe: Recipe, rating: number) => {
-    // One rating request per recipe at a time: two in flight could finish in either order and
-    // leave the older rating saved. Clicks during the request are ignored, as for favorites.
-    if (ratingsInFlight.current.has(recipe.id)) return;
-    ratingsInFlight.current.add(recipe.id);
-    const isCurrent = captureSession();
-    try {
-      const updated = await updateRecipe(recipe.id, { rating }, recipe, storageMode);
-      if (!isCurrent()) return;
-      setRecipes((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
-      // Functional update: the dialog may have been closed (or another recipe opened) while
-      // the request was in flight; only refresh it if it still shows this recipe.
-      setSelectedRecipe((cur) => (cur?.id === updated.id ? updated : cur));
-    } catch (err) {
-      reportError('Save rating', err);
-      notify(errorMessage(err, 'Could not save rating'));
-    } finally {
-      ratingsInFlight.current.delete(recipe.id);
-    }
-  };
+  const handleToggleFavorite = (recipe: Recipe) =>
+    quickUpdate(recipe, { favorite: !recipe.favorite }, 'Update favorite', 'Could not update favorite');
+
+  const handleRate = (recipe: Recipe, rating: number) =>
+    quickUpdate(recipe, { rating }, 'Save rating', 'Could not save rating');
 
   const handleDuplicate = async (recipe: Recipe) => {
     // A second click while the copy is being saved would create a second copy.
@@ -134,7 +118,7 @@ export function useRecipeMutations({
 
   const duplicateRecipe = async (recipe: Recipe) => {
     const isCurrent = captureSession();
-    const copy = await createRecipe(
+    const copy = await api.createRecipe(
       {
         title: `${recipe.title} (Copy)`,
         description: recipe.description,
@@ -158,18 +142,53 @@ export function useRecipeMutations({
       () => newIdempotencyKey()
     );
     if (!isCurrent()) return;
-    setRecipes((prev) => [copy, ...prev]);
-    setSelectedRecipe(copy);
+    versions.set(copy.recipe.id, copy.etag);
+    setRecipes((prev) => [copy.recipe, ...prev]);
+    setSelectedRecipe(copy.recipe);
     notify('Recipe duplicated');
+  };
+
+  /**
+   * Deletes conditionally on the known version. On a 412 the user is asked whether to delete
+   * the changed recipe anyway; yes deletes it at its current version, no shows that version.
+   * Returns false when nothing was deleted.
+   */
+  const deleteConditionally = async (recipe: Recipe, isCurrent: () => boolean): Promise<boolean> => {
+    try {
+      await api.deleteRecipe(recipe.id, storageMode, versions.get(recipe.id));
+      return true;
+    } catch (err) {
+      if (!isPreconditionFailed(err)) throw err;
+      if (!confirm(DELETE_CHANGED_PROMPT)) {
+        await reloadChanged(recipe, isCurrent);
+        return false;
+      }
+      // The 412 should carry the current version; if it did not, read it. A 404 then means it
+      // was deleted elsewhere meanwhile: gone, as the user wanted, but not by this click.
+      let etag = err.etag;
+      if (!etag) {
+        try {
+          etag = (await api.getRecipe(recipe.id, storageMode)).etag;
+        } catch (readErr) {
+          if (!isAlreadyGone(readErr)) throw readErr;
+          if (isCurrent()) {
+            removeRecipe(options, recipe.id);
+            notify(DELETED_ELSEWHERE_MESSAGE);
+          }
+          return false;
+        }
+      }
+      await api.deleteRecipe(recipe.id, storageMode, etag ?? undefined);
+      return true;
+    }
   };
 
   const handleDelete = async (recipe: Recipe) => {
     const isCurrent = captureSession();
     try {
-      await deleteRecipe(recipe.id, storageMode);
+      if (!(await deleteConditionally(recipe, isCurrent))) return;
       if (!isCurrent()) return;
-      setRecipes((prev) => prev.filter((r) => r.id !== recipe.id));
-      setSelectedRecipe((cur) => (cur?.id === recipe.id ? null : cur));
+      removeRecipe(options, recipe.id);
       notify('Recipe deleted');
     } catch (err) {
       reportError('Delete recipe', err);
@@ -177,5 +196,5 @@ export function useRecipeMutations({
     }
   };
 
-  return { saving, handleSave, handleToggleFavorite, handleRate, handleDuplicate, handleDelete };
+  return { ...save, handleToggleFavorite, handleRate, handleDuplicate, handleDelete };
 }
