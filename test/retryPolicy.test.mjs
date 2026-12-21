@@ -216,12 +216,31 @@ test('fetch wiring: a 401 is returned once, untouched, for the caller to refresh
   assert.deepEqual(sleeps, []);
 });
 
-test('fetch wiring: abort during the wait stops at once and throws the abort', async () => {
+// Lets every pending promise callback run. setImmediate is left real by the mock.timers calls
+// below, so it still yields to the event loop while setTimeout and Date are under test control.
+const flush = () => new Promise((resolve) => setImmediate(resolve));
+
+/** 'pending', 'fulfilled' or 'rejected' once every callback that can run without time has run. */
+async function stateOf(promise) {
+  let state = 'pending';
+  // Only records the outcome; the caller still awaits the promise itself and sees the rejection.
+  promise.then(() => { state = 'fulfilled'; }, () => { state = 'rejected'; });
+  await flush();
+  return state;
+}
+
+test('fetch wiring: abort during the wait stops at once and throws the abort', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const { fetch, calls } = fakeFetch([res(503, { 'Retry-After': '10' }), res(200)]);
   const controller = new AbortController();
   const started = Date.now();
   const pending = fetchWithRetry('/x', {}, { signal: controller.signal }, { fetch });
   setTimeout(() => controller.abort(), 20);
+  // The 503 has been answered and the 10 s Retry-After wait has begun.
+  assert.equal(await stateOf(pending), 'pending');
+  t.mock.timers.tick(20);
+  // Settled 20 ms in: the abort ended the wait, with no more time passing.
+  assert.equal(await stateOf(pending), 'rejected', 'did not wait out the 10 s Retry-After');
   await assert.rejects(pending, (err) => err instanceof DOMException && err.name === 'AbortError');
   assert.ok(Date.now() - started < 5000, 'did not wait out the 10 s Retry-After');
   assert.equal(calls.length, 1);
@@ -236,8 +255,14 @@ test('fetch wiring: an abort rejection from fetch is not retried', async () => {
   assert.equal(calls.length, 0);
 });
 
-test('abortableSleep resolves after the delay and rejects at once on abort', async () => {
-  await abortableSleep(1);
+test('abortableSleep resolves after the delay and rejects at once on abort', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const sleeping = abortableSleep(1_000);
+  t.mock.timers.tick(999);
+  assert.equal(await stateOf(sleeping), 'pending', 'resolved before the delay');
+  t.mock.timers.tick(1);
+  assert.equal(await stateOf(sleeping), 'fulfilled', 'not resolved at the delay');
+  await sleeping;
   const controller = new AbortController();
   const reason = new Error('stop');
   const pending = abortableSleep(60_000, controller.signal);

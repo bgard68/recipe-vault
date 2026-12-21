@@ -14,7 +14,16 @@ const E2E_TS = ['e2e/**/*.ts', 'playwright.config.ts'];
 export default tseslint.config(
   {
     // Playwright's outputs (traces, screenshots, the HTML report) are generated, not source.
-    ignores: ['dist/**', 'node_modules/**', 'server/**', 'test-results/**', 'playwright-report/**'],
+    // .claude/worktrees holds other agents' checkouts of this repo, each with its own
+    // node_modules: linting them crashed `npm run lint` and is not this checkout's code.
+    ignores: [
+      'dist/**',
+      'node_modules/**',
+      'server/**',
+      'test-results/**',
+      'playwright-report/**',
+      '.claude/worktrees/**',
+    ],
   },
   {
     files: ['src/**/*.{ts,tsx}', ...E2E_TS, 'e2e/**/*.mjs'],

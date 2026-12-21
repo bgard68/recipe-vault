@@ -11,6 +11,7 @@ import { SaveConflictDialog } from './components/SaveConflictDialog';
 import { SecurityModal } from './components/SecurityModal';
 import { useImportExport } from './hooks/useImportExport';
 import { useRecipeFilters } from './hooks/useRecipeFilters';
+import { useRecipeForm } from './hooks/useRecipeForm';
 import { useRecipeMutations } from './hooks/useRecipeMutations';
 import { useRecipes } from './hooks/useRecipes';
 import { useRestoreSamples } from './hooks/useRestoreSamples';
@@ -29,8 +30,6 @@ export function App() {
 
   const [showSecurity, setShowSecurity] = useState(false);
   const [selectedRecipe, setSelectedRecipe] = useState<Recipe | null>(null);
-  const [editingRecipe, setEditingRecipe] = useState<Recipe | null>(null);
-  const [showForm, setShowForm] = useState(false);
 
   const recipeContext = { storageMode, captureSession, notify: showToast, setRecipes, setSelectedRecipe, versions };
   const mutations = useRecipeMutations(recipeContext);
@@ -44,21 +43,11 @@ export function App() {
     versions,
   });
 
-  const openForm = (recipe: Recipe | null) => {
-    mutations.startEditing(recipe);
-    setEditingRecipe(recipe);
-    setShowForm(true);
-  };
-
-  const closeForm = () => {
-    setShowForm(false);
-    setEditingRecipe(null);
-  };
+  const { showForm, editingRecipe, openForm, closeForm } = useRecipeForm(mutations.startEditing);
 
   const handleSignOut = async () => {
     setSelectedRecipe(null);
-    setEditingRecipe(null);
-    setShowForm(false);
+    closeForm();
     mutations.dismissConflict();
     setShowSecurity(false);
     restore.setShowRestoreSamples(false);
