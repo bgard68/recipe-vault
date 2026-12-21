@@ -8,6 +8,9 @@ dist
 test-results
 playwright-report
 
+# Cosmos DB emulator test logs (scripts/cosmos-tests-in-batches.sh)
+cosmos-test-logs
+
 # Local data, environment overrides, keys & certificates
 .env
 .env.*

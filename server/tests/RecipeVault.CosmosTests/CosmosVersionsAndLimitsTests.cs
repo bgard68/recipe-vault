@@ -137,11 +137,18 @@ public sealed class CosmosVersionsAndLimitsTests(CosmosEmulatorFixture fixture)
 
     /// <summary>
     /// Why the size check exists: the same batch sent to Cosmos DB without it is refused by the
-    /// store itself (413), which before the check reached the client as a 500. Sent directly
-    /// through the container, bypassing the repository.
+    /// store itself, which before the check reached the client as a 500. Sent directly through
+    /// the container, bypassing the repository.
+    /// <para>
+    /// The refusal reaches the client in one of two ways. Usually the store answers 413. Sometimes
+    /// the Linux emulator closes the connection while the oversized batch is still uploading, and
+    /// the client sees that transport abort instead (2 of 9 full runs on 2026-12-20, with the
+    /// emulator still running afterwards). The owner approved counting both as refused. Any other
+    /// outcome fails the test, and either way nothing may have been written.
+    /// </para>
     /// </summary>
     [Fact]
-    public async Task Cosmos_itself_refuses_that_batch_with_413()
+    public async Task Cosmos_itself_refuses_that_batch()
     {
         var userId = TestRecipes.NewUserId("too-large-raw");
         var batch = fixture.Container.CreateTransactionalBatch(new Microsoft.Azure.Cosmos.PartitionKey(userId));
@@ -150,9 +157,49 @@ public sealed class CosmosVersionsAndLimitsTests(CosmosEmulatorFixture fixture)
             batch.CreateItem(recipe);
         }
 
-        using var response = await batch.ExecuteAsync(None);
+        try
+        {
+            using var response = await batch.ExecuteAsync(None);
+            Assert.Equal(HttpStatusCode.RequestEntityTooLarge, response.StatusCode);
+        }
+        catch (HttpRequestException e) when (e.InnerException is IOException)
+        {
+            // Only the transport abort described above is caught: the emulator dropped the
+            // oversized upload instead of answering 413. The store still refused the batch, which
+            // the count below checks. Every other exception still fails the test.
+        }
 
-        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, response.StatusCode);
         Assert.Equal(0, await fixture.Repository().CountByUserAsync(userId, None));
+    }
+
+    /// <summary>
+    /// The other side of the limit: a batch whose estimated size is just under
+    /// <see cref="RecipeBatchLimit.MaxBatchBytes"/> is accepted by Cosmos DB and saved whole. This
+    /// shows the estimate leaves real headroom under the store's 2 MB limit (its own comment calls
+    /// that headroom "not a measured bound"), and that the refusal above comes from the size, not
+    /// from some other emulator fault.
+    /// </summary>
+    [Fact]
+    public async Task A_batch_just_under_the_size_limit_is_accepted_and_saved_whole()
+    {
+        const int count = 90;
+        var repository = fixture.Repository();
+        var userId = TestRecipes.NewUserId("just-under");
+        List<Recipe> WithNotes(int length) => Enumerable.Range(1, count)
+            .Select(i => TestRecipes.Make(userId, $"r-{i}") with { Notes = new string('é', length) })
+            .ToList();
+
+        // Measure what one 'é' of notes adds across the batch, rather than assuming its escaping.
+        var empty = RecipeBatchLimit.SerializedBytes(WithNotes(0));
+        var perChar = (RecipeBatchLimit.SerializedBytes(WithNotes(1000)) - empty) / 1000;
+        // The longest notes that keep the batch under the limit: within one step of it.
+        var length = (int)((RecipeBatchLimit.MaxBatchBytes - 1 - empty) / perChar);
+        var recipes = WithNotes(length);
+        var size = RecipeBatchLimit.SerializedBytes(recipes);
+        Assert.InRange(size, RecipeBatchLimit.MaxBatchBytes - perChar, RecipeBatchLimit.MaxBatchBytes - 1);
+
+        await repository.AddRangeAsync(userId, recipes, None);
+
+        Assert.Equal(count, await repository.CountByUserAsync(userId, None));
     }
 }
