@@ -153,7 +153,9 @@ public sealed class InMemoryRecipeRepository(string backend = StorageBackends.Lo
         ThrowIfFailing();
         AddRangeCount++;
 
-        // Like the real stores: a batch too large for one save is refused whole.
+        // Like the real stores: a recipe of another user is a caller bug, refused before anything
+        // is written (ArgumentException), and a batch too large for one save is refused whole.
+        RequireOwner(userId, recipes);
         RecipeBatchLimit.EnsureFits(recipes);
         lock (_gate)
         {
@@ -161,11 +163,17 @@ public sealed class InMemoryRecipeRepository(string backend = StorageBackends.Lo
             foreach (var (recipe, index) in recipes.Select((r, i) => (r, i)))
             {
                 var key = (userId, recipe.Id);
-                if (index == FailAddRangeAt || recipe.UserId != userId || !_recipes.TryAdd(key, recipe))
+                var injected = index == FailAddRangeAt;
+                if (injected || !_recipes.TryAdd(key, recipe))
                 {
                     // All or nothing, like a Cosmos transactional batch: undo what this call added.
                     added.ForEach(k => _recipes.TryRemove(k, out _));
-                    throw AddRangeFailure;
+
+                    // A taken id fails the whole batch as the real stores do (an
+                    // InvalidOperationException: the local file's own, Cosmos's CosmosBatchException).
+                    throw injected
+                        ? AddRangeFailure
+                        : new InvalidOperationException("A recipe in the batch already exists; nothing was saved.");
                 }
 
                 added.Add(key);

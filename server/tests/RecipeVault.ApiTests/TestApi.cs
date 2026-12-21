@@ -10,6 +10,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Testing;
 using RecipeVault.Application.Idempotency;
 using RecipeVault.Application.Recipes;
+using RecipeVault.Infrastructure.Cosmos;
 using RecipeVault.Tests;
 
 namespace RecipeVault.ApiTests;
@@ -30,7 +31,8 @@ internal sealed class TestApi : IDisposable
         IReadOnlyDictionary<string, string?> settings,
         IReadOnlyDictionary<string, string>? hostSettings,
         FakeEntraTenant? tenant,
-        Action<IServiceCollection>? services)
+        Action<IServiceCollection>? services,
+        StoreSetup store = StoreSetup.InMemory)
     {
         var configuration = new Dictionary<string, string?>
         {
@@ -57,12 +59,18 @@ internal sealed class TestApi : IDisposable
             host.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(configuration));
             host.ConfigureTestServices(s =>
             {
-                s.RemoveAll<IRecipeRepository>();
-                s.AddSingleton<IRecipeRepository>(Repository);
-
-                // Never the local-file store's sidecar: that would write next to the developer's data.
-                s.RemoveAll<IIdempotencyStore>();
-                s.AddSingleton<IIdempotencyStore>(IdempotencyStore);
+                // The app's own stores only for RealLocalFile, whose LocalStore:FilePath the
+                // caller points at a temporary folder; otherwise never the local-file store or its
+                // sidecar: that would write next to the developer's data.
+                if (store != StoreSetup.RealLocalFile)
+                {
+                    s.RemoveAll<IRecipeRepository>();
+                    s.AddSingleton<IRecipeRepository>(store == StoreSetup.InMemoryBehindCosmosBoundary
+                        ? new CosmosFailureTranslatingRecipeRepository(Repository)
+                        : Repository);
+                    s.RemoveAll<IIdempotencyStore>();
+                    s.AddSingleton<IIdempotencyStore>(IdempotencyStore);
+                }
 
                 // No samples unless a test asks for them, so the list holds only what a test adds.
                 s.RemoveAll<ISampleRecipeSource>();
@@ -96,6 +104,35 @@ internal sealed class TestApi : IDisposable
     public static TestApi LocalDev(params (string Key, string? Value)[] settings) =>
         Create(Environments.Development, [("LocalDevAuth:Enabled", "true"), .. settings]);
 
+    /// <summary>
+    /// As <see cref="LocalDev"/>, with the in-memory store behind the Cosmos DB store's boundary
+    /// (<see cref="CosmosFailureTranslatingRecipeRepository"/>), as the app wraps the real Cosmos
+    /// store: a Cosmos exception set on <see cref="Repository"/> reaches the HTTP layer the way a
+    /// real Cosmos failure does.
+    /// </summary>
+    public static TestApi LocalDevBehindCosmosBoundary() =>
+        new(
+            Environments.Development,
+            new Dictionary<string, string?> { ["LocalDevAuth:Enabled"] = "true" },
+            null,
+            null,
+            null,
+            StoreSetup.InMemoryBehindCosmosBoundary);
+
+    /// <summary>
+    /// As <see cref="LocalDev"/>, over the app's real local-file stores (recipes and
+    /// Idempotency-Key sidecar) at <paramref name="dataFile"/>, which the caller owns and deletes.
+    /// <see cref="Repository"/> and <see cref="IdempotencyStore"/> are not used.
+    /// </summary>
+    public static TestApi LocalDevOverLocalFile(string dataFile) =>
+        new(
+            Environments.Development,
+            new Dictionary<string, string?> { ["LocalDevAuth:Enabled"] = "true", ["LocalStore:FilePath"] = dataFile },
+            null,
+            null,
+            null,
+            StoreSetup.RealLocalFile);
+
     public static TestApi Create(string environment, params (string Key, string? Value)[] settings) =>
         new(environment, settings.ToDictionary(s => s.Key, s => s.Value), null, null, null);
 
@@ -120,4 +157,17 @@ internal sealed class TestApi : IDisposable
 
     public IReadOnlyList<FakeLogRecord> ErrorLogs() =>
         Logs.GetSnapshot().Where(r => r.Level >= LogLevel.Error).ToList();
+
+    /// <summary>Which recipe and Idempotency-Key stores the API runs over.</summary>
+    private enum StoreSetup
+    {
+        /// <summary><see cref="Repository"/> and <see cref="IdempotencyStore"/>.</summary>
+        InMemory,
+
+        /// <summary>As <see cref="InMemory"/>, with the recipe store behind the Cosmos DB boundary.</summary>
+        InMemoryBehindCosmosBoundary,
+
+        /// <summary>The app's own registrations: the local-file stores at <c>LocalStore:FilePath</c>.</summary>
+        RealLocalFile,
+    }
 }

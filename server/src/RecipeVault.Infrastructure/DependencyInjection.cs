@@ -39,14 +39,16 @@ public static class DependencyInjection
                 CosmosClientOptionsFactory.Create());
         });
 
+        // The Cosmos stores are wrapped at their boundary: a throttled or unavailable Cosmos DB
+        // leaves Infrastructure as the Application's RecipeStoreException, never as an SDK type.
         services.AddSingleton<IRecipeRepository>(sp => RecipesContainer(sp) is { } container
-            ? new CosmosRecipeRepository(container, sp.GetRequiredService<TimeProvider>())
+            ? new CosmosFailureTranslatingRecipeRepository(new CosmosRecipeRepository(container, sp.GetRequiredService<TimeProvider>()))
             : new LocalFileRecipeRepository(LocalStorePath(sp, defaultLocalStorePath)));
 
         // Idempotency-Key records live with the recipes: in the same container (each in its user's
         // partition), or in a sidecar of the same local file.
         services.AddSingleton<IIdempotencyStore>(sp => RecipesContainer(sp) is { } container
-            ? new CosmosIdempotencyStore(container)
+            ? new CosmosFailureTranslatingIdempotencyStore(new CosmosIdempotencyStore(container))
             : new LocalFileIdempotencyStore(LocalStorePath(sp, defaultLocalStorePath), sp.GetRequiredService<TimeProvider>()));
 
         return services;

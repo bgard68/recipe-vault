@@ -1,18 +1,17 @@
-using System.Net;
-using Microsoft.Azure.Cosmos;
+using RecipeVault.Application.Recipes;
 using RecipeVault.Infrastructure;
-using RecipeVault.Infrastructure.Cosmos;
 
 namespace RecipeVault.WebApi.Http;
 
 /// <summary>
-/// A recipe-store failure that is the store's state rather than a bug: throttled (429), or
-/// unavailable (503) or timed out (408), both reported as 503. These are reported with their own
-/// status, so a client can back off and retry, instead of as the generic 500. A batch the stores
-/// refused as too large (<see cref="RecipeBatchTooLargeException"/>) is a 413. Every other
-/// exception is not a <see cref="StoreFailure"/> -- including a 413 from Cosmos DB itself, which
-/// the size check before every batch is there to prevent and which stays a logged 500
-/// (pinned by StoreFailureTests).
+/// A recipe-store failure that is the store's state rather than a bug, as the store reports it at
+/// its boundary (<see cref="RecipeStoreException"/>): throttled (429), or unavailable -- which
+/// includes timed out -- reported as 503. These are reported with their own status, so a client
+/// can back off and retry, instead of as the generic 500. A batch the stores refused as too large
+/// (<see cref="RecipeBatchTooLargeException"/>) is a 413. Every other exception is not a
+/// <see cref="StoreFailure"/> -- including a 413 from Cosmos DB itself, which the size check
+/// before every batch is there to prevent, which the store does not translate and which stays a
+/// logged 500 (pinned by StoreFailureTests). This layer knows no store SDK.
 /// </summary>
 internal readonly record struct StoreFailure(int StatusCode, TimeSpan? RetryAfter, string? ActivityId)
 {
@@ -37,8 +36,7 @@ internal readonly record struct StoreFailure(int StatusCode, TimeSpan? RetryAfte
     /// </remarks>
     public static StoreFailure? From(Exception? exception) => exception switch
     {
-        CosmosException cosmos => From(cosmos.StatusCode, cosmos.RetryAfter, cosmos.ActivityId),
-        CosmosBatchException batch => From(batch.StatusCode, batch.RetryAfter, batch.ActivityId),
+        RecipeStoreException store => new StoreFailure(StatusOf(store.Kind), store.RetryAfter, store.ActivityId),
         RecipeBatchTooLargeException => new StoreFailure(StatusCodes.Status413PayloadTooLarge, null, null),
         _ => null,
     };
@@ -52,12 +50,10 @@ internal readonly record struct StoreFailure(int StatusCode, TimeSpan? RetryAfte
             ? (int)Math.Min(int.MaxValue, Math.Ceiling(wait.TotalSeconds))
             : 1;
 
-    private static StoreFailure? From(HttpStatusCode status, TimeSpan? retryAfter, string? activityId) => status switch
+    private static int StatusOf(RecipeStoreFailureKind kind) => kind switch
     {
-        HttpStatusCode.TooManyRequests => new StoreFailure(StatusCodes.Status429TooManyRequests, retryAfter, activityId),
-        HttpStatusCode.ServiceUnavailable => new StoreFailure(StatusCodes.Status503ServiceUnavailable, retryAfter, activityId),
-        // The store did not answer in time: temporarily unavailable from the caller's side.
-        HttpStatusCode.RequestTimeout => new StoreFailure(StatusCodes.Status503ServiceUnavailable, retryAfter, activityId),
-        _ => null,
+        RecipeStoreFailureKind.Throttled => StatusCodes.Status429TooManyRequests,
+        RecipeStoreFailureKind.Unavailable => StatusCodes.Status503ServiceUnavailable,
+        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown recipe store failure kind."),
     };
 }

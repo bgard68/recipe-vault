@@ -45,7 +45,7 @@ public sealed class StoreFailureTests
     [MemberData(nameof(Throttled))]
     public async Task A_throttled_store_is_a_429_with_retry_after_in_whole_seconds(Exception failure, string retryAfter)
     {
-        using var api = TestApi.LocalDev();
+        using var api = TestApi.LocalDevBehindCosmosBoundary();
         api.Repository.FailWith = failure;
 
         var response = await api.Client.GetAsync("/api/recipes");
@@ -62,7 +62,7 @@ public sealed class StoreFailureTests
     [MemberData(nameof(Unavailable))]
     public async Task An_unavailable_store_is_a_503(Exception failure)
     {
-        using var api = TestApi.LocalDev();
+        using var api = TestApi.LocalDevBehindCosmosBoundary();
         api.Repository.FailWith = failure;
 
         var response = await api.Client.GetAsync("/api/recipes");
@@ -80,7 +80,7 @@ public sealed class StoreFailureTests
     [InlineData(HttpStatusCode.RequestEntityTooLarge)]
     public async Task Any_other_store_status_is_still_the_generic_500(HttpStatusCode status)
     {
-        using var api = TestApi.LocalDev();
+        using var api = TestApi.LocalDevBehindCosmosBoundary();
         api.Repository.FailWith = new CosmosBatchException(status, null, "activity-5", "the restore of 3 sample recipes");
 
         var response = await api.Client.GetAsync("/api/recipes");
@@ -142,7 +142,7 @@ public sealed class StoreFailureTests
     public void Retry_after_is_whole_seconds_rounded_up_and_never_zero(int? milliseconds, int expected)
     {
         var wait = milliseconds is { } ms ? TimeSpan.FromMilliseconds(ms) : (TimeSpan?)null;
-        var failure = StoreFailure.From(new CosmosBatchException(HttpStatusCode.TooManyRequests, wait, null, "x"));
+        var failure = StoreFailure.From(AtCosmosBoundary(new CosmosBatchException(HttpStatusCode.TooManyRequests, wait, null, "x")));
         Assert.Equal(expected, failure!.Value.RetryAfterSeconds);
     }
 
@@ -151,18 +151,25 @@ public sealed class StoreFailureTests
     {
         Assert.Null(StoreFailure.From(null));
         Assert.Null(StoreFailure.From(new InvalidOperationException("boom")));
-        Assert.Null(StoreFailure.From(new ThrottledCosmosException(HttpStatusCode.NotFound, null)));
-        Assert.Null(StoreFailure.From(new CosmosBatchException(HttpStatusCode.Conflict, null, null, "x")));
-        Assert.Equal(429, StoreFailure.From(new ThrottledCosmosException(HttpStatusCode.TooManyRequests, null))!.Value.StatusCode);
-        Assert.Equal(503, StoreFailure.From(new CosmosBatchException(HttpStatusCode.ServiceUnavailable, null, null, "x"))!.Value.StatusCode);
-        Assert.Equal(503, StoreFailure.From(new ThrottledCosmosException(HttpStatusCode.RequestTimeout, null))!.Value.StatusCode);
-        Assert.Equal(503, StoreFailure.From(new CosmosBatchException(HttpStatusCode.RequestTimeout, null, null, "x"))!.Value.StatusCode);
+        Assert.Null(StoreFailure.From(AtCosmosBoundary(new ThrottledCosmosException(HttpStatusCode.NotFound, null))));
+        Assert.Null(StoreFailure.From(AtCosmosBoundary(new CosmosBatchException(HttpStatusCode.Conflict, null, null, "x"))));
+        Assert.Equal(429, StoreFailure.From(AtCosmosBoundary(new ThrottledCosmosException(HttpStatusCode.TooManyRequests, null)))!.Value.StatusCode);
+        Assert.Equal(503, StoreFailure.From(AtCosmosBoundary(new CosmosBatchException(HttpStatusCode.ServiceUnavailable, null, null, "x")))!.Value.StatusCode);
+        Assert.Equal(503, StoreFailure.From(AtCosmosBoundary(new ThrottledCosmosException(HttpStatusCode.RequestTimeout, null)))!.Value.StatusCode);
+        Assert.Equal(503, StoreFailure.From(AtCosmosBoundary(new CosmosBatchException(HttpStatusCode.RequestTimeout, null, null, "x")))!.Value.StatusCode);
     }
+
+    /// <summary>
+    /// What leaves the Cosmos DB store for the HTTP layer when it throws <paramref name="thrown"/>:
+    /// the translation <see cref="CosmosFailureTranslatingRecipeRepository"/> makes, or the
+    /// exception itself when it is not one that is translated.
+    /// </summary>
+    private static Exception AtCosmosBoundary(Exception thrown) => CosmosStoreFailures.Translate(thrown) ?? thrown;
 
     [Fact]
     public async Task A_throttled_import_is_a_429_with_retry_after()
     {
-        using var api = TestApi.LocalDev();
+        using var api = TestApi.LocalDevBehindCosmosBoundary();
         api.Repository.FailWith = new CosmosBatchException(HttpStatusCode.TooManyRequests, TimeSpan.FromSeconds(2), "activity-7", "an import of 2 new recipes");
 
         var response = await api.Client.PostAsync(

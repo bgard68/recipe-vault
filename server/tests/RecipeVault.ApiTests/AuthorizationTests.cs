@@ -39,6 +39,21 @@ public sealed class AuthorizationTests : IDisposable
         var protectedEndpoints = endpoints.Except(anonymous).ToList();
         Assert.Contains(protectedEndpoints, e => e.RoutePattern.RawText == "/api/auth/me");
         Assert.True(protectedEndpoints.Count >= 7, $"Expected the recipe routes too, found {protectedEndpoints.Count}.");
+
+        // Every protected route, exactly: a route added or removed has to be added here, with a
+        // thought for whether it should need sign-in.
+        Assert.Equal(
+            [
+                "DELETE /api/recipes/{id}",
+                "GET /api/auth/me",
+                "GET /api/recipes/",
+                "GET /api/recipes/{id}",
+                "POST /api/recipes/",
+                "POST /api/recipes/import",
+                "POST /api/recipes/samples/restore",
+                "PUT /api/recipes/{id}",
+            ],
+            protectedEndpoints.Select(Route).Order(StringComparer.Ordinal));
         foreach (var endpoint in protectedEndpoints)
         {
             // The same combination the authorization middleware makes for the endpoint.
@@ -102,6 +117,10 @@ public sealed class AuthorizationTests : IDisposable
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         Assert.Empty(_api.Repository.All);
     }
+
+    /// <summary>"METHOD pattern"; every route here has exactly one method.</summary>
+    private static string Route(RouteEndpoint endpoint) =>
+        $"{Assert.Single(endpoint.Metadata.GetRequiredMetadata<IHttpMethodMetadata>().HttpMethods)} {endpoint.RoutePattern.RawText}";
 
     private Task<HttpResponseMessage> PutAsync(string url, string json) =>
         _api.Client.PutAsync(url, new StringContent(json, Encoding.UTF8, "application/json"));
