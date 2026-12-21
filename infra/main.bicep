@@ -25,8 +25,15 @@ param entraRequiredScope string = 'recipes.access'
 @description('App Service plan SKU for the API. F1 (Free) by default; B1 or higher enables Always On and health checks.')
 param appServiceSkuName string = 'F1'
 
-@description('Deploy Log Analytics + Application Insights and send the API\'s telemetry there. Off by default so the deployment cannot incur ingestion charges; turn on when you need traces, then off again.')
+@description('Deploy Log Analytics + Application Insights (with a small daily ingestion cap), an availability test on GET /api/health and alert rules for it and for server errors. Off by default to keep the app at $0: the test and alert rules are billed (check current Azure pricing), and without them an outage is not alerted.')
 param enableMonitoring bool = false
+
+@secure()
+@description('Address the alerts email (only with enableMonitoring). Empty: no action group is created and alerts show only in the portal. Secure so it is not shown in deployment history. Pass it at deploy time (scripts/provision-azure.ps1 -AlertEmail); never commit it to main.bicepparam.')
+param alertEmail string = ''
+
+@description('Put a CanNotDelete lock on the Cosmos DB account, so neither it nor its database and container can be deleted until the lock is removed. See docs/setup.md for teardown.')
+param enableCosmosDeleteLock bool = true
 
 @description('GitHub repository whose production environment may deploy the API, as it appears in GitHub\'s OIDC subject: <owner>@<owner-id>/<repo>@<repo-id> (scripts/provision-azure.ps1 builds it). The ids pin the trust to this exact repository even if it is renamed or another is created under the old name. Empty: no deploy identity is created.')
 param githubRepository string = ''
@@ -40,12 +47,13 @@ var isFreeOrSharedSku = contains(['F1', 'D1'], toUpper(appServiceSkuName))
 var swaName = toLower('${appName}-web-${uniqueSuffix}')
 var logAnalyticsName = toLower('${appName}-logs-${uniqueSuffix}')
 var appInsightsName = toLower('${appName}-ai-${uniqueSuffix}')
+var healthTestName = toLower('${appName}-health-${uniqueSuffix}')
+var actionGroupName = toLower('${appName}-alerts-${uniqueSuffix}')
 var databaseName = 'RecipeVaultDb'
 var containerName = 'Recipes'
 
 // Built-in RBAC role definition IDs (zero passwords, zero keys, zero connection strings)
 var cosmosDataContributorRoleId = '00000000-0000-0000-0000-000000000002'
-var monitoringMetricsPublisherRoleId = '3913510d-42f4-4e42-8a64-420c390055eb'
 var websiteContributorRoleId = 'de139f84-1756-47ae-9be6-808fbbe84772'
 var createDeployIdentity = !empty(githubRepository)
 
@@ -66,6 +74,16 @@ resource cosmosAccount 'Microsoft.DocumentDB/databaseAccounts@2024-05-15' = {
     consistencyPolicy: {
       defaultConsistencyLevel: 'Session'
     }
+    // Continuous backup with self-service point-in-time restore to any moment in the last 7
+    // days, instead of the Periodic default (interval snapshots with default retention).
+    // WARNING - ONE-WAY: on an existing account this migrates Periodic -> Continuous, and the
+    // account cannot be moved back to Periodic afterwards. Read docs/setup.md before provisioning.
+    backupPolicy: {
+      type: 'Continuous'
+      continuousModeProperties: {
+        tier: 'Continuous7Days'
+      }
+    }
     locations: [
       {
         locationName: location
@@ -74,6 +92,21 @@ resource cosmosAccount 'Microsoft.DocumentDB/databaseAccounts@2024-05-15' = {
       }
     ]
     capabilities: []
+  }
+}
+
+// Protects the recipes from an accidental delete of the account, its database or its container
+// (including through `az group delete`, which fails while the lock exists). It blocks only
+// control-plane DELETE: data-plane reads and writes by the API's managed identity are not
+// affected, nor are PUTs such as creating the API's Cosmos role assignment or a redeploy.
+// Teardown must remove the lock first (docs/setup.md). Turning the param off later does NOT
+// remove an existing lock: deployments are incremental.
+resource cosmosDeleteLock 'Microsoft.Authorization/locks@2020-05-01' = if (enableCosmosDeleteLock) {
+  name: 'cosmos-cannot-delete'
+  scope: cosmosAccount
+  properties: {
+    level: 'CanNotDelete'
+    notes: 'Protects RecipeVault data. Remove this lock before tearing the app down (docs/setup.md).'
   }
 }
 
@@ -162,36 +195,16 @@ resource staticWebApp 'Microsoft.Web/staticSites@2023-12-01' = {
   }
 }
 
-// 4b. Log Analytics workspace + workspace-based Application Insights (Entra-only ingestion).
-// Only with enableMonitoring: ingestion beyond the free allowance is billed per GB, so by
-// default none of this exists and the API sends no telemetry (it skips it when
-// APPLICATIONINSIGHTS_CONNECTION_STRING is unset). App Service's own log stream and metrics
-// remain available either way.
-resource logAnalytics 'Microsoft.OperationalInsights/workspaces@2023-09-01' = if (enableMonitoring) {
-  name: logAnalyticsName
-  location: location
-  properties: {
-    sku: {
-      name: 'PerGB2018'
-    }
-    retentionInDays: 30
-    // Hard daily ingestion cap (whole GB; the type is int) to keep costs near the free allowance
-    workspaceCapping: {
-      dailyQuotaGb: 1
-    }
-  }
-}
-
-// Local (instrumentation-key) ingestion is DISABLED (`DisableLocalAuth: true`); telemetry needs Entra auth.
-resource appInsights 'Microsoft.Insights/components@2020-02-02' = if (enableMonitoring) {
-  name: appInsightsName
-  location: location
-  kind: 'web'
-  properties: {
-    Application_Type: 'web'
-    WorkspaceResourceId: logAnalytics!.id
-    IngestionMode: 'LogAnalytics'
-    DisableLocalAuth: true
+// 4b. Monitoring, part 1: Log Analytics (daily-capped) + Application Insights. Only with
+// enableMonitoring, which is off by default to keep the app at $0. Split from part 2 (6b)
+// because the web app's settings need this module's connection string while part 2 needs the
+// web app; a single module would be a dependency cycle. See modules/monitoring.bicep.
+module monitoring 'modules/monitoring.bicep' = if (enableMonitoring) {
+  name: 'monitoring'
+  params: {
+    location: location
+    logAnalyticsName: logAnalyticsName
+    appInsightsName: appInsightsName
   }
 }
 
@@ -269,7 +282,7 @@ resource webApp 'Microsoft.Web/sites@2024-04-01' = {
         {
           // Connection string identifies the component only; ingestion is authorized by the identity below
           name: 'APPLICATIONINSIGHTS_CONNECTION_STRING'
-          value: appInsights!.properties.ConnectionString
+          value: monitoring!.outputs.connectionString
         }
         {
           name: 'APPLICATIONINSIGHTS_AUTHENTICATION_STRING'
@@ -299,17 +312,8 @@ resource scmBasicAuth 'Microsoft.Web/sites/basicPublishingCredentialsPolicies@20
   }
 }
 
-// 6. RBAC Role Assignments (Passwordless Managed Identity -> Cosmos DB & Application Insights)
-resource appInsightsRoleAssignment 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (enableMonitoring) {
-  name: guid(appInsights.id, webApp.id, monitoringMetricsPublisherRoleId)
-  scope: appInsights
-  properties: {
-    principalId: webApp.identity.principalId
-    principalType: 'ServicePrincipal'
-    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', monitoringMetricsPublisherRoleId)
-  }
-}
-
+// 6. RBAC Role Assignments (Passwordless Managed Identity -> Cosmos DB; the Application Insights
+// one is in modules/alerts.bicep)
 resource cosmosRoleAssignment 'Microsoft.DocumentDB/databaseAccounts/sqlRoleAssignments@2024-05-15' = {
   parent: cosmosAccount
   name: guid(cosmosAccount.id, webApp.id, cosmosDataContributorRoleId)
@@ -317,6 +321,26 @@ resource cosmosRoleAssignment 'Microsoft.DocumentDB/databaseAccounts/sqlRoleAssi
     roleDefinitionId: '${cosmosAccount.id}/sqlRoleDefinitions/${cosmosDataContributorRoleId}'
     principalId: webApp.identity.principalId
     scope: cosmosAccount.id
+  }
+}
+
+// 6b. Monitoring, part 2 (only with enableMonitoring): the web app's telemetry role assignment,
+// an availability test on GET /api/health, and alerts for it failing and for API 5xx errors,
+// emailed through an action group only when alertEmail is given. See modules/alerts.bicep.
+module alerts 'modules/alerts.bicep' = if (enableMonitoring) {
+  name: 'alerts'
+  // Runs after the monitoring module without an explicit dependsOn: it uses the web app, whose
+  // settings already wait for that module's connection string.
+  params: {
+    location: location
+    appInsightsName: appInsightsName
+    webAppId: webApp.id
+    webAppName: webApp.name
+    webAppHostName: webApp.properties.defaultHostName
+    webAppPrincipalId: webApp.identity.principalId
+    healthTestName: healthTestName
+    actionGroupName: actionGroupName
+    alertEmail: alertEmail
   }
 }
 

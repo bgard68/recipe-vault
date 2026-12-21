@@ -30,9 +30,12 @@ jobs:
     name: Analyze (${{ matrix.language }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    # Code scanning needs GitHub Advanced Security on private repos; run only when public.
-    # Re-enables automatically if the repository is made public.
-    if: github.event.repository.visibility == 'public'
+    # Code scanning needs GitHub Advanced Security on private repos; skip only when the repo is
+    # known to be private. Re-enables automatically if the repository is made public.
+    # Tested as "not private" rather than "== 'public'": if an event's payload lacks
+    # `repository` (a `schedule` run may), the field is null, `!null` is true and the scan runs.
+    # An equality test would be false there and silently skip the weekly scan with a green run.
+    if: ${{ !github.event.repository.private }}
     permissions:
       actions: read
       contents: read
@@ -51,6 +54,10 @@ jobs:
           # The SPA (repo root) and any remaining TypeScript. build-mode: none uses CodeQL's own
           # extractor and needs no npm install.
           - language: javascript-typescript
+            build-mode: none
+          # The GitHub Actions workflows themselves (.github/workflows/): script injection from
+          # untrusted event data, over-broad token permissions, unpinned actions and the like.
+          - language: actions
             build-mode: none
     steps:
       - name: Checkout

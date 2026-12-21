@@ -10,6 +10,8 @@ on:
       - 'src/**'
       - 'public/**'
       - 'index.html'
+      # MSAL's redirect bridge: a second Vite build input (vite.config.ts), shipped as its own page.
+      - 'redirect.html'
       - 'package.json'
       - 'package-lock.json'
       - 'vite.config.ts'

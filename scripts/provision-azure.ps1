@@ -16,6 +16,8 @@
         Service F1 with a managed identity, the Static Web App (Free), and the GitHub deploy
         identity, which trusts only this repository's `production` environment and may
         deploy to the API web app and nothing else.
+      * Cosmos DB gets continuous (7-day point-in-time) backup and a CanNotDelete lock.
+        On an account that already exists the switch from periodic backup is ONE-WAY.
       * Sets the repository variables the deploy workflows read, and the `production`
         environment's secrets.
 
@@ -36,8 +38,13 @@
     The .env file to read VITE_ENTRA_* from. Default: .env at the repository root.
 
 .PARAMETER EnableMonitoring
-    Also deploy Application Insights. Off by default: ingestion past the free allowance
-    is billed.
+    Also deploy Application Insights, a /api/health availability test and outage alerts.
+    Off by default to keep the app at $0: they are billed (see docs/setup.md, Cost).
+
+.PARAMETER AlertEmail
+    With -EnableMonitoring, the address the alerts email. Optional: without it no action
+    group is created and alerts show only in the Azure portal. Passed to the deployment
+    through an environment variable, never written to a file in the repository.
 
 .EXAMPLE
     ./scripts/provision-azure.ps1 -WhatIf
@@ -53,7 +60,10 @@ param(
 
     [string]$EnvFile,
 
-    [switch]$EnableMonitoring
+    [switch]$EnableMonitoring,
+
+    [ValidatePattern('^$|^[^@\s]+@[^@\s]+\.[^@\s]+$')]
+    [string]$AlertEmail = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -138,6 +148,16 @@ $env:RV_ENTRA_AUTHORITY = $entra['VITE_ENTRA_AUTHORITY']
 $env:RV_ENTRA_CLIENT_ID = $entra['VITE_ENTRA_CLIENT_ID']
 $env:RV_GITHUB_REPOSITORY = $oidcRepository
 $env:RV_ENABLE_MONITORING = $EnableMonitoring.IsPresent.ToString().ToLowerInvariant()
+# Set every run, even to empty (which removes it), so an address left in this shell by an
+# earlier run is never sent by accident.
+$env:RV_ALERT_EMAIL = $AlertEmail
+if (-not $EnableMonitoring) {
+    if ($AlertEmail) { Write-Info '-AlertEmail is ignored without -EnableMonitoring' }
+} elseif ($AlertEmail) {
+    Write-Ok 'alerts will email the -AlertEmail address'
+} else {
+    Write-Info 'no -AlertEmail: alerts will show only in the Azure portal'
+}
 $deployArgs = @(
     'deployment', 'group', 'create',
     '--resource-group', $ResourceGroup,

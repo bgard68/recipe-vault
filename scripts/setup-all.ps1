@@ -42,6 +42,10 @@
 .PARAMETER EnableMonitoring
     Also deploy Application Insights (billed past the free allowance).
 
+.PARAMETER AlertEmail
+    With -EnableMonitoring, the address the outage alerts email (optional). Passed to
+    provision-azure.ps1.
+
 .PARAMETER UseDeviceCode
     Sign in to the tenant with a code entered at https://login.microsoft.com/device
     instead of a sign-in window, which can stay hidden in embedded terminals.
@@ -67,6 +71,9 @@ param(
     [string]$Location = 'centralus',
 
     [switch]$EnableMonitoring,
+
+    [ValidatePattern('^$|^[^@\s]+@[^@\s]+\.[^@\s]+$')]
+    [string]$AlertEmail = '',
 
     [switch]$UseDeviceCode
 )
@@ -107,7 +114,7 @@ if ($whatIf) {
 # --------------------------------------------------------------- 3. Azure
 Write-Step '[3/4] Azure resources and GitHub configuration'
 $provisioned = & (Join-Path $PSScriptRoot 'provision-azure.ps1') -ResourceGroup $ResourceGroup `
-    -Location $Location -EnableMonitoring:$EnableMonitoring |
+    -Location $Location -EnableMonitoring:$EnableMonitoring -AlertEmail $AlertEmail |
     Where-Object { $_ -and $_.PSObject.Properties['StaticWebAppUrl'] } | Select-Object -Last 1
 if (-not $provisioned) { throw 'provision-azure.ps1 returned no Static Web App address.' }
 

@@ -14,6 +14,7 @@ Everything goes into **one resource group**, the External ID tenant's resource i
 6. [Manual steps (what the scripts do)](#manual-steps-what-the-scripts-do)
 7. [Run the Cosmos DB tests](#run-the-cosmos-db-tests)
 8. [Cost](#cost)
+9. [Tear down](#tear-down)
 
 ## Prerequisites
 
@@ -38,6 +39,10 @@ One command runs the whole setup:
 ```powershell
 ./scripts/setup-all.ps1 -TenantSubdomain <sub-domain>
 ```
+
+> **Before you provision: Cosmos DB backup changes one way.** `infra/main.bicep` gives the Cosmos DB account **continuous backup** (point-in-time restore to any moment in the last 7 days). A new account starts that way. On an account that **already exists** with the default periodic backup, provisioning **migrates it to continuous, and that cannot be undone** - the account can never go back to periodic backup. If you do not want that, remove the `backupPolicy` block from `infra/main.bicep` before running `setup-all.ps1` or `provision-azure.ps1`.
+>
+> The account also gets a **delete lock** (`cosmos-cannot-delete`), so it, its database and its container cannot be deleted - by mistake or by `az group delete` - until the lock is removed. See [Tear down](#tear-down).
 
 The sub-domain becomes `<sub-domain>.onmicrosoft.com`. Choose it carefully:
 
@@ -78,7 +83,7 @@ Steps 2 and 4 open a sign-in to the new tenant.
   ```
 - **Preview:** `-WhatIf` previews only the first step that would change something, because each later step needs what the one before it creates.
 - **Different resource group or region:** `-ResourceGroup <name>` and `-Location <region>`. The region must offer Static Web Apps, and it applies only when the group is created.
-- **Monitoring:** `-EnableMonitoring` also deploys Application Insights (billed past the free allowance).
+- **Monitoring and alerts (off by default, to keep the app at $0):** `-EnableMonitoring` deploys Application Insights, an availability test that calls `GET /api/health` every 15 minutes from one location, and alert rules for that test failing and for more than 5 server errors (HTTP 5xx) in 15 minutes. Add `-AlertEmail <address>` to have the alerts emailed; without it they show only in the Azure portal. The address is passed to the deployment through an environment variable and never written to a file in the repository. Without `-EnableMonitoring` an outage is not alerted. For the cost, see [Cost](#cost).
 - **Sign-in window does not appear:** `-UseDeviceCode`. See [The sign-in window never appears](#the-sign-in-window-never-appears).
 
 ## First-time tenant admin
@@ -176,7 +181,9 @@ The script signs in with the Microsoft Graph PowerShell module because the Azure
 
 ### 3. Deploy the infrastructure
 
-No secret parameters are needed. `infra/main.bicep` deploys Cosmos DB (free tier, keys disabled), the API on App Service F1 with a managed identity, the Static Web App (Free), and the GitHub deploy identity.
+No secret parameters are needed. `infra/main.bicep` deploys Cosmos DB (free tier, keys disabled, continuous backup, delete lock), the API on App Service F1 with a managed identity, the Static Web App (Free), the GitHub deploy identity, and (only with `enableMonitoring`, off by default) Application Insights with a health check and alerts.
+
+> **One-way change:** on an existing Cosmos DB account with periodic backup, this deployment migrates it to continuous backup, which cannot be reversed. See the note under [Run it](#run-it).
 
 `infra/main.bicepparam` reads the Entra values from environment variables, so no value is ever written to a file in the repository. The subscription, tenant and region come from your `az login` session and the resource group. Every resource uses the resource group's region, so it must offer Static Web Apps.
 
@@ -188,6 +195,8 @@ $env:RV_ENTRA_AUTHORITY = "https://<sub-domain>.ciamlogin.com/<tenant-id>/v2.0"
 $env:RV_ENTRA_CLIENT_ID = "<client-id>"
 # Optional: $env:RV_ENTRA_API_AUDIENCE = "<api-audience>" (defaults to the client ID)
 # Optional: $env:RV_GITHUB_REPOSITORY = "<owner>@<owner-id>/<repo>@<repo-id>" (creates the GitHub deploy identity)
+# Optional: $env:RV_ALERT_EMAIL = "<address>" (who the alerts email; never put it in main.bicepparam)
+# Optional: $env:RV_ENABLE_MONITORING = "true" (Application Insights, health check and alerts; billed, see Cost)
 
 az deployment group create `
   --resource-group rg-recipevaultapp `
@@ -303,11 +312,27 @@ Everything runs on free tiers:
 | Website | Static Web Apps **Free** |
 | Database | Cosmos DB **free tier** (1,000 RU/s and 25 GB) |
 | Sign-in | Entra External ID, free for the first **50,000 monthly active users** |
-| Monitoring | **Off** by default |
+| Monitoring | **Off** by default ($0). When on: Log Analytics capped at 0.15 GB/day, one availability test, two alert rules |
 
 Things to know:
 
 - **Cosmos DB free tier:** one free-tier account per subscription, per Microsoft's docs.
 - **F1** has a daily CPU quota and unloads the app when idle. `keep-warm.yml` pings it to keep it loaded.
-- **Monitoring:** if you turn it on (`-EnableMonitoring`, or `enableMonitoring=true` in Bicep), Log Analytics is free only up to its monthly allowance, so turn it off again when you are done.
+- **Monitoring is off by default so the app stays at $0**, which also means an outage is not alerted. Turning it on (`-EnableMonitoring`, or `RV_ENABLE_MONITORING=true`) costs roughly **$3-4 a month**: the availability test runs about 96 times a day (~2,900 a month) and the two metric alert rules have a small monthly charge each. *Approximate, from memory - check current Azure pricing.* That is more than the $1.00 budget alert suggested below, so raise the alert or expect it to fire. Log Analytics is free only up to its monthly ingestion allowance; the workspace's daily cap of 0.15 GB is meant to keep a month within it, and ingestion stops for the day when the cap is hit. Leaving monitoring off later does not delete resources an earlier run deployed.
+- **Cosmos DB continuous backup (7-day tier):** see Azure's Cosmos DB pricing page for how backup and restores are billed.
 - Set a **$1.00 budget alert** in Azure Cost Management, so you hear about any charge.
+
+## Tear down
+
+The Cosmos DB account carries a `CanNotDelete` lock (`cosmos-cannot-delete`), so deleting the account, its database or its container - or the whole resource group - fails until the lock is removed. That is the point: it protects the recipes. To tear the app down on purpose, remove the lock first, then delete:
+
+```powershell
+$account = az cosmosdb list --resource-group rg-recipevaultapp --query "[0].name" --output tsv
+az lock delete --name cosmos-cannot-delete --resource-group rg-recipevaultapp `
+  --resource-type Microsoft.DocumentDB/databaseAccounts --resource $account
+az group delete --name rg-recipevaultapp
+```
+
+The lock is inherited by the account's children - its database, its container and its SQL role assignments - so recreating the API web app (which gives it a new managed identity, and so a new Cosmos role assignment while the old one has to be deleted) may need the lock removed first and put back afterwards (re-run provisioning).
+
+Setting `enableCosmosDeleteLock` to false does not remove a lock that already exists (deployments only add and update); remove it with `az lock delete` as above.
