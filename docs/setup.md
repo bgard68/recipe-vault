@@ -30,7 +30,7 @@ Everything goes into **one resource group**, the External ID tenant's resource i
    ```powershell
    gh auth login
    ```
-4. A **`production` environment** on the GitHub repository (**Settings > Environments**), with yourself as a **required reviewer**, so nothing deploys without your approval.
+4. A **`production` environment** on the GitHub repository (**Settings > Environments**), with a deployment branch rule that allows only `main`. Adding yourself as a **required reviewer** is optional: it makes every deploy wait for your approval.
 
 ## Run it
 
@@ -143,10 +143,10 @@ The scripts set up Azure and GitHub but do not deploy the code. Run both deploy 
 
 1. In the GitHub repository, go to **Actions**.
 2. Choose **Deploy API**, then **Run workflow**.
-3. When the run waits, click **Review deployments**, tick **production**, and click **Approve and deploy**.
+3. If you added a required reviewer, the run waits: click **Review deployments**, tick **production**, and click **Approve and deploy**.
 4. Do the same for **Deploy web**.
 
-After that, a push to `main` runs only the workflow whose code changed: API changes run **Deploy API**, frontend changes run **Deploy web**, and documentation changes run neither. Each run waits for your approval.
+After that, a push to `main` runs only the workflow whose code changed: API changes run **Deploy API**, frontend changes run **Deploy web**, and documentation changes run neither. Each runs CI first and deploys only if it passes.
 
 ## Troubleshooting
 
@@ -236,7 +236,7 @@ Leave `repositoryUrl` empty: the workflows deploy the site with its deployment t
 - `VITE_ENTRA_API_SCOPE`
 - `AZURE_WEBAPP_NAME` (the `webAppName` output)
 
-**Secrets on the `production` environment** (not repository secrets, so only jobs that pass the environment's required reviewer can read them):
+**Secrets on the `production` environment** (not repository secrets, so only jobs that run in that environment, from `main`, can read them):
 
 - `AZURE_STATIC_WEB_APPS_API_TOKEN`
 - `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` for an identity with a GitHub federated credential and deploy rights on the web app
@@ -267,7 +267,7 @@ In the repository's settings, turn on:
 
 ### The workflows
 
-- `.github/workflows/ci.yml` lints, tests and builds the frontend, runs the browser end-to-end tests, and builds and tests the .NET API. Its `cosmos` job runs the Cosmos DB tests against the emulator, with a fresh random key each run and no stored secret (see [Run the Cosmos DB tests](#run-the-cosmos-db-tests)). Deploy API waits for it; Deploy web does not run it. CI skips pushes and pull requests that change only Markdown, `docs/`, `LICENSE` or `.gitignore`.
+- `.github/workflows/ci.yml` lints, tests and builds the frontend, runs the browser end-to-end tests, and builds and tests the .NET API. Its `cosmos` job runs the Cosmos DB tests against the emulator, with a fresh random key each run and no stored secret (see [Run the Cosmos DB tests](#run-the-cosmos-db-tests)). Both deploy workflows run CI first; Deploy API waits for the Cosmos DB job, and Deploy web skips it. CI skips pushes and pull requests that change only Markdown, `docs/`, `LICENSE` or `.gitignore`.
 - `.github/workflows/codeql.yml` and `.github/workflows/secret-scan.yml` scan the code and the history; the secret scan runs on every push, docs included. `.github/workflows/dependency-review.yml` checks new dependencies on pull requests.
 - `.github/workflows/cosmos-soak.yml`, started by hand, runs the Cosmos DB tests 20 times at once to measure how reliable the emulator is. It deploys nothing.
 - `.github/workflows/deploy-web.yml` builds the SPA and uploads only `dist/` to the Static Web App (`skip_api_build: true`).
@@ -324,7 +324,7 @@ The `cosmos` job does the same thing automatically, so there's nothing to set up
 
 It runs as two checks. **Blocking** runs every emulator test except two marked `EmulatorLargeBatch`, and gates Deploy API. **Large batch, non-blocking** runs just those two (the recipe cap holding through every save path, and a batch just under our size limit fitting under Cosmos's 2 MB); it reports its result and logs (`cosmos-test-logs-large-batch`) but cannot fail the run. The emulator cuts off their large batches on GitHub's runners now and then (7 failures in 6 of 20 soak runs, December 2026), so the owner chose not to let that block a deploy. The same rules are also checked, without the emulator, by tests that do block (`RecipeLimitTests`, `RecipeLimitEndpointTests`, `RecipeBatchLimitTests`).
 
-The key is thrown away when the run ends. No repository secret is needed. Deploy API waits for this job; Deploy web doesn't run it.
+The key is thrown away when the run ends. No repository secret is needed. Deploy API waits for this job; Deploy web runs CI without it.
 
 The same script runs locally (Docker needed) and keeps its logs in `cosmos-test-logs/<time>/`, which git ignores. Nothing deletes them; remove the folder yourself when you no longer need it.
 

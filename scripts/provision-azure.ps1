@@ -107,7 +107,7 @@ Write-Ok "GitHub repository $repository (OIDC subject repo:$oidcRepository)"
 $environments = Invoke-Native gh api "repos/$repository/environments" --jq '.environments[].name'
 if (($environments -split "`n") -notcontains 'production') {
     throw "The repository has no 'production' environment. Create it (Settings > Environments) " +
-        'with a required reviewer and a deployment branch rule for main, then re-run.'
+        'with a deployment branch rule for main, then re-run.'
 }
 Write-Ok "'production' environment exists"
 
@@ -223,7 +223,7 @@ Write-Ok 'production secret AZURE_STATIC_WEB_APPS_API_TOKEN (never written to di
 Write-Step 'Next'
 Write-Info "1. Add the web address as a sign-in redirect, signed in to the external tenant:"
 Write-Info "   ./scripts/setup-entra.ps1 -TenantId <external-tenant-id> -RedirectUri $swaUrl"
-Write-Info "2. Run the 'Deploy API' and 'Deploy web' workflows (Actions > Run workflow) and approve them."
+Write-Info "2. Run the 'Deploy API' and 'Deploy web' workflows (Actions > Run workflow)."
 
 # The addresses, for scripts/setup-all.ps1 and anyone else who pipes this script.
 [pscustomobject]@{ ApiUrl = $apiUrl; StaticWebAppUrl = $swaUrl }

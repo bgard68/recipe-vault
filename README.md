@@ -54,7 +54,7 @@ compromised account: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 | **Frontend hosting** | **Azure Static Web Apps (Free)** | Static assets and TLS only; holds only public OAuth identifiers (no client secret). |
 | **API runtime** | **ASP.NET Core (.NET 11) on Azure App Service, Linux F1 (Free)** | A **system-assigned managed identity** (`DefaultAzureCredential`). Validates Entra RS256 tokens with the framework's JWT bearer handler, which fetches, caches and rotates the signing keys. |
 | **Database** | **Azure Cosmos DB for NoSQL (free tier)** | `disableLocalAuth: true` **disables the account keys at the platform level**. Access is only through Cosmos DB RBAC (**Built-in Data Contributor**) for the API's managed identity. One container: `Recipes` (`/userId`). |
-| **Deploys** | **GitHub Actions** | Sign in to Azure with **OIDC**, so no Azure credential is stored. The one deploy token is a secret on the `production` environment, behind a required reviewer. |
+| **Deploys** | **GitHub Actions** | Sign in to Azure with **OIDC**, so no Azure credential is stored. The one deploy token is a secret on the `production` environment, which only `main` can use. |
 | **Monitoring (optional, off by default)** | **Application Insights, Log Analytics, availability test, alerts** | Deployed only with `enableMonitoring=true` (`provision-azure.ps1 -EnableMonitoring`), because it is billed. Local (instrumentation-key) ingestion is disabled; the API sends telemetry with its managed identity. Off, the app stays at \$0, and App Service's free log stream (`az webapp log tail`) and metrics remain. |
 
 > **Cost:** Static Web Apps Free, Entra External ID (up to 50k MAU), Cosmos DB free tier (1,000
@@ -149,7 +149,7 @@ configures the GitHub deploy workflows, without storing a credential anywhere. R
 stores and where, the deploy workflows, troubleshooting, the manual steps, cost and tear-down.
 
 A push to `main` deploys only what changed: API code runs Deploy API, web code runs Deploy web,
-and documentation runs neither. Each deploy runs CI first and waits for approval.
+and documentation runs neither. Each deploy runs CI first and deploys only if it passes.
 
 ## Documentation
 

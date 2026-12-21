@@ -210,8 +210,8 @@ They protect F1's daily CPU quota.
 - **Isolation:** every query and read is scoped to the signed-in user's partition, so one user
   cannot reach another's recipes.
 - **No secrets:** Cosmos DB keys are disabled; the API uses its managed identity; deploys use
-  GitHub OIDC; the one deploy token lives in a GitHub environment secret behind a required
-  reviewer. See the [README](../README.md#zero-plaintext-secrets-checklist).
+  GitHub OIDC; the one deploy token lives in a secret on the `production` environment, which
+  only `main` can use. See the [README](../README.md#zero-plaintext-secrets-checklist).
 - **Input:** sizes, counts, ranges and link schemes are checked at the API boundary; request
   values are sanitised before logging; the web app has no HTML-injection sinks (enforced by a
   test) and a strict Content-Security-Policy.
@@ -263,9 +263,9 @@ to rotate.
 
 | Change | Runs |
 | --- | --- |
-| API code (`server/`, not tests or docs) | CI, then Deploy API after approval |
-| Web code (`src/`, `public/`, build files) | CI, then Deploy web after approval |
+| API code (`server/`, not tests or docs) | CI, then Deploy API if it passes |
+| Web code (`src/`, `public/`, build files) | CI, then Deploy web if it passes |
 | Docs, `LICENSE`, `.gitignore` | Secret scan only (a pull request also gets dependency review) |
 
-Both deploys wait for a required reviewer on the `production` environment. Setup and the
-workflows are in [setup.md](setup.md).
+Both deploys run in the `production` environment, which only `main` can deploy from. There is
+no manual approval step. Setup and the workflows are in [setup.md](setup.md).

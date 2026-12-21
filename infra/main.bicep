@@ -346,9 +346,9 @@ module alerts 'modules/alerts.bicep' = if (enableMonitoring) {
 
 // 7. GitHub deploy identity: a user-assigned managed identity that GitHub Actions signs in as
 // through OIDC, so no Azure credential is stored anywhere. Its federated credential trusts only
-// the repository's `production` environment, which has a required reviewer and allows only
-// `main` - a fork, a pull request or another branch cannot get a token. It may deploy to the
-// API web app and nothing else (Website Contributor on that one site).
+// the repository's `production` environment, which allows only `main` - a fork, a pull request
+// or another branch cannot get a token. It may deploy to the API web app and nothing else
+// (Website Contributor on that one site).
 resource deployIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = if (createDeployIdentity) {
   name: toLower('${appName}-deploy-${uniqueSuffix}')
   location: location

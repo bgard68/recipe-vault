@@ -15,7 +15,7 @@
     Before you run it:
       * az login, to the tenant that holds your Azure subscription.
       * gh auth login, with access to this repository.
-      * The repository has a 'production' environment with a required reviewer.
+      * The repository has a 'production' environment, limited to the main branch.
       * Install-Module Microsoft.Graph.Authentication -Scope CurrentUser
 
     Steps 2 and 4 open a browser to sign in to the new tenant, with the same account that
@@ -127,4 +127,4 @@ Write-Step 'Done'
 Write-Ok "tenant  $TenantId"
 Write-Ok "API     $($provisioned.ApiUrl)"
 Write-Ok "web     $($provisioned.StaticWebAppUrl)"
-Write-Info "Last step: run the 'Deploy API' and 'Deploy web' workflows (Actions > Run workflow) and approve them."
+Write-Info "Last step: run the 'Deploy API' and 'Deploy web' workflows (Actions > Run workflow)."
