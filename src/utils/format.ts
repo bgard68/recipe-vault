@@ -122,6 +122,42 @@ export function httpLinkError(label: string, value: string, stored?: string): st
   return `${label} must start with https:// - http links are not accepted.`;
 }
 
+/**
+ * True for a string whose scheme is http. Tested on the text, not with new URL: the API's .NET
+ * parser reads some hosts the browser's parser rejects (http://256.1.1.1, http://1.2.3.4.5) as
+ * http and refuses them on a new recipe, so a parse-based check would let them fail an import.
+ */
+function isHttpLink(value: unknown): boolean {
+  return typeof value === 'string' && /^http:/i.test(value.trim());
+}
+
+const LINK_FIELDS = ['imageUrl', 'sourceUrl'] as const;
+
+/**
+ * A recipe about to be saved as a new one (Duplicate, import) without its http links, and how
+ * many were left out. The API refuses an http link on a new recipe; one stored before the
+ * https-only rule would otherwise make the whole copy or import fail. Anything that is not an
+ * object, or is an array, is returned as it is, for the API to judge.
+ */
+export function withoutHttpLinks<T>(recipe: T): { recipe: T; dropped: number } {
+  if (typeof recipe !== 'object' || recipe === null || Array.isArray(recipe)) return { recipe, dropped: 0 };
+  const copy: Record<string, unknown> = { ...(recipe as Record<string, unknown>) };
+  let dropped = 0;
+  for (const field of LINK_FIELDS) {
+    if (isHttpLink(copy[field])) {
+      delete copy[field];
+      dropped++;
+    }
+  }
+  return { recipe: copy as T, dropped };
+}
+
+/** The end of a Duplicate or import message when http links were left out, else ''. */
+export function droppedLinksNote(dropped: number): string {
+  if (dropped === 0) return '';
+  return ` - ${dropped} http link${dropped === 1 ? ' was' : 's were'} left out (links must be https)`;
+}
+
 /** An http(s) link to render, or undefined. http stays allowed here: links saved before the
  * https-only rule must still open. */
 export function safeExternalUrl(url?: string): string | undefined {

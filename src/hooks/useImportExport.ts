@@ -3,6 +3,7 @@ import { newIdempotencyKey } from '../api/idempotencyKey';
 import { importRecipes } from '../api/recipesApi';
 import type { RecipeVersions } from '../api/recipeVersions';
 import { errorMessage, isKeyedSaveStillRunning, reportError, STILL_SAVING_MESSAGE } from '../utils/errors';
+import { droppedLinksNote, withoutHttpLinks } from '../utils/format';
 import type { Recipe, RecipeInput, StorageMode } from '../types/recipe';
 
 interface UseImportExportOptions {
@@ -13,6 +14,13 @@ interface UseImportExportOptions {
   setRecipes: Dispatch<SetStateAction<Recipe[]>>;
   /** Each recipe's version; imported recipes are recorded here. */
   versions: RecipeVersions;
+}
+
+/** True for a backup entry with a non-blank title; the import skips any other. */
+function hasTitle(entry: unknown): boolean {
+  if (typeof entry !== 'object' || entry === null) return false;
+  const title = (entry as { title?: unknown }).title;
+  return typeof title === 'string' && title.trim() !== '';
 }
 
 /** Exporting the list as a JSON backup, and importing one through a hidden file input. */
@@ -63,17 +71,27 @@ export function useImportExport({
         notify('Invalid JSON backup format');
         return;
       }
+      // Imported recipes are new, and the API refuses an http link on a new recipe: a backup
+      // exported before the https-only rule may hold some. Each is left out, instead of the
+      // whole import failing, and the user is told how many.
+      let dropped = 0;
+      const inputs = (list as unknown[]).map((entry) => {
+        const cleaned = withoutHttpLinks(entry);
+        // Counted only for entries that will be imported: an untitled one is skipped.
+        if (hasTitle(entry)) dropped += cleaned.dropped;
+        return cleaned.recipe;
+      });
       // One key per file picked, made only if the API is called: every retry of this import
       // carries it, a new pick does not.
       const { recipes: created, etags } = await importRecipes(
-        list as RecipeInput[],
+        inputs as RecipeInput[],
         storageMode,
         () => newIdempotencyKey()
       );
       if (!isCurrent()) return;
       versions.recordEach(created, etags);
       setRecipes((prev) => [...created, ...prev]);
-      notify(`Imported ${created.length} recipe${created.length === 1 ? '' : 's'}`);
+      notify(`Imported ${created.length} recipe${created.length === 1 ? '' : 's'}${droppedLinksNote(dropped)}`);
     } catch (err) {
       // JSON.parse's SyntaxError means the file itself is bad; a 409 means the import is still
       // running on the server, not that it failed; anything else (a failed save to the API or

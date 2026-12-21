@@ -13,7 +13,7 @@ no test is weakened, skipped or moved out of a blocking check without the owner'
 | `server/tests/RecipeVault.UnitTests` | xUnit | 271 | nothing | Domain rules, the service layer, the local file store, idempotency, failure mapping, architecture rules, the Cosmos DB indexing policy covering every query |
 | `server/tests/RecipeVault.ApiTests` | xUnit, ASP.NET Core test host | 286 | nothing | Every endpoint over HTTP: auth, Entra tokens, conditional requests, idempotency keys, limits, rate limiting, errors, CORS |
 | `server/tests/RecipeVault.CosmosTests` | xUnit | 64 | Cosmos DB emulator (Docker) | The Cosmos DB store against the real emulator: contract, versions, limits, idempotency, sample seeding, the cap's count charge |
-| `test/*.test.mjs` | Node test runner | 215 | nothing | Web app: API client, retries, timeouts, idempotency keys, conflicts, hooks, components, architecture rules |
+| `test/*.test.mjs` | Node test runner | 221 | nothing | Web app: API client, retries, timeouts, idempotency keys, conflicts, hooks, components, architecture rules |
 | `e2e/recipes.spec.ts` | Playwright (Chromium) | 10 | nothing (starts its own API and site) | The real UI against the real API, end to end |
 
 Counts are the tests each suite ran locally on 2026-12-21, after the low-priority sweep. A test

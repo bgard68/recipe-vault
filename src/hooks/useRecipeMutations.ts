@@ -9,6 +9,7 @@ import {
   STILL_SAVING_MESSAGE,
 } from '../utils/errors';
 import type { Recipe, RecipeInput } from '../types/recipe';
+import { droppedLinksNote, withoutHttpLinks } from '../utils/format';
 import {
   CHANGED_ELSEWHERE_MESSAGE,
   DEFAULT_RECIPE_API,
@@ -121,24 +122,27 @@ export function useRecipeMutations(options: UseRecipeMutationsOptions) {
 
   const duplicateRecipe = async (recipe: Recipe) => {
     const isCurrent = captureSession();
+    // A copy is a new recipe, and the API refuses an http link on one: a link stored before the
+    // https-only rule is left out instead of failing the whole copy, and the user is told.
+    const { recipe: input, dropped } = withoutHttpLinks<RecipeInput>({
+      title: `${recipe.title} (Copy)`,
+      description: recipe.description,
+      category: recipe.category,
+      difficulty: recipe.difficulty,
+      prepTime: recipe.prepTime,
+      cookTime: recipe.cookTime,
+      servings: recipe.servings,
+      rating: recipe.rating,
+      favorite: false,
+      tags: [...recipe.tags],
+      ingredients: recipe.ingredients.map((i) => ({ ...i })),
+      steps: [...recipe.steps],
+      notes: recipe.notes,
+      imageUrl: recipe.imageUrl,
+      sourceUrl: recipe.sourceUrl,
+    });
     const copy = await api.createRecipe(
-      {
-        title: `${recipe.title} (Copy)`,
-        description: recipe.description,
-        category: recipe.category,
-        difficulty: recipe.difficulty,
-        prepTime: recipe.prepTime,
-        cookTime: recipe.cookTime,
-        servings: recipe.servings,
-        rating: recipe.rating,
-        favorite: false,
-        tags: [...recipe.tags],
-        ingredients: recipe.ingredients.map((i) => ({ ...i })),
-        steps: [...recipe.steps],
-        notes: recipe.notes,
-        imageUrl: recipe.imageUrl,
-        sourceUrl: recipe.sourceUrl,
-      },
+      input,
       storageMode,
       // One key per click on Duplicate, made only if the API is called, and reused by every
       // retry of this copy.
@@ -150,7 +154,7 @@ export function useRecipeMutations(options: UseRecipeMutationsOptions) {
     // Show the copy only in place of the original: the user may have closed it, opened another
     // recipe or the form while the copy was being saved, and that must not be covered.
     setSelectedRecipe((cur) => (cur?.id === recipe.id ? copy.recipe : cur));
-    notify('Recipe duplicated');
+    notify(`Recipe duplicated${droppedLinksNote(dropped)}`);
   };
 
   /**

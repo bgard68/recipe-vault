@@ -2,7 +2,13 @@
 // type stripping (Node 22.18+), so no test framework is needed: npm test.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { httpLinkError, parseIngredientLine, safeExternalUrl } from '../src/utils/format.ts';
+import {
+  droppedLinksNote,
+  httpLinkError,
+  parseIngredientLine,
+  safeExternalUrl,
+  withoutHttpLinks,
+} from '../src/utils/format.ts';
 
 const parse = (line) => {
   const { amount, unit, item } = parseIngredientLine(line, 'id');
@@ -42,4 +48,37 @@ test('a new http link gets a message; https, blank and the stored http link do n
   assert.equal(httpLinkError('Source URL', 'http://Example.com/old', 'http://example.com/old'), undefined);
   // Not an http link: left to the API, which refuses it with its own message.
   assert.equal(httpLinkError('Source URL', 'not a url'), undefined);
+});
+
+test('a recipe saved as new loses only its http links, and says how many', () => {
+  const both = withoutHttpLinks({ title: 'A', imageUrl: ' HTTP://example.com/a.jpg ', sourceUrl: 'http://example.com/a' });
+  assert.deepEqual(both, { recipe: { title: 'A' }, dropped: 2 });
+
+  const kept = { title: 'B', imageUrl: 'https://example.com/b.jpg', sourceUrl: '' };
+  assert.deepEqual(withoutHttpLinks(kept), { recipe: kept, dropped: 0 });
+
+  // Hosts the browser's URL parser rejects but the API reads as http are still left out.
+  for (const host of ['http://256.1.1.1/a.jpg', 'http://1.2.3.4.5/a.jpg', 'http://999999999999/a']) {
+    assert.deepEqual(withoutHttpLinks({ title: 'N', imageUrl: host }), { recipe: { title: 'N' }, dropped: 1 });
+  }
+  // An array is not a recipe: returned as it is.
+  const list = ['http://example.com/a'];
+  assert.deepEqual(withoutHttpLinks(list), { recipe: list, dropped: 0 });
+
+  // Values that are not http links are left for the API to judge, not silently removed.
+  const odd = { title: 'C', imageUrl: 'javascript:alert(1)', sourceUrl: 42 };
+  assert.deepEqual(withoutHttpLinks(odd), { recipe: odd, dropped: 0 });
+  assert.deepEqual(withoutHttpLinks(null), { recipe: null, dropped: 0 });
+  assert.deepEqual(withoutHttpLinks('text'), { recipe: 'text', dropped: 0 });
+
+  // The input is not changed in place.
+  const original = { title: 'D', imageUrl: 'http://example.com/d.jpg' };
+  withoutHttpLinks(original);
+  assert.equal(original.imageUrl, 'http://example.com/d.jpg');
+});
+
+test('the left-out note is empty for none and counts one or more', () => {
+  assert.equal(droppedLinksNote(0), '');
+  assert.equal(droppedLinksNote(1), ' - 1 http link was left out (links must be https)');
+  assert.equal(droppedLinksNote(3), ' - 3 http links were left out (links must be https)');
 });

@@ -89,7 +89,7 @@ Defined in `server/src/RecipeVault.Domain/Recipes/Recipe.cs`; rules in `RecipeRu
 | `ingredients` | Ingredient[] | no | Up to 200; a line with no item is dropped |
 | `steps` | string[] | no | Up to 100, each up to 2,000 characters; blanks dropped |
 | `notes` | string | no | Up to 102,400 characters |
-| `imageUrl`, `sourceUrl` | string | no | Absolute `https` only, up to 2,048 characters; blank clears the link. An `http` link saved before this rule is kept while it is resent unchanged, and still displays |
+| `imageUrl`, `sourceUrl` | string | no | Absolute `https` only, up to 2,048 characters; blank clears the link. An `http` link saved before this rule is kept while it is resent unchanged, and still displays. Duplicate and import save new recipes, so the web app leaves such a link out of the copy and says how many it left out |
 | `createdAt`, `updatedAt` | string | server-set | ISO-8601 UTC with milliseconds |
 
 **Ingredient:** `id`, `amount`, `unit`, `item`; only `item` is required, each up to 300

@@ -336,6 +336,17 @@ test('a finished duplicate does not cover another recipe opened meanwhile, but i
   assert.deepEqual(toasts, ['Recipe duplicated']);
 });
 
+test('duplicate leaves out a stored http link, keeps an https one, and says so', async () => {
+  const { api, calls } = fakeApi({ createRecipe: [{ recipe: recipe({ id: 'copy' }), etag: '"c1"' }] });
+  const { result, toasts } = setup({ api });
+  const old = recipe({ imageUrl: 'http://example.com/soup.jpg', sourceUrl: 'https://example.com/soup' });
+  await act(() => result.current.mutations.handleDuplicate(old));
+  const sent = calls.find((c) => c.name === 'createRecipe').args[0];
+  assert.equal('imageUrl' in sent, false);
+  assert.equal(sent.sourceUrl, 'https://example.com/soup');
+  assert.deepEqual(toasts, ['Recipe duplicated - 1 http link was left out (links must be https)']);
+});
+
 test('a finished duplicate does not reopen a detail dialog the user closed meanwhile', async () => {
   const { api } = fakeApi({ createRecipe: [{ recipe: recipe({ id: 'copy' }), etag: '"c1"' }] });
   const { result } = setup({ api });
