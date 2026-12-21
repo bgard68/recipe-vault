@@ -51,23 +51,6 @@ public sealed class CosmosRecipeRepository(Container container, TimeProvider clo
         return count;
     }
 
-    public async Task<Recipe?> GetByIdAsync(string userId, string id, CancellationToken cancellationToken)
-    {
-        if (ReservedIds.IsReserved(id))
-        {
-            return null;
-        }
-
-        using var response = await container.ReadItemStreamAsync(id, new PartitionKey(userId), cancellationToken: cancellationToken);
-        if (response.StatusCode == HttpStatusCode.NotFound)
-        {
-            return null;
-        }
-
-        response.EnsureSuccessStatusCode();
-        return await JsonSerializer.DeserializeAsync<Recipe>(response.Content, RecipeJson.Options, cancellationToken);
-    }
-
     public async Task<VersionedRecipe?> GetForUpdateAsync(string userId, string id, CancellationToken cancellationToken)
     {
         if (ReservedIds.IsReserved(id))

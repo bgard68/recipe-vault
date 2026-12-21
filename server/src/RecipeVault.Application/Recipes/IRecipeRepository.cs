@@ -20,8 +20,6 @@ public interface IRecipeRepository
     /// <summary>How many recipes the user has (not counting the store's own marker or key records).</summary>
     Task<int> CountByUserAsync(string userId, CancellationToken cancellationToken);
 
-    Task<Recipe?> GetByIdAsync(string userId, string id, CancellationToken cancellationToken);
-
     /// <summary>
     /// The recipe with its current version, for <see cref="ReplaceAsync"/> and for the ETag of a
     /// read; null when the user has no recipe with that id.

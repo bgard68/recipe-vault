@@ -78,6 +78,9 @@ internal static class RateLimitingSetup
             options.KnownProxies.Clear();
         });
 
+        // Says so, once, if the traffic that arrives does not match the setting above.
+        services.AddSingleton<ProxyConfigurationCheck>();
+
         services.AddRateLimiter(limiter =>
         {
             limiter.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(
@@ -90,11 +93,18 @@ internal static class RateLimitingSetup
     }
 
     /// <summary>
-    /// The forwarded-headers middleware, then the per-address limiter (order matters). Call before
-    /// authentication.
+    /// The proxy configuration check, the forwarded-headers middleware, then the per-address
+    /// limiter (order matters: the check must see X-Forwarded-For before the middleware consumes
+    /// it). Call before authentication.
     /// </summary>
     public static WebApplication UseRecipeVaultRateLimiting(this WebApplication app)
     {
+        var proxyCheck = app.Services.GetRequiredService<ProxyConfigurationCheck>();
+        app.Use((context, next) =>
+        {
+            proxyCheck.Inspect(context);
+            return next(context);
+        });
         app.UseForwardedHeaders();
         app.UseRateLimiter();
         return app;
@@ -136,9 +146,9 @@ internal static class RateLimitingSetup
                 .ExecuteAsync(rejected.HttpContext));
     }
 
-    /// <summary>One fixed one-minute window per client address.</summary>
+    /// <summary>One fixed one-minute window per client (an IPv6 client per /64, see <see cref="ClientAddressKey"/>).</summary>
     private static RateLimitPartition<string> PerClient(HttpContext context, Func<RateLimitOptions, int> budget) =>
-        FixedWindow(context, context.Connection.RemoteIpAddress?.ToString() ?? "unknown", budget);
+        FixedWindow(context, ClientAddressKey.For(context.Connection.RemoteIpAddress), budget);
 
     /// <summary>
     /// One fixed one-minute window per signed-in user, keyed by the same id the endpoints use

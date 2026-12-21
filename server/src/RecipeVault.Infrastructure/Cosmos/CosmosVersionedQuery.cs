@@ -41,7 +41,8 @@ internal static class CosmosVersionedQuery
         return recipes;
     }
 
-    private static VersionedRecipe Read(JsonElement document)
+    /// <summary>One recipe document of a stream query's page, with its <c>_etag</c> as the version.</summary>
+    internal static VersionedRecipe Read(JsonElement document)
     {
         var recipe = document.Deserialize<Recipe>(RecipeJson.Options)
             ?? throw new InvalidDataException("Cosmos DB returned an empty recipe document.");

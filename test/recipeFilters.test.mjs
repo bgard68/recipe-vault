@@ -143,6 +143,55 @@ test('a "#tag" search combines with category and favorites', () => {
   assert.deepEqual(ids(filterAndSortRecipes(recipes, { ...ALL, search: '#kids', category: 'Dinner' })), []);
 });
 
+// A tag with spaces is quoted right after the '#': #"gluten free".
+const glutenFree = recipe({ id: 'gf', title: 'Rice Bowl', tags: ['Gluten Free', 'quick'] });
+const glutenFreeish = recipe({ id: 'gfx', title: 'Rice Cakes', tags: ['gluten free-ish'] });
+const plainGluten = recipe({ id: 'g', title: 'Bread', tags: ['gluten', 'free'] });
+const spaced = [glutenFree, glutenFreeish, plainGluten];
+
+test('a quoted "#tag" matches a tag with spaces, case-insensitively', () => {
+  assert.deepEqual(ids(filterAndSortRecipes(spaced, { ...ALL, search: '#"gluten free"' })), ['gf']);
+  assert.deepEqual(ids(filterAndSortRecipes(spaced, { ...ALL, search: '#"GLUTEN FREE"' })), ['gf']);
+  assert.deepEqual(ids(filterAndSortRecipes(spaced, { ...ALL, search: '  #" gluten free "  ' })), ['gf']);
+});
+
+test('a quoted "#tag" matches the whole tag, not a prefix, and not the words as separate tags', () => {
+  assert.deepEqual(ids(filterAndSortRecipes(spaced, { ...ALL, search: '#"gluten"' })), ['g']);
+  assert.deepEqual(ids(filterAndSortRecipes(spaced, { ...ALL, search: '#"gluten fr"' })), []);
+  // Without the quotes it stays two things: the tag "gluten" and the free text "free".
+  assert.deepEqual(ids(filterAndSortRecipes(spaced, { ...ALL, search: '#gluten free' })), ['g']);
+});
+
+test('a quoted "#tag" combines with plain "#tags" and free text', () => {
+  assert.deepEqual(ids(filterAndSortRecipes(spaced, { ...ALL, search: '#"gluten free" #quick' })), ['gf']);
+  assert.deepEqual(ids(filterAndSortRecipes(spaced, { ...ALL, search: 'rice #"gluten free"' })), ['gf']);
+  assert.deepEqual(ids(filterAndSortRecipes(spaced, { ...ALL, search: '#"gluten free" bread' })), []);
+  assert.deepEqual(ids(filterAndSortRecipes(spaced, { ...ALL, search: '#"gluten free" #"quick"' })), ['gf']);
+});
+
+test('an unclosed quote takes the rest of the search as the tag', () => {
+  assert.deepEqual(ids(filterAndSortRecipes(spaced, { ...ALL, search: '#"gluten free' })), ['gf']);
+  assert.deepEqual(ids(filterAndSortRecipes(spaced, { ...ALL, search: 'rice #"gluten free' })), ['gf']);
+  // The rest really is all tag: "free rice" is not split off as text.
+  assert.deepEqual(ids(filterAndSortRecipes(spaced, { ...ALL, search: '#"gluten free rice' })), []);
+});
+
+test('an empty quoted "#tag" names no tag and is ignored', () => {
+  assert.equal(filterAndSortRecipes(spaced, { ...ALL, search: '#""' }).length, 3);
+  assert.equal(filterAndSortRecipes(spaced, { ...ALL, search: '#"   "' }).length, 3);
+  assert.equal(filterAndSortRecipes(spaced, { ...ALL, search: '#"' }).length, 3);
+  assert.deepEqual(ids(filterAndSortRecipes(spaced, { ...ALL, search: '#"" bread' })), ['g']);
+});
+
+test('a quote that does not follow the "#" straight away is plain text', () => {
+  // '"rice' starts no tag; and a '"' inside a plain #tag is part of that tag.
+  const quoted = recipe({ id: 'q', title: 'Say "rice" twice', tags: ['a"b'] });
+  assert.deepEqual(ids(filterAndSortRecipes([quoted, glutenFree], { ...ALL, search: '"rice"' })), ['q']);
+  assert.deepEqual(ids(filterAndSortRecipes([quoted, glutenFree], { ...ALL, search: '#a"b' })), ['q']);
+  const sharp = recipe({ id: 'sharp', title: 'C#"minor" cake' });
+  assert.deepEqual(ids(filterAndSortRecipes([sharp, curry], { ...ALL, search: 'c#"minor"' })), ['sharp']);
+});
+
 test('a search that matches nothing returns an empty list', () => {
   assert.deepEqual(filterAndSortRecipes(recipes, { ...ALL, search: 'zzz' }), []);
 });

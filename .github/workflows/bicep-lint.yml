@@ -1,11 +1,19 @@
 name: Bicep lint
 
-# Compiles the Bicep templates and runs the Bicep linter, so a broken or newly-warning template
-# is caught on the pull request rather than on the next `provision-azure.ps1` run. Deploys
-# nothing and signs in to nothing: `az bicep` works offline on the files.
+# Compiles the Bicep templates and runs the Bicep linter, so a broken template, a linter
+# finding or a compiler warning is caught on the pull request rather than on the next
+# `provision-azure.ps1` run. Deploys nothing and signs in to nothing: `az bicep` works offline
+# on the files.
 #
-# Only when a template can change: infra/ or this file. ci.yml and codeql.yml skip infra/**
-# (nothing there is C# or TypeScript), so without this workflow nothing checks the Bicep.
+# What fails it: a compile error; any finding of a linter rule that is on by default, because
+# infra/bicepconfig.json raises every one of those (and no-hardcoded-location,
+# no-loc-expr-outside-params) from warning to error; and any remaining warning, such as a
+# compiler (BCP) warning, which the lint step below turns into a failure. The linter rules that
+# are off by default (for example use-recent-api-versions, which needs the network) stay off.
+#
+# Only when a template or its linter config can change: infra/** (bicepconfig.json included)
+# or this file. ci.yml and codeql.yml skip the templates (nothing there is C# or TypeScript), so
+# without this workflow nothing checks the Bicep.
 on:
   push:
     branches: [main]
@@ -42,17 +50,28 @@ jobs:
       - name: Install Bicep
         run: az bicep install --version v0.50.24
 
-      # Build prints every linter warning (to the log) and fails on any error. The modules are
-      # built through main.bicep. The ARM JSON output is not needed, only the diagnostics.
+      # Build fails on any error, linter findings included (infra/bicepconfig.json makes them
+      # errors). The modules are built through main.bicep. The ARM JSON output is not needed,
+      # only the diagnostics.
       - name: Build the templates
         run: |
           az bicep build --file infra/main.bicep --stdout > /dev/null
           az bicep build --file infra/entra-tenant.bicep --stdout > /dev/null
 
-      - name: Lint the templates
+      # Lint fails on any error; a diagnostic still at warning level (a compiler BCP warning, or
+      # a rule bicepconfig.json does not raise) fails it here too. Bicep prints diagnostics as
+      # "<file>(line,col) : Warning <code>: ..."; az's own "WARNING:" notices (such as a newer
+      # Bicep release) do not match that and do not fail it.
+      - name: Lint the templates (warnings fail too)
         run: |
-          az bicep lint --file infra/main.bicep
-          az bicep lint --file infra/entra-tenant.bicep
+          for f in infra/main.bicep infra/entra-tenant.bicep; do
+            out="$(az bicep lint --file "$f" 2>&1)" || { printf '%s\n' "$out"; echo "::error::$f has Bicep errors"; exit 1; }
+            printf '%s\n' "$out"
+            if printf '%s\n' "$out" | grep -Eq '\) : Warning '; then
+              echo "::error::$f has Bicep warnings; fix them (or raise or turn off the rule in infra/bicepconfig.json)"
+              exit 1
+            fi
+          done
 
       # main.bicepparam reads its values from environment variables at deploy time. Placeholder
       # values here (not real, not secrets) only let it compile against main.bicep's parameters.

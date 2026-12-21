@@ -67,7 +67,6 @@ public abstract class RecipeRepositoryContract
         var intruder = NewUser("intruder");
         var saved = await Store.UpsertAsync(Make(owner, "r-1", "Mine"), None);
 
-        Assert.Null(await Store.GetByIdAsync(intruder, "r-1", None));
         Assert.Null(await Store.GetForUpdateAsync(intruder, "r-1", None));
         Assert.Empty(await Store.GetManyAsync(intruder, ["r-1"], None));
         Assert.Empty(await Store.ListVersionedByUserAsync(intruder, None));
@@ -95,8 +94,8 @@ public abstract class RecipeRepositoryContract
 
         Assert.True(await Store.DeleteAsync(first, "shared", None));
 
-        Assert.Null(await Store.GetByIdAsync(first, "shared", None));
-        Assert.Equal("Second's", (await Store.GetByIdAsync(second, "shared", None))!.Title);
+        Assert.Null(await Store.GetForUpdateAsync(first, "shared", None));
+        Assert.Equal("Second's", (await Store.GetForUpdateAsync(second, "shared", None))!.Recipe.Title);
     }
 
     [Fact]
@@ -154,7 +153,7 @@ public abstract class RecipeRepositoryContract
         var outcome = await Store.ReplaceAsync(Make(user, "ghost"), "\"any\"", None);
 
         Assert.Equal(ReplaceStatus.NotFound, outcome.Status);
-        Assert.Null(await Store.GetByIdAsync(user, "ghost", None));
+        Assert.Null(await Store.GetForUpdateAsync(user, "ghost", None));
         Assert.Equal(0, await Store.CountByUserAsync(user, None));
     }
 
@@ -166,10 +165,10 @@ public abstract class RecipeRepositoryContract
         var newer = await Store.ReplaceAsync(Make(user, "r-1", "Newer"), original.Version, None);
 
         Assert.Equal(DeleteStatus.Conflict, await Store.DeleteIfMatchAsync(user, "r-1", original.Version, None));
-        Assert.Equal("Newer", (await Store.GetByIdAsync(user, "r-1", None))!.Title);
+        Assert.Equal("Newer", (await Store.GetForUpdateAsync(user, "r-1", None))!.Recipe.Title);
 
         Assert.Equal(DeleteStatus.Deleted, await Store.DeleteIfMatchAsync(user, "r-1", newer.Version!, None));
-        Assert.Null(await Store.GetByIdAsync(user, "r-1", None));
+        Assert.Null(await Store.GetForUpdateAsync(user, "r-1", None));
         Assert.Equal(DeleteStatus.NotFound, await Store.DeleteIfMatchAsync(user, "r-1", newer.Version!, None));
         Assert.False(await Store.DeleteAsync(user, "r-1", None));
     }
@@ -227,8 +226,8 @@ public abstract class RecipeRepositoryContract
         await Assert.ThrowsAnyAsync<InvalidOperationException>(
             () => Store.AddRangeAsync(user, [Make(user, "a"), Make(user, "b", "Imported"), Make(user, "c")], None));
 
-        Assert.Null(await Store.GetByIdAsync(user, "a", None));
-        Assert.Null(await Store.GetByIdAsync(user, "c", None));
+        Assert.Null(await Store.GetForUpdateAsync(user, "a", None));
+        Assert.Null(await Store.GetForUpdateAsync(user, "c", None));
         var kept = await Store.GetForUpdateAsync(user, "b", None);
         Assert.Equal("Existing", kept!.Recipe.Title);
         Assert.Equal(existing.Version, kept.Version);
@@ -257,8 +256,8 @@ public abstract class RecipeRepositoryContract
         var outcome = await Store.AddRangeIfAbsentAsync(user, [Make(user, "new"), Make(user, "taken", "Overwrite")], None);
 
         Assert.Null(outcome);
-        Assert.Null(await Store.GetByIdAsync(user, "new", None));
-        Assert.Equal("Kept", (await Store.GetByIdAsync(user, "taken", None))!.Title);
+        Assert.Null(await Store.GetForUpdateAsync(user, "new", None));
+        Assert.Equal("Kept", (await Store.GetForUpdateAsync(user, "taken", None))!.Recipe.Title);
     }
 
     [Fact]
@@ -307,7 +306,6 @@ public abstract class RecipeRepositoryContract
 
         foreach (var id in reserved)
         {
-            Assert.Null(await Store.GetByIdAsync(user, id, None));
             Assert.Null(await Store.GetForUpdateAsync(user, id, None));
             Assert.Empty(await Store.GetManyAsync(user, [id], None));
             Assert.Equal(ReplaceStatus.NotFound, (await Store.ReplaceAsync(Make(user, id), "\"any\"", None)).Status);
@@ -319,7 +317,7 @@ public abstract class RecipeRepositoryContract
 
         // The marker survived all of that: the samples are still not added a second time.
         Assert.False(await Store.SeedSamplesOnceAsync(user, [Make(user, "late-sample")], None));
-        Assert.Null(await Store.GetByIdAsync(user, "late-sample", None));
+        Assert.Null(await Store.GetForUpdateAsync(user, "late-sample", None));
     }
 
     [Fact]
@@ -329,12 +327,12 @@ public abstract class RecipeRepositoryContract
         await Store.UpsertAsync(Make(user, "sample-1", "Edited by the user"), None);
 
         Assert.True(await Store.SeedSamplesOnceAsync(user, [Make(user, "sample-1", "Original 1"), Make(user, "sample-2", "Original 2")], None));
-        Assert.Equal("Edited by the user", (await Store.GetByIdAsync(user, "sample-1", None))!.Title);
-        Assert.Equal("Original 2", (await Store.GetByIdAsync(user, "sample-2", None))!.Title);
+        Assert.Equal("Edited by the user", (await Store.GetForUpdateAsync(user, "sample-1", None))!.Recipe.Title);
+        Assert.Equal("Original 2", (await Store.GetForUpdateAsync(user, "sample-2", None))!.Recipe.Title);
 
         Assert.True(await Store.DeleteAsync(user, "sample-2", None));
         Assert.False(await Store.SeedSamplesOnceAsync(user, [Make(user, "sample-2", "Original 2")], None));
-        Assert.Null(await Store.GetByIdAsync(user, "sample-2", None));
+        Assert.Null(await Store.GetForUpdateAsync(user, "sample-2", None));
     }
 
     [Fact]

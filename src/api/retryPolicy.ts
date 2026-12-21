@@ -97,8 +97,26 @@ export function shouldRetry({
   // On this API a 429 means the request was refused before any work was done: the rate limiter
   // runs before the endpoint, and a throttled Cosmos write (import, restore) is one atomic batch
   // that saved nothing. So even an unkeyed POST cannot be applied twice. That is a property of
-  // this server, not of 429 in general. A 502/503/504 may arrive after the work was done.
+  // this server, not of 429 in general. A 502/503/504 may arrive after the work was done. (The
+  // one exception, DELETE /api/me/data, can answer 429 part-way through; DELETE is idempotent,
+  // so resending it is safe either way.)
   return status === 429 || safeToRepeat;
+}
+
+/** What happened to one failed attempt: a response's status, or no response at all. */
+export interface AttemptOutcome {
+  status?: number;
+  networkError: boolean;
+}
+
+/**
+ * True when a failed attempt may have reached the endpoint and done its work: no answer arrived
+ * (a dropped connection or a timeout), or the gateway answered 502/503/504 or similar after
+ * passing the request on. False only for 429: on this API the rate limiter answers before the
+ * endpoint runs (see shouldRetry), so a throttled attempt did nothing.
+ */
+export function mayHaveReachedEndpoint({ status, networkError }: AttemptOutcome): boolean {
+  return networkError || status !== 429;
 }
 
 export interface RetryDelayInput {

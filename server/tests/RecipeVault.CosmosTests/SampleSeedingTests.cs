@@ -180,7 +180,6 @@ public sealed class SampleSeedingTests(CosmosEmulatorFixture fixture)
         var markerETag = await MarkerETagAsync(userId);
         var asRecipe = TestRecipes.Make(userId, TestRecipes.MarkerId, title: "Overwritten marker");
 
-        Assert.Null(await repository.GetByIdAsync(userId, TestRecipes.MarkerId, None));
         Assert.Null(await repository.GetForUpdateAsync(userId, TestRecipes.MarkerId, None));
         Assert.Equal(ReplaceStatus.NotFound, (await repository.ReplaceAsync(asRecipe, markerETag, None)).Status);
         Assert.False(await repository.DeleteAsync(userId, TestRecipes.MarkerId, None));
@@ -207,13 +206,13 @@ public sealed class SampleSeedingTests(CosmosEmulatorFixture fixture)
         var restoredMissing = await service.RestoreSamplesAsync(userId, SampleRestoreMode.Missing, None);
 
         Assert.Equal([deleted.Id], restoredMissing.Value!.Select(r => r.Id));
-        Assert.Equal(deleted.Title, (await repository.GetByIdAsync(userId, deleted.Id, None))!.Title);
-        Assert.Equal("My version", (await repository.GetByIdAsync(userId, edited.Id, None))!.Title);
+        Assert.Equal(deleted.Title, (await repository.GetForUpdateAsync(userId, deleted.Id, None))!.Recipe.Title);
+        Assert.Equal("My version", (await repository.GetForUpdateAsync(userId, edited.Id, None))!.Recipe.Title);
 
         var restoredAll = await service.RestoreSamplesAsync(userId, SampleRestoreMode.Reset, None);
 
         Assert.Equal(CatalogIds(userId), Ids(restoredAll.Value!));
-        Assert.Equal(edited.Title, (await repository.GetByIdAsync(userId, edited.Id, None))!.Title);
+        Assert.Equal(edited.Title, (await repository.GetForUpdateAsync(userId, edited.Id, None))!.Recipe.Title);
         var listed = (await repository.ListVersionedByUserAsync(userId, None)).Recipes();
         Assert.Equal(CatalogIds(userId).Append("mine").Order(StringComparer.Ordinal), Ids(listed));
         Assert.Equal("Not a sample", listed.Single(r => r.Id == "mine").Title);
@@ -230,7 +229,7 @@ public sealed class SampleSeedingTests(CosmosEmulatorFixture fixture)
         var seeded = await repository.SeedSamplesOnceAsync(userId, _catalog.ForUser(userId), None);
 
         Assert.True(seeded);
-        Assert.Equal("My custom one", (await repository.GetByIdAsync(userId, samples[0].Id, None))!.Title);
+        Assert.Equal("My custom one", (await repository.GetForUpdateAsync(userId, samples[0].Id, None))!.Recipe.Title);
         Assert.Equal(CatalogIds(userId), Ids((await repository.ListVersionedByUserAsync(userId, None)).Recipes()));
     }
 

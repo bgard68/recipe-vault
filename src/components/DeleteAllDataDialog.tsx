@@ -1,0 +1,113 @@
+import { Trash2, X } from 'lucide-react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { DELETE_ALL_CONFIRMATION, type DeleteAllDataState } from '../hooks/useDeleteAllData';
+import { INITIAL_FOCUS_ATTRIBUTE, useDialogFocus } from '../hooks/useDialogFocus';
+
+interface DeleteAllDataModalProps {
+  busy: boolean;
+  errorMessage: string | null;
+  onConfirm: (typed: string) => void;
+  onClose: () => void;
+}
+
+/**
+ * The modal wired to useDeleteAllData: shown while the dialog is open, busy while the delete is
+ * in flight. App renders this, and so do the tests, so the wiring they check is App's own.
+ */
+export function DeleteAllDataDialog({ state }: { state: DeleteAllDataState }) {
+  if (!state.showDeleteAll) return null;
+  return (
+    <DeleteAllDataModal
+      busy={state.deletingAll}
+      errorMessage={state.deleteAllError}
+      onConfirm={(typed) => void state.handleDeleteAll(typed)}
+      onClose={state.closeDeleteAll}
+    />
+  );
+}
+
+export function DeleteAllDataModal({ busy, errorMessage, onConfirm, onClose }: DeleteAllDataModalProps) {
+  const [typed, setTyped] = useState('');
+  const panelRef = useRef<HTMLDivElement>(null);
+  useDialogFocus(panelRef);
+  const confirmed = typed === DELETE_ALL_CONFIRMATION;
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !busy) onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [busy, onClose]);
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (confirmed && !busy) onConfirm(typed);
+  };
+
+  return (
+    <div
+      className="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="delete-all-title"
+      aria-describedby="delete-all-description"
+      onClick={() => {
+        if (!busy) onClose();
+      }}
+    >
+      <div ref={panelRef} className="modal-panel modal-small" tabIndex={-1} onClick={(e) => e.stopPropagation()}>
+        <div className="modal-header">
+          <div className="header-badges">
+            <Trash2 size={20} className="accent-icon" />
+            <h2 id="delete-all-title" className="modal-heading">
+              Delete all my recipes
+            </h2>
+          </div>
+          <button type="button" className="icon-btn" onClick={onClose} disabled={busy} aria-label="Close delete all recipes">
+            <X size={20} />
+          </button>
+        </div>
+
+        <form className="form-scroll" onSubmit={submit}>
+          <p id="delete-all-description" className="muted-copy">
+            Every recipe in your account will be deleted permanently, including the samples. This
+            cannot be undone. Export a backup first if you may want them back.
+          </p>
+
+          {errorMessage && (
+            <div className="form-error" role="alert">
+              {errorMessage}
+            </div>
+          )}
+
+          <label className="field">
+            <span>
+              Type <strong>{DELETE_ALL_CONFIRMATION}</strong> to confirm
+            </span>
+            <input
+              name="confirmDeleteAll"
+              type="text"
+              autoComplete="off"
+              spellCheck={false}
+              {...{ [INITIAL_FOCUS_ATTRIBUTE]: true }}
+              value={typed}
+              onChange={(e) => setTyped(e.target.value)}
+              disabled={busy}
+            />
+          </label>
+
+          <div className="modal-actions">
+            <button type="button" className="btn btn-secondary" onClick={onClose} disabled={busy}>
+              Cancel
+            </button>
+            <button type="submit" className="btn btn-danger-outline" disabled={!confirmed || busy}>
+              <Trash2 size={16} />
+              {busy ? 'Deleting…' : 'Delete all my recipes'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}

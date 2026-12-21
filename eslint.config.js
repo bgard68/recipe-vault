@@ -51,6 +51,15 @@ export default tseslint.config(
     },
     plugins: { '@typescript-eslint': tseslint.plugin },
   },
+  // No god modules: a source file over 300 lines of code (blank lines and comments not counted)
+  // fails lint, so a component or module that keeps growing is split along its
+  // responsibilities instead. Tests (test/, e2e/) are not limited.
+  {
+    files: ['src/**/*.{ts,tsx}'],
+    rules: {
+      'max-lines': ['error', { max: 300, skipBlankLines: true, skipComments: true }],
+    },
+  },
   // The same type-aware rules over the E2E TypeScript (e2e/tsconfig.json). playwright.config.ts
   // sits at the root, outside the root tsconfig.json (which is src/ only), so it is typed with
   // e2e/tsconfig.json too.

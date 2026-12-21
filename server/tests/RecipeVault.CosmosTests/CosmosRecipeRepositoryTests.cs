@@ -32,7 +32,7 @@ public sealed class CosmosRecipeRepositoryTests(CosmosEmulatorFixture fixture)
         };
 
         await repository.UpsertAsync(recipe, None);
-        var read = await repository.GetByIdAsync(userId, "r-1", None);
+        var read = (await repository.GetForUpdateAsync(userId, "r-1", None))?.Recipe;
 
         Assert.NotNull(read);
         Assert.Equal(JsonSerializer.Serialize(recipe), JsonSerializer.Serialize(read));
@@ -94,7 +94,7 @@ public sealed class CosmosRecipeRepositoryTests(CosmosEmulatorFixture fixture)
         var outcome = await repository.ReplaceAsync(first!.Recipe with { Title = "Mine" }, first.Version, None);
 
         Assert.Equal(ReplaceStatus.Conflict, outcome.Status);
-        Assert.Equal("Theirs", (await repository.GetByIdAsync(userId, "r-1", None))!.Title);
+        Assert.Equal("Theirs", (await repository.GetForUpdateAsync(userId, "r-1", None))!.Recipe.Title);
     }
 
     [Fact]
@@ -109,7 +109,7 @@ public sealed class CosmosRecipeRepositoryTests(CosmosEmulatorFixture fixture)
         var outcome = await repository.ReplaceAsync(read!.Recipe with { Title = "Edited" }, read.Version, None);
 
         Assert.Equal(ReplaceStatus.NotFound, outcome.Status);
-        Assert.Null(await repository.GetByIdAsync(userId, "r-1", None));
+        Assert.Null(await repository.GetForUpdateAsync(userId, "r-1", None));
     }
 
     [Fact]
@@ -156,7 +156,7 @@ public sealed class CosmosRecipeRepositoryTests(CosmosEmulatorFixture fixture)
         var outcome = await repository.DeleteIfMatchAsync(userId, "r-1", saved.Version, None);
 
         Assert.Equal(DeleteStatus.Conflict, outcome);
-        Assert.Equal("Theirs", (await repository.GetByIdAsync(userId, "r-1", None))!.Title);
+        Assert.Equal("Theirs", (await repository.GetForUpdateAsync(userId, "r-1", None))!.Recipe.Title);
     }
 
     [Fact]
@@ -168,7 +168,7 @@ public sealed class CosmosRecipeRepositoryTests(CosmosEmulatorFixture fixture)
 
         Assert.Equal(DeleteStatus.NotFound, await repository.DeleteIfMatchAsync(TestRecipes.NewUserId("other"), "r-1", saved.Version, None));
         Assert.Equal(DeleteStatus.Deleted, await repository.DeleteIfMatchAsync(userId, "r-1", saved.Version, None));
-        Assert.Null(await repository.GetByIdAsync(userId, "r-1", None));
+        Assert.Null(await repository.GetForUpdateAsync(userId, "r-1", None));
         Assert.Equal(DeleteStatus.NotFound, await repository.DeleteIfMatchAsync(userId, "r-1", saved.Version, None));
     }
 
@@ -209,14 +209,13 @@ public sealed class CosmosRecipeRepositoryTests(CosmosEmulatorFixture fixture)
         await repository.UpsertAsync(TestRecipes.Make(alice, "r-1", title: "Alice's"), None);
         var aliceCopy = await repository.GetForUpdateAsync(alice, "r-1", None);
 
-        Assert.Null(await repository.GetByIdAsync(bob, "r-1", None));
         Assert.Null(await repository.GetForUpdateAsync(bob, "r-1", None));
         Assert.False(await repository.DeleteAsync(bob, "r-1", None));
         Assert.Empty((await repository.ListVersionedByUserAsync(bob, None)).Recipes());
         var replaceAsBob = await repository.ReplaceAsync(aliceCopy!.Recipe with { UserId = bob, Title = "Bob's" }, aliceCopy.Version, None);
         Assert.Equal(ReplaceStatus.NotFound, replaceAsBob.Status);
 
-        var stillAlices = await repository.GetByIdAsync(alice, "r-1", None);
+        var stillAlices = (await repository.GetForUpdateAsync(alice, "r-1", None))?.Recipe;
         Assert.Equal("Alice's", stillAlices!.Title);
         Assert.Equal(alice, stillAlices.UserId);
     }
@@ -232,8 +231,8 @@ public sealed class CosmosRecipeRepositoryTests(CosmosEmulatorFixture fixture)
 
         Assert.True(await repository.DeleteAsync(bob, "shared-id", None));
 
-        Assert.Equal("Alice's", (await repository.GetByIdAsync(alice, "shared-id", None))!.Title);
-        Assert.Null(await repository.GetByIdAsync(bob, "shared-id", None));
+        Assert.Equal("Alice's", (await repository.GetForUpdateAsync(alice, "shared-id", None))!.Recipe.Title);
+        Assert.Null(await repository.GetForUpdateAsync(bob, "shared-id", None));
     }
 
     [Fact]

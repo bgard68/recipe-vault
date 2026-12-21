@@ -1,0 +1,51 @@
+import { useCallback, useState } from 'react';
+import type { Recipe } from '../types/recipe';
+import type { RecipeFormFields } from '../utils/buildRecipeInput';
+import { stepTexts, toIngredientRows, toStepRows } from '../utils/formRows';
+
+/** The recipe form's single-value fields: everything but the ingredient and step lists. */
+export type RecipeFormDetails = Omit<RecipeFormFields, 'ingredients' | 'steps'>;
+
+/** Sets one single-value field; the value must have that field's type. */
+export type SetRecipeFormField = <K extends keyof RecipeFormDetails>(
+  key: K,
+  value: RecipeFormDetails[K]
+) => void;
+
+/** The form's starting values: the recipe being edited, or the defaults for a new recipe. */
+export function initialFormDetails(initial?: Recipe | null): RecipeFormDetails {
+  return {
+    title: initial?.title ?? '',
+    description: initial?.description ?? '',
+    category: initial?.category ?? 'Dinner',
+    difficulty: initial?.difficulty ?? 'Medium',
+    prepTime: String(initial?.prepTime ?? 10),
+    cookTime: String(initial?.cookTime ?? 20),
+    servings: String(initial?.servings ?? 4),
+    rating: initial?.rating ?? 0,
+    favorite: initial?.favorite ?? false,
+    tagsInput: initial?.tags.join(', ') ?? '',
+    imageUrl: initial?.imageUrl ?? '',
+    sourceUrl: initial?.sourceUrl ?? '',
+    notes: initial?.notes ?? '',
+  };
+}
+
+/**
+ * The recipe form's state, in three groups: the single-value fields as one object, the
+ * ingredient rows and the step rows (each row with its form-only key, see formRows.ts).
+ * `fields` is everything together in the shape buildRecipeInput and useUnsavedChanges take.
+ */
+export function useRecipeFormState(initial?: Recipe | null) {
+  const [details, setDetails] = useState(() => initialFormDetails(initial));
+  const [ingredients, setIngredients] = useState(() => toIngredientRows(initial?.ingredients ?? []));
+  const [steps, setSteps] = useState(() => toStepRows(initial?.steps ?? []));
+
+  const setField: SetRecipeFormField = useCallback((key, value) => {
+    setDetails((prev) => ({ ...prev, [key]: value }));
+  }, []);
+
+  const fields: RecipeFormFields = { ...details, ingredients, steps: stepTexts(steps) };
+
+  return { details, setField, ingredients, setIngredients, steps, setSteps, fields };
+}

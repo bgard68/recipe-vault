@@ -23,6 +23,12 @@ export interface ApiErrorDetails {
    * resent PUT may be caused by our own earlier attempt having been saved.
    */
   retried?: boolean;
+  /**
+   * True when an earlier attempt of this request may have reached the endpoint and done its
+   * work: it got no answer, or a 502/503/504. False when every earlier attempt was refused
+   * before the endpoint ran (a 429 from the rate limiter), or there was none.
+   */
+  earlierAttemptMayHaveApplied?: boolean;
 }
 
 /** A failed API call, with the HTTP status the API answered. */
@@ -30,6 +36,7 @@ export class ApiError extends Error {
   readonly status: number;
   readonly etag: string | null;
   readonly retried: boolean;
+  readonly earlierAttemptMayHaveApplied: boolean;
 
   constructor(message: string, status: number, details: ApiErrorDetails = {}) {
     super(message);
@@ -37,6 +44,7 @@ export class ApiError extends Error {
     this.status = status;
     this.etag = details.etag ?? null;
     this.retried = details.retried ?? false;
+    this.earlierAttemptMayHaveApplied = details.earlierAttemptMayHaveApplied ?? false;
   }
 }
 

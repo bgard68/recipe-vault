@@ -19,9 +19,6 @@ public sealed class CosmosFailureTranslatingRecipeRepository(IRecipeRepository i
     public Task<int> CountByUserAsync(string userId, CancellationToken cancellationToken) =>
         CosmosStoreFailures.GuardAsync(() => inner.CountByUserAsync(userId, cancellationToken));
 
-    public Task<Recipe?> GetByIdAsync(string userId, string id, CancellationToken cancellationToken) =>
-        CosmosStoreFailures.GuardAsync(() => inner.GetByIdAsync(userId, id, cancellationToken));
-
     public Task<VersionedRecipe?> GetForUpdateAsync(string userId, string id, CancellationToken cancellationToken) =>
         CosmosStoreFailures.GuardAsync(() => inner.GetForUpdateAsync(userId, id, cancellationToken));
 

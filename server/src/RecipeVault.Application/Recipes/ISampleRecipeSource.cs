@@ -13,6 +13,17 @@ public interface ISampleRecipeSource
     IReadOnlyList<Recipe> ForUser(string userId);
 }
 
+/// <summary>Sample copies as they are saved: the one place both list services stamp them.</summary>
+public static class SampleRecipeStamping
+{
+    /// <summary>The user's copies of the samples, dated now so they read as new in the list.</summary>
+    public static List<Recipe> StampedFor(this ISampleRecipeSource samples, string userId, TimeProvider clock)
+    {
+        var now = IsoTimestamp.Format(clock.GetUtcNow());
+        return samples.ForUser(userId).Select(r => r with { CreatedAt = now, UpdatedAt = now }).ToList();
+    }
+}
+
 /// <summary>How <see cref="RecipeService.RestoreSamplesAsync"/> brings the samples back.</summary>
 public enum SampleRestoreMode
 {

@@ -54,7 +54,7 @@ choice below is marked with where its reason is recorded.
   50,000 monthly active users.
 - **MSAL with in-memory token storage.** Tokens live only in the page's memory, never in
   `localStorage` or `sessionStorage`, so a script injected into the page later cannot read old
-  tokens from storage (README, `src/api/authApi.ts`). The cost is a sign-in after a reload, and
+  tokens from storage (README, `src/api/authEntra.ts`). The cost is a sign-in after a reload, and
   sign-in through a pop-up rather than a redirect, which MSAL does not allow with memory storage.
 - **Static Web Apps Free.** It serves static files with HTTPS and holds only public sign-in
   identifiers, no client secret (README).
@@ -62,7 +62,7 @@ choice below is marked with where its reason is recorded.
 
 ## Server layers
 
-Clean Architecture, enforced by tests (`LayerDependencyTests`):
+Clean Architecture, enforced by tests (`LayerDependencyTests`, `ApplicationPortArchitectureTests`):
 
 | Project | Holds | Depends on |
 | --- | --- | --- |
@@ -72,6 +72,11 @@ Clean Architecture, enforced by tests (`LayerDependencyTests`):
 | `RecipeVault.WebApi` | Endpoints, sign-in, rate limiting, CORS, error handling, telemetry | Application, Infrastructure |
 
 The web project never touches the Cosmos DB SDK, and Infrastructure never touches ASP.NET Core.
+The web project also never uses the Application's store interfaces (`IRecipeRepository`,
+`IIdempotencyStore`, `ISampleRecipeSource`) directly, only `RecipeService` and
+`IdempotentRecipeService`, so no endpoint can skip validation, the per-user cap, the version
+checks or the Idempotency-Key protocol. A create and an import run through one flow in each
+service (`RecipeAddition`), so the two cannot drift apart.
 
 **Choosing the store:** if `Cosmos:Endpoint` is set, the API uses Cosmos DB through
 `DefaultAzureCredential`; otherwise the local JSON file. Both pass the same contract tests. See
@@ -81,14 +86,32 @@ The web project never touches the Cosmos DB SDK, and Infrastructure never touche
 
 | Folder | Holds |
 | --- | --- |
-| `src/api` | MSAL setup (`authApi.ts`), the API client, retries, timeouts, idempotency keys, ETag tracking |
-| `src/hooks` | State and actions: recipes, saving, mutations, import and export, restore, session |
+| `src/api` | Sign-in (`authApi.ts` over `authEntra.ts` for MSAL, `authLocalPreview.ts`, `authBackendProbe.ts`), the recipe API (`recipesApi.ts` over `recipesHttp.ts` and the browser-only `recipesLocal.ts`), list paging, retries, timeouts, idempotency keys, ETag tracking |
+| `src/hooks` | State and actions: recipes, saving, mutations, import and export, restore, delete-all, session |
 | `src/components` | The UI |
 | `src/utils`, `src/types`, `src/data` | Pure helpers, types, and the sample recipes |
 
-`src/api`, `src/utils`, `src/types` and `src/data` contain no UI code, and hooks never import
-components; `test/architecture.test.mjs` enforces both. Without Entra settings the app runs in
-**local preview mode**: against the local API if it is running, or entirely in the browser if not.
+`src/api`, `src/utils`, `src/types` and `src/data` contain no UI code, hooks never import
+components, and components reach sign-in only through `useSession` (no `src/api/auth*` module,
+no MSAL); `test/architecture.test.mjs` enforces all three. Without Entra settings the app runs
+in **local preview mode**: against the local API if it is running, or entirely in the browser if
+not.
+
+The web app reads the recipe list a page at a time (`GET /api/recipes?limit=100`, then
+`&continuation=<token>` until the response's `continuationToken` is null or absent, as from an
+API without paging) and merges the pages and their ETags (`src/api/recipeListPages.ts`). A token
+the API already sent fails the load rather than looping. The list is newest `updatedAt` first,
+so a recipe edited or added on another device while the pages are read can move ahead of the
+continuation and be missed until the next load; this is not detected (it would cost an extra
+read on every load). "Delete all my recipes" (Account, then type `DELETE`) sends
+`DELETE /api/me/data` with `X-Confirm-Delete-All: delete-all-my-recipes`, each attempt allowed
+the 90-second wake-up budget; in browser-only preview it empties that user's local list. The
+server deletes one recipe at a time and can stop part-way (a 429 or a timeout), so a failed
+delete reloads the list to show what is left, and the success message gives a count only when
+one uninterrupted request did the whole run. A create, duplicate or import still in flight when
+the delete succeeds can put its recipe back in the emptied list; the client cannot tell whether
+it was saved before or after the delete, so it is shown, and a 404 on changing or deleting it
+removes it.
 
 ## API
 
@@ -97,17 +120,44 @@ components; `test/architecture.test.mjs` enforces both. Without Entra settings t
 | GET | `/api/health` | Health check (anonymous) |
 | GET | `/api/auth/status` | Whether sign-in is configured (anonymous) |
 | GET | `/api/auth/me` | The signed-in user |
-| GET | `/api/recipes` | List, with `q`, `category` and `favorite` filters, and each recipe's ETag |
+| GET | `/api/recipes` | List, with `q`, `category` and `favorite` filters, and each recipe's ETag; paged with `limit` and `continuation` (below). `q` follows the app's search box: `#tag` and `#"two words"` keep recipes with that exact tag (all of them, if several), and the rest is one phrase matched in the title, description, tags and ingredients (`RecipeSearch`). `q` over 200 characters, or `category` over 100, is a 400 (`RecipeListEndpoint`) |
 | GET | `/api/recipes/{id}` | One recipe, with its ETag |
 | POST | `/api/recipes` | Create; accepts `Idempotency-Key` |
 | PUT | `/api/recipes/{id}` | Update; accepts `If-Match` |
 | DELETE | `/api/recipes/{id}` | Delete; accepts `If-Match` |
 | POST | `/api/recipes/import` | Import up to 100 recipes at once, all or nothing; accepts `Idempotency-Key` |
 | POST | `/api/recipes/samples/restore` | Restore missing samples, or reset them |
+| DELETE | `/api/me/data` | Delete all the user's recipes and idempotency records; needs `X-Confirm-Delete-All: delete-all-my-recipes` |
 
 Every route except the first two requires sign-in, by a fallback policy, so a new endpoint is
 protected unless it opts out. Errors are `{ "error": "..." }`. Every `/api` response is
-`Cache-Control: no-store`.
+`Cache-Control: no-store`. JSON responses are compressed with Brotli or gzip when the caller's
+`Accept-Encoding` allows, at the fastest level to spare F1's CPU quota (`CompressionSetup.cs`).
+
+**Paging the list.** Without `limit`, `GET /api/recipes` returns every matching recipe, as it
+always has, with `"continuationToken": null`. With `limit` (a whole number from 1 to 200) it
+returns at most that many, newest first, with the same `storage`, `user`, `recipes` and `etags`,
+and `continuationToken`: an opaque string to send back as `continuation=<token>` (with the same
+`limit` and filters) for the next page, or null at the end. A page can be shorter than `limit`
+and still have a next one, and the last page can be empty. The token is checked as untrusted
+input: at most 2,048 characters, well formed, and issued for the same user and filters, or the
+request is 400. It holds a hash of those, not the user id, and the store reads only the signed-in
+user's partition whatever the token says. Cosmos DB pages with the SDK's continuation token, the
+local file store by offset (`RecipePageService`, `RecipePageToken`, `CosmosRecipePages`,
+`OffsetRecipePages`). Both resume a page part-way through what they read by skipping what was
+already returned, so if the list changes between pages (a recipe added, edited, which moves it to
+the top, or deleted), a walk can repeat or miss a recipe for each change: a client should
+de-duplicate by id, and a recipe edited during a walk may be missing until the next full load.
+Over a list that does not change, every recipe comes exactly once. Cosmos DB's token measures
+under 200 characters on the emulator, about 250 wrapped (`CosmosRecipePagesTests`); a store token
+too long to hand out would be a 503, never a list cut short.
+
+**Deleting all data.** `DELETE /api/me/data` with the header `X-Confirm-Delete-All:
+delete-all-my-recipes` (400 without it, exactly) deletes every recipe and idempotency record of
+the signed-in user and nothing else, and answers `{ "deletedCount": n }`, n the recipes this call
+deleted. It is safe to repeat: a second call answers 0. The samples marker stays, so the samples
+do not come back on the next list. It shares the import rate limit, per address and per user,
+and logs only the counts (`UserDataService`, `AccountEndpoints`, `CosmosUserDataEraser`).
 
 ## Idempotency
 
@@ -185,15 +235,18 @@ If even those fail, a pending claim counts as abandoned after 60 seconds and can
 | One request attempt | 30 seconds | `src/api/retryPolicy.ts` |
 | Attempts per request | 3 | same |
 | Waiting for a sleeping API | 90 seconds, checked every 2-15 seconds | `src/api/apiWakeup.ts` |
-| Sign-in pop-up | 5 minutes | `src/api/authApi.ts` |
+| Sign-in pop-up | 5 minutes | `src/api/authEntra.ts` |
 
 After a timeout or a dropped connection, the web app retries only requests that are safe to
 repeat: `GET`, `PUT` and `DELETE` (by HTTP method; edits and deletes also carry `If-Match`), and
 creates and imports that carry an idempotency key. A 502, 503 or 504 is retried on the same
 terms. A 429 is retried for any request, because on this API a throttled request did no work: the
 rate limiter runs before the endpoint, and a throttled import or restore is one batch that saved
-nothing. A 500 is never retried. A stale reply is dropped by sequence number rather than aborted; the web app does not
-cancel requests when a component goes away.
+nothing. A 500 is never retried. Loading the recipe list is cancelled (request and retry waits)
+when a newer load starts, on sign-out and when the list goes away; other requests are not
+cancelled, and a stale reply is dropped by sequence number instead. A 404 on a resent `DELETE`
+counts as our own earlier delete only if an earlier attempt could have reached the endpoint (no
+answer, or a 502/503/504); after only 429s the recipe was deleted elsewhere, and the user is told.
 
 ## Failures and retries
 
@@ -212,6 +265,14 @@ held to the address limit alone. Both answer with the same JSON 429 and `Retry-A
 user id is only an in-memory counter key, never logged. Settings: `RateLimiting:PermitsPerMinute`,
 `ImportsPerMinute`, `UserPermitsPerMinute`, `UserImportsPerMinute` (`RateLimitingSetup.cs`).
 
+The client address is the rightmost `X-Forwarded-For` entry, the one App Service's front end
+appends. An IPv4 client is counted per address; an IPv6 client per /64 prefix, because one host
+usually holds a whole /64 and can pick a new address in it for every request; an IPv4-mapped
+IPv6 address counts as the IPv4 client it is (`ClientAddressKey.cs`). If the header arrives but
+is not trusted, or is trusted on App Service but an `/api` request arrives without it, the API
+logs one warning (`ProxyConfigurationCheck.cs`): the first makes every caller share one budget,
+the second means something reached the app around the front end and could forge the header.
+
 ## Security
 
 - **Identity** comes only from an Entra access token whose signature, issuer, audience, lifetime
@@ -227,6 +288,14 @@ user id is only an in-memory counter key, never logged. Settings: `RateLimiting:
   test) and a strict Content-Security-Policy.
 - **The local sign-in bypass** needs the Development environment, an explicit setting and no
   Azure host, all three.
+- **No local file in Azure:** on App Service (`WEBSITE_SITE_NAME` set) without
+  `Cosmos:Endpoint`, the API refuses to start rather than keep recipes on the instance's disk.
+  The same `AppServiceHost` check decides both this and the bypass.
+- **Compression and BREACH:** responses are compressed over HTTPS too. BREACH needs a request
+  that carries the victim's credentials automatically (cookies) and a secret in the response;
+  the API is signed in with a bearer token the web app's script sends, has no cookies, and
+  returns no tokens or keys. A cookie-authenticated endpoint or a response echoing a secret
+  would have to be excluded from compression.
 
 Report a vulnerability through [SECURITY.md](../SECURITY.md).
 
@@ -273,12 +342,23 @@ to rotate.
 
 | Change | Runs |
 | --- | --- |
-| API code (`server/`, not tests or docs) | CI, then Deploy API if it passes |
-| Web code (`src/`, `public/`, build files) | CI, then Deploy web if it passes |
+| API code (`server/`, not tests or docs) | CI once; its Deploy API job runs after the checks pass |
+| Web code (`src/`, `public/`, build files) | CI once; its Deploy web job runs after the checks pass, then smoke-checks the live site |
+| Tests, `e2e/`, `ci.yml` | CI; nothing deploys |
 | Docs, `LICENSE`, `.gitignore` | Secret scan only |
-| `infra/`, PowerShell scripts, local-only config, `dependabot.yml` | Secret scan only (nothing builds or tests them) |
-| `scripts/cosmos-tests-in-batches.sh` | CI and secret scan (CodeQL does not scan shell) |
-| A workflow other than CI | CodeQL and secret scan; a deploy workflow also runs that deploy, which runs CI first |
+| Bicep templates, `infra/bicepconfig.json` | Bicep lint and secret scan (lint fails on any warning) |
+| PowerShell scripts, local-only config, `dependabot.yml` | Secret scan only (nothing builds or tests them) |
+| `scripts/*.sh`, `scripts/*.py` | CI and secret scan (CodeQL does not scan them) |
+| `deploy-api.yml` / `deploy-web.yml` | CI, CodeQL and secret scan; that deploy runs after CI's checks |
+| Another workflow | CodeQL and secret scan (`bicep-lint.yml` also runs itself) |
 
-Both deploys run in the `production` environment, which only `main` can deploy from. There is
-no manual approval step. Setup and the workflows are in [setup.md](setup.md).
+CI is the only workflow that deploys, so a push runs the checks once, never once per deploy.
+`scripts/deploy-targets.py` decides which part a push deploys, counting changes from the last
+successful CI push run on `main`. Right before deploying, each deploy fails if a newer commit has
+already passed CI on `main` (`scripts/deploy-guard.py`), so re-running an older run cannot put
+older code over newer code. Both deploys run in the `production` environment, which only `main`
+can deploy from. There is no manual approval step. A manual deploy or redeploy is a CI run with
+**deploy** set; re-running an earlier run is not a redeploy (setup.md says why). The API deploy
+signs in with OIDC; the web deploy still uses the Static Web Apps deployment token, a long-lived
+secret, because the deploy action takes no Azure sign-in token (rotation
+steps are in setup.md). Setup and the workflows are in [setup.md](setup.md).

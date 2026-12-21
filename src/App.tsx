@@ -2,6 +2,7 @@ import { ChefHat } from 'lucide-react';
 import { useState } from 'react';
 import { AppHeader } from './components/AppHeader';
 import { AuthScreen } from './components/AuthScreen';
+import { DeleteAllDataDialog } from './components/DeleteAllDataDialog';
 import { RecipeDetailModal } from './components/RecipeDetailModal';
 import { RecipeFormModal } from './components/RecipeFormModal';
 import { RecipeGrid } from './components/RecipeGrid';
@@ -9,6 +10,7 @@ import { RecipeToolbar } from './components/RecipeToolbar';
 import { RestoreSamplesDialog } from './components/RestoreSamplesModal';
 import { SaveConflictDialog } from './components/SaveConflictDialog';
 import { SecurityModal } from './components/SecurityModal';
+import { useDeleteAllData } from './hooks/useDeleteAllData';
 import { useImportExport } from './hooks/useImportExport';
 import { useRecipeFilters } from './hooks/useRecipeFilters';
 import { useRecipeForm } from './hooks/useRecipeForm';
@@ -34,6 +36,10 @@ export function App() {
   const recipeContext = { storageMode, captureSession, notify: showToast, setRecipes, setSelectedRecipe, versions };
   const mutations = useRecipeMutations(recipeContext);
   const restore = useRestoreSamples(recipeContext);
+  const deleteAll = useDeleteAllData({
+    ...recipeContext,
+    reloadRecipes: () => session && void fetchUserRecipes(session.storage),
+  });
   const importExport = useImportExport({
     recipes,
     storageMode,
@@ -51,6 +57,7 @@ export function App() {
     mutations.dismissConflict();
     setShowSecurity(false);
     restore.setShowRestoreSamples(false);
+    deleteAll.closeDeleteAll();
     clearRecipes();
     await auth.endSession();
   };
@@ -77,6 +84,7 @@ export function App() {
       <AuthScreen
         storageMode={storageMode}
         alertMessage={auth.alertMessage}
+        signIn={auth.signIn}
         onAuthenticated={auth.handleAuthenticated}
       />
     );
@@ -172,12 +180,18 @@ export function App() {
         <SecurityModal
           session={session}
           onClose={() => setShowSecurity(false)}
+          onRefreshToken={auth.refreshToken}
           onSessionUpdated={auth.onSessionUpdated}
           onSignOut={() => void handleSignOut()}
+          onDeleteAllData={() => {
+            setShowSecurity(false);
+            deleteAll.openDeleteAll();
+          }}
         />
       )}
 
       <RestoreSamplesDialog restore={restore} />
+      <DeleteAllDataDialog state={deleteAll} />
 
       {toast && (
         <div className="toast no-print" role="status">

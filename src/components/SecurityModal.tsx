@@ -3,10 +3,10 @@ import {
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
+  Trash2,
   X,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { refreshEntraSession } from '../api/authApi';
 import { useDialogFocus } from '../hooks/useDialogFocus';
 import type { AuthSessionState } from '../types/recipe';
 import { errorMessage as messageOf, reportError } from '../utils/errors';
@@ -14,8 +14,12 @@ import { errorMessage as messageOf, reportError } from '../utils/errors';
 interface SecurityModalProps {
   session: AuthSessionState;
   onClose: () => void;
+  /** From useSession: fetches a fresh token; resolves to the updated session. */
+  onRefreshToken: () => Promise<AuthSessionState | null>;
   onSessionUpdated: (session: AuthSessionState) => void;
   onSignOut: () => void;
+  /** Opens the delete-all-my-recipes confirmation. */
+  onDeleteAllData: () => void;
 }
 
 function formatExpiryCountdown(isoDate: string | null): string {
@@ -29,8 +33,10 @@ function formatExpiryCountdown(isoDate: string | null): string {
 export function SecurityModal({
   session,
   onClose,
+  onRefreshToken,
   onSessionUpdated,
   onSignOut,
+  onDeleteAllData,
 }: SecurityModalProps) {
   const [countdown, setCountdown] = useState(() =>
     formatExpiryCountdown(session.tokenExpiresAt)
@@ -61,7 +67,7 @@ export function SecurityModal({
     setErrorMessage(null);
     setStatusMessage(null);
     try {
-      const updated = await refreshEntraSession();
+      const updated = await onRefreshToken();
       if (updated) {
         onSessionUpdated(updated);
         setStatusMessage('Fresh signed token acquired silently from Microsoft Entra.');
@@ -198,6 +204,22 @@ export function SecurityModal({
               >
                 <LogOut size={16} />
                 Sign Out This Device
+              </button>
+            </div>
+          </section>
+
+          <section className="security-card danger-zone">
+            <h3>
+              <Trash2 size={16} className="inline-icon" /> Delete All My Recipes
+            </h3>
+            <p className="muted-copy">
+              Permanently deletes every recipe in your account. This cannot be undone: export a
+              backup first if you may want them back.
+            </p>
+            <div>
+              <button type="button" className="btn btn-danger-outline" onClick={onDeleteAllData}>
+                <Trash2 size={16} />
+                Delete All My Recipes…
               </button>
             </div>
           </section>

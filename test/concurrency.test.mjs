@@ -222,6 +222,55 @@ test('deleteRecipe: a 404 on a resend is our own earlier attempt, so it succeeds
   }
 });
 
+test('deleteRecipe: a 404 on a resend after a 502, 503 or 504 is our own earlier attempt, so it succeeds', async () => {
+  for (const status of [502, 503, 504]) {
+    const { fetch, calls } = scripted([json(status, {}), json(404, { error: 'Recipe not found.' })]);
+    const restore = replaceApiDependenciesForTests(deps(fetch));
+    try {
+      assert.equal(await deleteRecipe('r1', 'cosmos', '"v1"'), undefined, `after a ${status}`);
+      assert.equal(calls.length, 2);
+    } finally {
+      restore();
+    }
+  }
+});
+
+test('deleteRecipe: a 404 on a resend after only 429s means deleted elsewhere: the rate limiter answered before the endpoint', async () => {
+  const { fetch, calls } = scripted([json(429, {}), json(429, {}), json(404, { error: 'Recipe not found.' })]);
+  const restore = replaceApiDependenciesForTests(deps(fetch));
+  try {
+    const err = await deleteRecipe('r1', 'cosmos', '"v1"').then(() => 'resolved', (e) => e);
+    assert.ok(err instanceof ApiError, `expected a 404 ApiError, got ${String(err)}`);
+    assert.equal(err.status, 404);
+    assert.equal(err.retried, true, 'it was resent');
+    assert.equal(err.earlierAttemptMayHaveApplied, false);
+    assert.equal(calls.length, 3);
+  } finally {
+    restore();
+  }
+});
+
+test('deleteRecipe: a 404 after a 429 and a dropped connection is still ours: one attempt may have landed', async () => {
+  const { fetch } = scripted([json(429, {}), new TypeError('connection reset'), json(404, { error: 'Recipe not found.' })]);
+  const restore = replaceApiDependenciesForTests(deps(fetch));
+  try {
+    assert.equal(await deleteRecipe('r1', 'cosmos', '"v1"'), undefined);
+  } finally {
+    restore();
+  }
+});
+
+test('earlierAttemptMayHaveApplied carries across the resend after a 401', async () => {
+  // 503 (may have landed), then 401: the token is refreshed and the request sent once more.
+  const { fetch } = scripted([json(503, {}), json(401, {}), json(404, { error: 'Recipe not found.' })]);
+  const err = await authenticatedFetch('https://api/r1', { method: 'DELETE' }, {}, deps(fetch)).then(
+    () => 'resolved',
+    (e) => e
+  );
+  assert.equal(err.status, 404);
+  assert.equal(err.earlierAttemptMayHaveApplied, true);
+});
+
 test('retried 412 whose stored recipe holds what we sent is our own save: success', async () => {
   const err = new ApiError('changed', 412, { etag: '"v3"', retried: true });
   let fetched = 0;

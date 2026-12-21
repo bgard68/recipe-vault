@@ -1,11 +1,40 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { initializeAuth, signOut } from '../api/authApi';
+import {
+  enterLocalPreview,
+  initializeAuth,
+  isEntraFrontendConfigured,
+  isSignInTimedOut,
+  refreshEntraSession,
+  signInWithEntra,
+  signOut,
+} from '../api/authApi';
 import { errorMessage, reportError } from '../utils/errors';
 import type { AuthSessionState, StorageMode } from '../types/recipe';
 
 interface UseSessionOptions {
   notify: (message: string) => void;
 }
+
+/**
+ * What the sign-in screen can do. Components get it from useSession rather than importing the
+ * auth API, so the API layer stays behind this one seam (test/architecture.test.mjs checks it).
+ */
+export interface SignInActions {
+  /** True when Microsoft Entra sign-in is configured; otherwise only local preview is offered. */
+  entraConfigured: boolean;
+  /** Signs in with a Microsoft pop-up; onWaiting is called while the API is still waking up. */
+  signInWithEntra: (onWaiting?: () => void) => Promise<AuthSessionState>;
+  enterLocalPreview: (displayName: string, storage: StorageMode) => AuthSessionState;
+  /** True when sign-in failed because its pop-up did not finish in time or was closed. */
+  isSignInTimedOut: (err: unknown) => boolean;
+}
+
+const SIGN_IN_ACTIONS: SignInActions = {
+  entraConfigured: isEntraFrontendConfigured,
+  signInWithEntra,
+  enterLocalPreview,
+  isSignInTimedOut,
+};
 
 /**
  * The sign-in state: the start-up check, sign-in, sign-out, the storage mode the backend
@@ -88,6 +117,9 @@ export function useSession({ notify }: UseSessionOptions) {
   const onSessionUpdated = (next: AuthSessionState) => setSession(next);
 
   return {
+    signIn: SIGN_IN_ACTIONS,
+    /** Fetches a fresh token silently; resolves to the updated session (null when signed out). */
+    refreshToken: refreshEntraSession,
     authReady,
     slowStart,
     session,

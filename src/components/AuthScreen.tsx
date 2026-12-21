@@ -1,24 +1,21 @@
-import { AuthError } from '@azure/msal-browser';
 import { ChefHat, KeyRound, LogIn, ShieldCheck, User } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
-import {
-  enterLocalPreview,
-  isEntraFrontendConfigured,
-  SIGN_IN_TIMED_OUT,
-  signInWithEntra,
-} from '../api/authApi';
+import type { SignInActions } from '../hooks/useSession';
 import type { AuthSessionState, StorageMode } from '../types/recipe';
 import { errorMessage, reportError } from '../utils/errors';
 
 interface AuthScreenProps {
   storageMode: StorageMode;
   alertMessage?: string | null;
+  /** From useSession: the sign-in calls this screen makes. */
+  signIn: SignInActions;
   onAuthenticated: (session: AuthSessionState) => void;
 }
 
 export function AuthScreen({
   storageMode,
   alertMessage,
+  signIn,
   onAuthenticated,
 }: AuthScreenProps) {
   const [name, setName] = useState('');
@@ -32,13 +29,13 @@ export function AuthScreen({
     setWaking(false);
     try {
       // The pop-up keeps this page loaded, so the session comes straight back here.
-      const session = await signInWithEntra(() => setWaking(true));
+      const session = await signIn.signInWithEntra(() => setWaking(true));
       onAuthenticated(session);
     } catch (err) {
       setWaking(false);
       reportError('Open Microsoft Entra sign-in', err);
       setError(
-        err instanceof AuthError && err.errorCode === SIGN_IN_TIMED_OUT
+        signIn.isSignInTimedOut(err)
           ? 'Sign-in did not finish in time, or its window was closed. Click Sign In to try again.'
           : errorMessage(err, 'Could not open Microsoft Entra sign-in.')
       );
@@ -48,7 +45,7 @@ export function AuthScreen({
 
   const handleLocalPreview = (e: FormEvent) => {
     e.preventDefault();
-    const session = enterLocalPreview(name, storageMode);
+    const session = signIn.enterLocalPreview(name, storageMode);
     onAuthenticated(session);
   };
 
@@ -74,7 +71,7 @@ export function AuthScreen({
 
         {error && <div className="form-error">{error}</div>}
 
-        {isEntraFrontendConfigured ? (
+        {signIn.entraConfigured ? (
           <div className="auth-form">
             <button
               type="button"

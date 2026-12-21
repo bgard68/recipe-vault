@@ -53,88 +53,69 @@ public sealed class IdempotentRecipeService(IRecipeRepository repository, IIdemp
         string userId,
         string key,
         RecipeInput input,
-        CancellationToken cancellationToken)
-    {
-        var request = KeyedRequest.For(userId, IdempotentOperation.Create, key, input);
-
-        // Validated before the key is touched: a refused body writes nothing, record included, so
-        // the client can fix it and send it again under the same key.
-        var draft = RecipeDrafts.ForCreate(input, userId, request.NewIds, clock.GetUtcNow());
-        if (draft.Status != RecipeResultStatus.Ok)
-        {
-            return new(draft, Replayed: false);
-        }
-
-        var recipe = draft.Value!;
-        var claim = await _claims.ClaimAsync(request, cancellationToken);
-        switch (claim.Kind)
-        {
-            case ClaimKind.KeyReused:
-                return new(RecipeResult<Recipe>.KeyReused(KeyReusedMessage), Replayed: false);
-            case ClaimKind.InProgress:
-                return new(RecipeResult<Recipe>.Conflict(InProgressMessage), Replayed: false);
-            case ClaimKind.Completed:
-                return await ReplayCreateAsync(userId, claim.Record.RecipeIds, cancellationToken);
-        }
-
-        var write = await WriteAsync(claim, [recipe], cancellationToken);
-        if (write.LimitReached)
-        {
-            return new(RecipeResult<Recipe>.LimitReached(RecipeLimit.LimitReachedMessage), Replayed: false);
-        }
-
-        await _claims.CompleteAsync(claim, CreatedStatus, [recipe.Id]);
-        if (write.Saved is not { } written)
-        {
-            // An earlier attempt saved this recipe and died before completing the record.
-            return await ReplayCreateAsync(userId, [recipe.Id], cancellationToken);
-        }
-
-        var saved = written[0];
-        return new(RecipeResult<Recipe>.Ok(saved.Recipe, saved.Version), Replayed: false);
-    }
+        CancellationToken cancellationToken) =>
+        await AddAsync(
+            KeyedRequest.For(userId, IdempotentOperation.Create, key, input),
+            RecipeAddition.Create(input),
+            ReplayCreateAsync,
+            cancellationToken);
 
     public async Task<IdempotentOutcome<IReadOnlyList<Recipe>>> ImportAsync(
         string userId,
         string key,
         IReadOnlyList<RecipeInput?> inputs,
+        CancellationToken cancellationToken) =>
+        await AddAsync(
+            KeyedRequest.For(userId, IdempotentOperation.Import, key, inputs),
+            RecipeAddition.Import(inputs),
+            ReplayImportAsync,
+            cancellationToken);
+
+    /// <summary>
+    /// A keyed create or import: validate, claim the key, write create-only, complete the key
+    /// record, and answer -- or replay, with <paramref name="replay"/>, what an earlier attempt of
+    /// the same request saved.
+    /// </summary>
+    private async Task<IdempotentOutcome<T>> AddAsync<T>(
+        KeyedRequest request,
+        RecipeAddition<T> addition,
+        Func<string, IReadOnlyList<string>?, CancellationToken, Task<IdempotentOutcome<T>>> replay,
         CancellationToken cancellationToken)
     {
-        var request = KeyedRequest.For(userId, IdempotentOperation.Import, key, inputs);
-        var drafts = RecipeDrafts.ForImport(inputs, userId, request.NewIds, clock.GetUtcNow());
-        if (drafts.Status != RecipeResultStatus.Ok)
+        // Validated before the key is touched: a refused body writes nothing, record included, so
+        // the client can fix it and send it again under the same key.
+        if (addition.Draft(request.UserId, request.NewIds, clock.GetUtcNow(), out var toSave) is { } refused)
         {
-            return new(drafts, Replayed: false);
+            return new(refused, Replayed: false);
         }
 
-        var toSave = drafts.Value!;
         var claim = await _claims.ClaimAsync(request, cancellationToken);
         switch (claim.Kind)
         {
             case ClaimKind.KeyReused:
-                return new(RecipeResult<IReadOnlyList<Recipe>>.KeyReused(KeyReusedMessage), Replayed: false);
+                return new(RecipeResult<T>.KeyReused(KeyReusedMessage), Replayed: false);
             case ClaimKind.InProgress:
-                return new(RecipeResult<IReadOnlyList<Recipe>>.Conflict(InProgressMessage), Replayed: false);
+                return new(RecipeResult<T>.Conflict(InProgressMessage), Replayed: false);
             case ClaimKind.Completed:
-                return await ReplayImportAsync(userId, claim.Record.RecipeIds, cancellationToken);
+                return await replay(request.UserId, claim.Record.RecipeIds, cancellationToken);
         }
 
         var ids = toSave.Select(r => r.Id).ToList();
         var write = await WriteAsync(claim, toSave, cancellationToken);
         if (write.LimitReached)
         {
-            return new(RecipeResult<IReadOnlyList<Recipe>>.LimitReached(RecipeLimit.LimitReachedMessage), Replayed: false);
+            return new(RecipeResult<T>.LimitReached(RecipeLimit.LimitReachedMessage), Replayed: false);
         }
 
         await _claims.CompleteAsync(claim, CreatedStatus, ids);
         if (write.Saved is not { } written)
         {
-            // An earlier attempt saved this import (atomically: all of it) and died before
+            // An earlier attempt saved these recipes (atomically: all of them) and died before
             // completing the record.
-            return await ReplayImportAsync(userId, ids, cancellationToken);
+            return await replay(request.UserId, ids, cancellationToken);
         }
 
-        return new(RecipeResult<IReadOnlyList<Recipe>>.Ok(written.Recipes(), written.VersionsById()), Replayed: false);
+        return new(addition.Answer(written), Replayed: false);
     }
 
     /// <summary>

@@ -1,17 +1,47 @@
 name: CI
 
-# The gate. Runs on every push and pull request to main that changes something it builds or
-# tests (see the paths-ignore below), and is also called by both deploy
-# workflows (workflow_call) so "the build passed" means the same thing everywhere.
+# The gate AND the deploy pipeline: one run per push, never two.
+#
+# Design (why the deploys are jobs here and not workflows of their own):
+#   - Before, Deploy API and Deploy web each triggered on push and called this file as their
+#     gate, while this file also triggered on the same push - so CI ran two or three times per
+#     commit. Now only this workflow triggers on a push to main. Its checks run once, and its
+#     deploy-api / deploy-web jobs (at the end) call the deploy workflows, which no longer have
+#     triggers of their own (workflow_call only).
+#   - A deploy job runs only after every check it needs passed FOR THIS COMMIT (`needs`), only
+#     on main, and only for the part the push changed: the `changes` job runs
+#     scripts/deploy-targets.py (tested first by scripts/test_deploy_targets.py), the one home of
+#     the rule "docs deploy nothing; API changes deploy only the API; web changes only the web".
+#   - "What changed" is measured from the commit of the last successful push run of this
+#     workflow on main, not from the previous commit. So a push whose run failed or was
+#     superseded while queued (see concurrency below) is still deployed by the next green run.
+#   - Pull requests run every check and never deploy.
+#   - A manual deploy is Actions > CI > Run workflow, choosing `deploy`: it runs every check
+#     first, then deploys what was chosen, from main only.
+#
+# Re-runs and manual runs (what to expect):
+#   - To redeploy what is already live (for example after fixing an Azure setting), use
+#     Actions > CI > Run workflow on main with deploy = api, web or both. Re-running the newest
+#     successful run is not a redeploy: at most it deploys again the parts its own push changed,
+#     and it can deploy nothing at all (its commit can be its own base).
+#   - Re-running an OLDER run, once a newer commit has passed, fails at its deploy step on
+#     purpose (scripts/deploy-guard.py, run by each deploy workflow right before it deploys):
+#     it would put older code over newer code. Nothing is lost: a failed run is never a base,
+#     so the next push run still counts its changes (or deploy by hand as above).
+#   - Only push runs are bases. A successful manual run is not, so the next push counts its
+#     changes from the last successful push run: at worst it redeploys a part the manual run
+#     already deployed, never misses one.
+#   - Manual runs share the queue with pushes (see concurrency): a manual run still waiting
+#     when a newer push arrives is cancelled. Start it again once that run has finished.
 on:
-  # Not for changes that nothing here builds or tests: docs, the licence, .gitignore, the Bicep
-  # templates (bicep-lint.yml checks those), the PowerShell setup scripts, local-only config, and
-  # the other workflows (CodeQL scans those, and a deploy workflow runs this one itself when it
-  # runs). The .sh script, the .py retry rule and its test, infra/cosmos-indexing-policy.json and
-  # this file are not skipped: the cosmos job runs the scripts, the unit and emulator tests read
-  # the indexing policy, and this file is the gate. A push that touches any other file still runs
-  # every job. The deploys call this workflow directly (workflow_call), so their gate is
-  # unaffected.
+  # Not for changes that nothing here builds, tests or deploys: docs, the licence, .gitignore,
+  # the Bicep templates and their linter config (bicep-lint.yml checks those), the PowerShell
+  # setup scripts, local-only config, and the workflows that are not part of this pipeline
+  # (CodeQL scans those). The .sh script, the .py rules and their tests,
+  # infra/cosmos-indexing-policy.json, the two deploy workflows and this file are not skipped:
+  # the cosmos and changes jobs run the scripts, the unit and emulator tests read the indexing
+  # policy, and this file calls the deploy workflows. A push that touches any other file still
+  # runs every check.
   push:
     branches: [main]
     paths-ignore:
@@ -21,6 +51,7 @@ on:
       - '.gitignore'
       - 'infra/**.bicep'
       - 'infra/**.bicepparam'
+      - 'infra/bicepconfig.json'
       - 'scripts/*.ps1'
       - '.env.example'
       - 'swa-cli.config.json'
@@ -29,8 +60,6 @@ on:
       - '.github/workflows/codeql.yml'
       - '.github/workflows/cosmos-soak.yml'
       - '.github/workflows/dependency-review.yml'
-      - '.github/workflows/deploy-api.yml'
-      - '.github/workflows/deploy-web.yml'
       - '.github/workflows/keep-warm.yml'
       - '.github/workflows/secret-scan.yml'
   pull_request:
@@ -42,6 +71,7 @@ on:
       - '.gitignore'
       - 'infra/**.bicep'
       - 'infra/**.bicepparam'
+      - 'infra/bicepconfig.json'
       - 'scripts/*.ps1'
       - '.env.example'
       - 'swa-cli.config.json'
@@ -50,20 +80,34 @@ on:
       - '.github/workflows/codeql.yml'
       - '.github/workflows/cosmos-soak.yml'
       - '.github/workflows/dependency-review.yml'
-      - '.github/workflows/deploy-api.yml'
-      - '.github/workflows/deploy-web.yml'
       - '.github/workflows/keep-warm.yml'
       - '.github/workflows/secret-scan.yml'
-  workflow_call:
+  # Manual run: every check, then (from main) the chosen deploy. 'none' only runs the checks.
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: 'Deploy after the checks pass (main only). A newer push cancels this run if it is still waiting; start it again then.'
+        type: choice
+        options: [none, api, web, both]
+        default: none
 
 permissions:
   contents: read
 
 concurrency:
-  # github.workflow differs when called from a deploy, so a deploy's gate run does not cancel
-  # (or get cancelled by) the standalone CI run for the same ref.
-  group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # Pull requests: a newer push to the same PR cancels the older run.
+  # main (push or manual): runs queue one at a time and are never cancelled mid-deploy. While
+  # one runs, a newer push replaces any run still waiting; that is safe because the run that
+  # does go measures its changes from the last successful run, so it deploys the skipped
+  # commit's changes too. Manual runs stay in this same queue on purpose. A separate group
+  # would let a manual run and a push run deploy side by side, and the deploy guard
+  # (scripts/deploy-guard.py) only sees runs that have finished successfully, so an older
+  # manual deploy could then overwrite a newer push's deploy while that push run was still
+  # finishing. The cost of sharing: a waiting manual run is cancelled by a newer push (it has
+  # to be started again), and a manual run can replace a waiting push run (that push's changes
+  # are then deployed by the next push run, since a manual run is never a base).
+  group: ${{ github.event_name == 'pull_request' && format('ci-pr-{0}', github.ref) || format('ci-{0}', github.ref) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   frontend:
@@ -112,9 +156,6 @@ jobs:
 
   e2e:
     name: Browser E2E (Playwright)
-    # Standalone CI only (push and pull request), never in a deploy's gate: github.workflow is the
-    # caller's name ('Deploy web' / 'Deploy API') when this file runs as a reusable workflow.
-    if: github.workflow == 'CI'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -190,9 +231,8 @@ jobs:
 
   cosmos:
     name: API Cosmos DB tests (emulator, ${{ matrix.suite.name }})
-    # Not in Deploy web's gate: the website does not use this code. github.workflow is the
-    # caller's name when this file runs as a reusable workflow.
-    if: github.workflow != 'Deploy web'
+    # Gates the API deploy only; the web deploy does not wait for it (the website does not use
+    # this code).
     runs-on: ubuntu-latest
     # Five batches, each waiting for a fresh emulator to boot (about 1-2 minutes each).
     timeout-minutes: 40
@@ -280,3 +320,104 @@ jobs:
           path: cosmos-test-logs/
           retention-days: 90
           if-no-files-found: warn
+
+  # What this run deploys: nothing on a pull request or off main; the manual choice on a manual
+  # run; otherwise what scripts/deploy-targets.py says the changes since the last successful
+  # push run on main need. It runs on pull requests too, so the rule's tests gate every change.
+  changes:
+    name: Decide what to deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      # gh run list: find the last successful run of this workflow on main. Read only.
+      actions: read
+    outputs:
+      api: ${{ steps.decide.outputs.api }}
+      web: ${{ steps.decide.outputs.web }}
+    steps:
+      - name: Checkout (full history, to diff against an earlier commit)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          # No later step pushes with the job token; keep it out of .git/config.
+          persist-credentials: false
+
+      # The rule is tested before it is trusted with a deploy decision, and so is the guard each
+      # deploy workflow runs right before it deploys (scripts/deploy-guard.py); both deploy jobs
+      # need this job.
+      - name: Test the deploy rule
+        run: python3 -I scripts/test_deploy_targets.py
+
+      - name: Test the stale-deploy guard
+        run: python3 -I scripts/test_deploy_guard.py
+
+      - name: Decide
+        id: decide
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          DEPLOY_CHOICE: ${{ inputs.deploy }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          api=false
+          web=false
+          if [ "$EVENT" = "pull_request" ] || [ "$REF" != "refs/heads/main" ]; then
+            echo "Not main: nothing is deployed."
+          elif [ "$EVENT" = "workflow_dispatch" ]; then
+            case "$DEPLOY_CHOICE" in
+              none) ;;
+              api)  api=true ;;
+              web)  web=true ;;
+              both) api=true; web=true ;;
+              *)    echo "::error::Unknown deploy choice"; exit 1 ;;
+            esac
+            echo "Manual run: deploy choice '$DEPLOY_CHOICE'."
+          else
+            base="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --branch main \
+                      --event push --status success --limit 1 --json headSha --jq '.[0].headSha // ""')"
+            # The SHA comes from the API; accept only a full hex SHA of a commit we have. A missing
+            # base (first run, or history rewritten) deploys both parts: safe, only slower.
+            # cat-file's own "not a valid object" message is noise next to the notice below.
+            if printf '%s' "$base" | grep -Eqx '[0-9a-f]{40}' && git cat-file -e "${base}^{commit}" 2>/dev/null; then
+              echo "Files changed since ${base}, the last successful push run on main:"
+              git diff --name-only --no-renames "$base" "$GITHUB_SHA"
+              result="$(git diff --name-only -z --no-renames "$base" "$GITHUB_SHA" | python3 -I scripts/deploy-targets.py)"
+              api="$(printf '%s\n' "$result" | sed -n 's/^api=//p')"
+              web="$(printf '%s\n' "$result" | sed -n 's/^web=//p')"
+            else
+              echo "::notice::No earlier successful push run on main to compare with: deploying both parts."
+              api=true
+              web=true
+            fi
+          fi
+          case "$api$web" in truetrue|truefalse|falsetrue|falsefalse) ;; *) echo "::error::Bad rule output"; exit 1 ;; esac
+          echo "Deploy the API: $api. Deploy the web app: $web."
+          { echo "api=$api"; echo "web=$web"; } >> "$GITHUB_OUTPUT"
+
+  # Each deploy runs only after the checks it depends on passed for this same commit. The
+  # deploy workflows hold the steps; they have no trigger of their own (workflow_call only).
+  # The production environment (set in each deploy workflow) allows only main.
+  deploy-api:
+    name: Deploy API
+    needs: [changes, frontend, api, e2e, cosmos]
+    if: needs.changes.outputs.api == 'true'
+    # id-token: the deploy signs in to Azure with OIDC (no stored credential). actions:read:
+    # its stale-deploy guard lists this workflow's successful runs (read only).
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    uses: ./.github/workflows/deploy-api.yml
+
+  deploy-web:
+    name: Deploy web
+    # Not cosmos: the website does not use the API's data-access code.
+    needs: [changes, frontend, api, e2e]
+    if: needs.changes.outputs.web == 'true'
+    # actions:read: its stale-deploy guard lists this workflow's successful runs (read only).
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/deploy-web.yml

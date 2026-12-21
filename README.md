@@ -12,8 +12,10 @@ Bicep templates, app settings or browser storage.
 
 - Create, edit, search, tag, rate and favourite recipes, with ingredients, steps, notes, a photo
   link and a source link.
+- Search by text, or filter by tag with `#vegan`; a tag with spaces is quoted, `#"gluten free"`.
 - Import and export recipes as JSON; every account starts with sample recipes, which can be
   restored or reset.
+- Delete all your recipes at once from Account, after typing `DELETE` to confirm.
 - Sign-up and sign-in through Microsoft Entra External ID; tokens are kept only in memory.
 - Safe under retries and races: idempotent creates and imports, and a "changed elsewhere" dialog
   instead of silently overwriting another tab's edit.
@@ -100,7 +102,8 @@ second terminal, `npm run dev`; the Vite dev server sends `/api` to the local AP
 
 The local sign-in bypass works only when `LocalDevAuth:Enabled` is `true` (as in the example
 file) **and** the environment is `Development` **and** the API is not on an Azure host
-(`WEBSITE_SITE_NAME` unset).
+(`WEBSITE_SITE_NAME` unset). For the same reason the local JSON file store is refused on an
+Azure host: there the API will not start without `Cosmos:Endpoint`.
 
 ## Repository layout
 
@@ -144,12 +147,14 @@ in `centralus` by default):
 ```
 
 It creates the Entra External ID tenant, sets up sign-in, deploys the Azure resources and
-configures the GitHub deploy workflows, without storing a credential anywhere. Read
+configures the GitHub deploy workflows, without storing an Azure sign-in credential (the one
+stored secret is the Static Web Apps deployment token, which the site's deploy needs). Read
 **[docs/setup.md](docs/setup.md)** first: prerequisites, the one-time tenant admin, what setup
 stores and where, the deploy workflows, troubleshooting, the manual steps, cost and tear-down.
 
-A push to `main` deploys only what changed: API code runs Deploy API, web code runs Deploy web,
-and documentation runs neither. Each deploy runs CI first and deploys only if it passes.
+A push to `main` runs CI once and deploys only what changed: API code deploys the API, web code
+deploys the web app, and documentation runs neither. A deploy runs only after CI's checks pass
+for that commit; the web deploy then smoke-checks the live site.
 
 ## Documentation
 
@@ -159,6 +164,7 @@ and documentation runs neither. Each deploy runs CI first and deploys only if it
 | [docs/DATABASE.md](docs/DATABASE.md) | Cosmos DB container, documents and fields, limits, indexing, local file store, recovery |
 | [docs/TESTING.md](docs/TESTING.md) | Every suite, counts, how to run them, CI gates, what is not covered |
 | [docs/setup.md](docs/setup.md) | Azure and Entra setup, workflows, Cosmos DB emulator tests, cost, tear-down |
+| [docs/RESTORE.md](docs/RESTORE.md) | Backup policy, point-in-time restore, pointing the API back, restore cost, per-user restore from an export |
 | [docs/LESSONS-LEARNED.md](docs/LESSONS-LEARNED.md) | What went wrong, how it was found and fixed, and what prevents it now |
 | [SECURITY.md](SECURITY.md) | Reporting a vulnerability |
 
@@ -173,7 +179,7 @@ and documentation runs neither. Each deploy runs CI first and deploys only if it
 - **No Cosmos DB keys exist** to leak or rotate, because `disableLocalAuth` is on, and there is no
   storage account.
 - **Data:** continuous backup restores to any point in the last 7 days; a delete lock protects
-  the database.
+  the database. Runbook: [docs/RESTORE.md](docs/RESTORE.md).
 
 ## Lessons learned
 

@@ -1,0 +1,139 @@
+// The recipe API in browser-preview mode: the same operations as recipesHttp.ts, kept in this
+// browser's localStorage under the preview user's id. recipesApi.ts picks one by storage mode.
+import { INITIAL_RECIPES } from '../data/seedRecipes';
+import type { Recipe, RecipeInput } from '../types/recipe';
+import { ApiError, isDomException } from '../utils/errors';
+import { makeId } from '../utils/format';
+import { getCurrentSession } from './authSessionStore';
+import { sanitizeRecipe } from './recipeSanitize';
+import type { DeleteAllResult, VersionedRecipes } from './recipeResults';
+import type { VersionedRecipe } from './retriedConflict';
+import { restoreSamplesInList, type SampleRestoreMode, type SampleRestoreResult } from './sampleRestore';
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function storageKeyForUser(userId: string): string {
+  return `recipe-vault.recipes.v3.${userId}`;
+}
+
+function localIds(userId: string) {
+  return { userId, recipeId: () => makeId('recipe'), ingredientId: () => makeId('ing') };
+}
+
+function readLocalRecipes(userId: string): Recipe[] {
+  const key = storageKeyForUser(userId);
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) {
+      const seeded = INITIAL_RECIPES.map((r) => ({ ...r, userId }));
+      localStorage.setItem(key, JSON.stringify(seeded));
+      return seeded;
+    }
+    const parsed: unknown = JSON.parse(raw);
+    // Stored records were written by older versions or by imports that were not checked, so
+    // they are checked on the way out too; a record with no title is left out.
+    if (Array.isArray(parsed)) {
+      const now = new Date().toISOString();
+      return parsed.flatMap((r) => sanitizeRecipe(r, localIds(userId), now) ?? []);
+    }
+  } catch (err) {
+    // localStorage.getItem/setItem throw a SecurityError DOMException when the browser blocks
+    // storage (some private modes) and setItem throws QuotaExceededError when it is full;
+    // JSON.parse throws SyntaxError on corrupt data. In each case browser-preview mode can only
+    // show the sample recipes, which is what happens below. Saving still fails loudly: see
+    // writeLocalRecipes. Anything else is a bug and is rethrown.
+    if (!(err instanceof SyntaxError || isDomException(err, 'SecurityError', 'QuotaExceededError'))) {
+      throw err;
+    }
+  }
+  return INITIAL_RECIPES.map((r) => ({ ...r, userId }));
+}
+
+// No catch: when the browser's storage is full or blocked, setItem throws, and the caller's
+// handler shows the error. Swallowing it here made the UI report a save that was never kept.
+function writeLocalRecipes(userId: string, recipes: Recipe[]): void {
+  localStorage.setItem(storageKeyForUser(userId), JSON.stringify(recipes));
+}
+
+function currentLocalUserId(): string {
+  return getCurrentSession()?.userId ?? 'local-preview-user';
+}
+
+export function localLoadRecipes(): Recipe[] {
+  return readLocalRecipes(currentLocalUserId());
+}
+
+/** A missing recipe throws a 404 ApiError, as the API would. */
+export function localGetRecipe(id: string): VersionedRecipe {
+  const recipe = readLocalRecipes(currentLocalUserId()).find((r) => r.id === id);
+  if (!recipe) throw new ApiError('Recipe not found.', 404);
+  return { recipe, etag: null };
+}
+
+export function localCreateRecipe(input: RecipeInput): VersionedRecipe {
+  const userId = currentLocalUserId();
+  const now = new Date().toISOString();
+  const recipe: Recipe = { ...input, id: makeId('recipe'), userId, createdAt: now, updatedAt: now };
+  writeLocalRecipes(userId, [recipe, ...readLocalRecipes(userId)]);
+  return { recipe, etag: null };
+}
+
+export function localUpdateRecipe(id: string, input: Partial<RecipeInput>, current: Recipe): VersionedRecipe {
+  const userId = currentLocalUserId();
+  const updated: Recipe = {
+    ...current,
+    ...input,
+    id: current.id,
+    userId: current.userId,
+    updatedAt: new Date().toISOString(),
+  };
+  writeLocalRecipes(
+    userId,
+    readLocalRecipes(userId).map((r) => (r.id === id ? updated : r))
+  );
+  return { recipe: updated, etag: null };
+}
+
+export function localDeleteRecipe(id: string): void {
+  const userId = currentLocalUserId();
+  writeLocalRecipes(
+    userId,
+    readLocalRecipes(userId).filter((r) => r.id !== id)
+  );
+}
+
+export function localImportRecipes(inputs: RecipeInput[]): VersionedRecipes {
+  const userId = currentLocalUserId();
+  const now = new Date().toISOString();
+  // The file is untrusted JSON despite its type. Each entry is rebuilt field by field, as a new
+  // recipe: an id or timestamps in the file are not kept. Untitled entries are skipped.
+  const created: Recipe[] = (inputs as unknown[]).flatMap((entry) => {
+    const fresh = isPlainObject(entry) ? { ...entry, id: undefined, createdAt: now, updatedAt: now } : entry;
+    const recipe = sanitizeRecipe(fresh, localIds(userId), now);
+    return recipe ? [recipe] : [];
+  });
+
+  writeLocalRecipes(userId, [...created, ...readLocalRecipes(userId)]);
+  return { recipes: created, etags: new Map() };
+}
+
+/** Applies the API's sample-restore rules to localStorage. */
+export function localRestoreSampleRecipes(mode: SampleRestoreMode): SampleRestoreResult & VersionedRecipes {
+  const userId = currentLocalUserId();
+  const { next, restored } = restoreSamplesInList(readLocalRecipes(userId), mode, userId, new Date().toISOString());
+  writeLocalRecipes(userId, next);
+  return { restoredCount: restored.length, recipes: restored, etags: new Map() };
+}
+
+/**
+ * Deletes every recipe of the current preview user. An empty list is stored, not the key
+ * removed: a missing key means "first visit" and would bring the samples back.
+ */
+export function localDeleteAllMyData(): DeleteAllResult {
+  const userId = currentLocalUserId();
+  const deletedCount = readLocalRecipes(userId).length;
+  writeLocalRecipes(userId, []);
+  return { deletedCount };
+}

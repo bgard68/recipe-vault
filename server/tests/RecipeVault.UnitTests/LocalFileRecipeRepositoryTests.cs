@@ -73,15 +73,15 @@ public sealed class LocalFileRecipeRepositoryTests : IDisposable
         }
 
         using var reopened = new LocalFileRecipeRepository(DataFile);
-        var alice = await reopened.GetByIdAsync("alice", "r-1", CancellationToken.None);
+        var alice = (await reopened.GetForUpdateAsync("alice", "r-1", CancellationToken.None))?.Recipe;
         Assert.Equal("Renamed", alice!.Title);
         Assert.Null(alice.ImageUrl);
-        Assert.Equal("Bob's", (await reopened.GetByIdAsync("bob", "r-1", CancellationToken.None))!.Title);
-        Assert.Null(await reopened.GetByIdAsync("alice", "missing", CancellationToken.None));
+        Assert.Equal("Bob's", (await reopened.GetForUpdateAsync("bob", "r-1", CancellationToken.None))!.Recipe.Title);
+        Assert.Null(await reopened.GetForUpdateAsync("alice", "missing", CancellationToken.None));
 
         Assert.True(await reopened.DeleteAsync("alice", "r-1", CancellationToken.None));
         Assert.False(await reopened.DeleteAsync("alice", "r-1", CancellationToken.None));
-        Assert.NotNull(await reopened.GetByIdAsync("bob", "r-1", CancellationToken.None));
+        Assert.NotNull(await reopened.GetForUpdateAsync("bob", "r-1", CancellationToken.None));
     }
 
     [Fact]
@@ -146,13 +146,13 @@ public sealed class LocalFileRecipeRepositoryTests : IDisposable
         var stale = await store.ReplaceAsync(read.Recipe with { Title = "Mine" }, read.Version, CancellationToken.None);
 
         Assert.Equal(ReplaceStatus.Conflict, stale.Status);
-        Assert.Equal("Changed meanwhile", (await store.GetByIdAsync("u", "r-1", CancellationToken.None))!.Title);
+        Assert.Equal("Changed meanwhile", (await store.GetForUpdateAsync("u", "r-1", CancellationToken.None))!.Recipe.Title);
 
         var fresh = (await store.GetForUpdateAsync("u", "r-1", CancellationToken.None))!;
         Assert.NotEqual(read.Version, fresh.Version);
         var replaced = await store.ReplaceAsync(fresh.Recipe with { Title = "Mine" }, fresh.Version, CancellationToken.None);
         Assert.Equal(ReplaceStatus.Replaced, replaced.Status);
-        Assert.Equal("Mine", (await store.GetByIdAsync("u", "r-1", CancellationToken.None))!.Title);
+        Assert.Equal("Mine", (await store.GetForUpdateAsync("u", "r-1", CancellationToken.None))!.Recipe.Title);
     }
 
     [Fact]
@@ -177,11 +177,11 @@ public sealed class LocalFileRecipeRepositoryTests : IDisposable
         var second = await store.UpsertAsync(first.Recipe with { Title = "Changed meanwhile" }, CancellationToken.None);
 
         Assert.Equal(DeleteStatus.Conflict, await store.DeleteIfMatchAsync("u", "r-1", first.Version, CancellationToken.None));
-        Assert.Equal("Changed meanwhile", (await store.GetByIdAsync("u", "r-1", CancellationToken.None))!.Title);
+        Assert.Equal("Changed meanwhile", (await store.GetForUpdateAsync("u", "r-1", CancellationToken.None))!.Recipe.Title);
 
         Assert.Equal(DeleteStatus.NotFound, await store.DeleteIfMatchAsync("other", "r-1", second.Version, CancellationToken.None));
         Assert.Equal(DeleteStatus.Deleted, await store.DeleteIfMatchAsync("u", "r-1", second.Version, CancellationToken.None));
-        Assert.Null(await store.GetByIdAsync("u", "r-1", CancellationToken.None));
+        Assert.Null(await store.GetForUpdateAsync("u", "r-1", CancellationToken.None));
         Assert.Equal(DeleteStatus.NotFound, await store.DeleteIfMatchAsync("u", "r-1", second.Version, CancellationToken.None));
     }
 
@@ -196,7 +196,7 @@ public sealed class LocalFileRecipeRepositoryTests : IDisposable
         var outcome = await store.ReplaceAsync(read.Recipe with { Title = "Mine" }, read.Version, CancellationToken.None);
 
         Assert.Equal(ReplaceStatus.NotFound, outcome.Status);
-        Assert.Null(await store.GetByIdAsync("u", "r-1", CancellationToken.None));
+        Assert.Null(await store.GetForUpdateAsync("u", "r-1", CancellationToken.None));
     }
 
     [Fact]

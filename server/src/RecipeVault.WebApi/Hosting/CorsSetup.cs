@@ -1,3 +1,5 @@
+using RecipeVault.WebApi.Endpoints;
+
 namespace RecipeVault.WebApi.Hosting;
 
 /// <summary>
@@ -43,8 +45,9 @@ internal static class CorsSetup
             // IdempotentRecipeService). The browser can read ETag (that version) and Retry-After
             // (how long to back off after a 429 or 503) only if they are exposed. Idempotent-Replayed
             // is not exposed: the SPA does not need it, and the exposed list is pinned by a test.
+            // X-Confirm-Delete-All is the confirmation "delete all my data" requires (AccountEndpoints).
             policy.WithMethods("GET", "POST", "PUT", "DELETE")
-                .WithHeaders("Authorization", "Content-Type", "If-Match", "Idempotency-Key")
+                .WithHeaders("Authorization", "Content-Type", "If-Match", "Idempotency-Key", AccountEndpoints.ConfirmHeader)
                 .WithExposedHeaders("ETag", "Retry-After")
                 .SetPreflightMaxAge(TimeSpan.FromMinutes(10));
         }));

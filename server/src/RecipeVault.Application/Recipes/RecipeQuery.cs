@@ -1,10 +1,10 @@
-using RecipeVault.Domain.Recipes;
-
 namespace RecipeVault.Application.Recipes;
 
 /// <summary>
-/// Filters for the recipe list. <paramref name="Search"/> matches title, description, tags and
-/// ingredient items case-insensitively; a <paramref name="Category"/> of "All" means no filter.
+/// Filters for the recipe list. <paramref name="Search"/> is read as the web app reads its search
+/// box (<see cref="RecipeSearch"/>): <c>#tag</c> filters, and a phrase matched in the title,
+/// description, tags and ingredient items case-insensitively. A <paramref name="Category"/> of
+/// "All" means no filter.
 /// </summary>
 public sealed record RecipeQuery(string? Search = null, string? Category = null, bool FavoritesOnly = false)
 {
@@ -14,7 +14,7 @@ public sealed record RecipeQuery(string? Search = null, string? Category = null,
     public IReadOnlyList<VersionedRecipe> Apply(IEnumerable<VersionedRecipe> recipes)
     {
         var category = Category?.Trim();
-        var search = Search?.Trim().ToLowerInvariant();
+        var search = RecipeSearch.Parse(Search);
 
         if (!string.IsNullOrEmpty(category) && category != "All")
         {
@@ -26,20 +26,11 @@ public sealed record RecipeQuery(string? Search = null, string? Category = null,
             recipes = recipes.Where(r => r.Recipe.Favorite);
         }
 
-        if (!string.IsNullOrEmpty(search))
+        if (!search.IsEmpty)
         {
-            recipes = recipes.Where(r => Matches(r.Recipe, search));
+            recipes = recipes.Where(r => search.Matches(r.Recipe));
         }
 
         return recipes.ToList();
     }
-
-    private static bool Matches(Recipe recipe, string search) =>
-        Contains(recipe.Title, search) ||
-        Contains(recipe.Description, search) ||
-        recipe.Tags.Any(t => Contains(t, search)) ||
-        recipe.Ingredients.Any(i => Contains(i.Item, search));
-
-    private static bool Contains(string text, string lowerSearch) =>
-        text.ToLowerInvariant().Contains(lowerSearch, StringComparison.Ordinal);
 }

@@ -15,6 +15,15 @@ name: Keep API warm
 #   - Actions minutes are unlimited on public repos; on a private repo this bills against the
 #     monthly allowance - widen the interval there.
 #   - Each ping uses some of the F1 daily CPU quota; a health ping is cheap, but it is not free.
+#   - It doubles as a free outage alert: when the API stays down or unhealthy through every
+#     retry (about 3-4 minutes, long enough for an F1 cold start), the run FAILS, and GitHub
+#     notifies (by email, per that person's notification settings) whoever created this
+#     workflow, last changed its cron line, or last re-enabled it, per GitHub docs ("Notifications
+#     for workflow runs"). One slow cold start does not fail it.
+#   - Whether it runs at all is set in GitHub (Actions > Keep API warm > Enable/Disable, or
+#     `gh workflow enable|disable keep-warm.yml`), not here; see docs/setup.md. GitHub also
+#     disables a scheduled workflow by itself after 60 days without repository activity in a
+#     public repository (GitHub docs, "Disabling and enabling a workflow").
 
 on:
   schedule:
@@ -30,27 +39,31 @@ permissions: {}              # no repo access needed - this only makes an HTTP c
 jobs:
   ping:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
       - name: Ping /api/health
         env:
           API_URL: ${{ vars.VITE_API_BASE_URL }}
         run: |
           if [ -z "$API_URL" ]; then
-            echo "VITE_API_BASE_URL is not set - nothing to ping. Skipping."
+            echo "::warning::VITE_API_BASE_URL is not set - nothing to ping."
             exit 0
           fi
           url="${API_URL%/}/api/health"
           echo "Pinging $url"
-          # --retry-all-errors so a cold start that times out once still gets a second chance in
-          # the same run; the instance is usually up by the retry. A failed curl is recorded as
-          # 000 and reported below rather than failing the run.
-          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 60 --retry 3 --retry-all-errors "$url" || echo "000")
-          echo "HTTP $code"
-          # 200 is the goal. Anything else is logged as a warning, not a failure: the deploy
-          # health gate owns correctness, and a red schedule every 15 minutes is alert noise.
-          case "$code" in
-            200) echo "Warm." ;;
-            000) echo "::warning::No response within the timeout; the next ping will try again." ;;
-            *)   echo "::warning::Unexpected status $code." ;;
-          esac
+          body="$(mktemp)"
+          # Healthy means 200 with "status":"ok" in the body (HealthAndAuthEndpoints.cs). Up to 4
+          # tries, 60 s each, 30 s apart: an F1 cold start answers within that grace. Only an API
+          # that stays down or unhealthy through all of them fails the run, and the failed run
+          # is the alert.
+          for i in 1 2 3 4; do
+            code=$(curl -s -o "$body" -w '%{http_code}' --max-time 60 "$url") || code="no response"
+            if [ "$code" = "200" ] && grep -Eq '"status"[[:space:]]*:[[:space:]]*"ok"' "$body"; then
+              echo "Warm and healthy (attempt $i)."
+              exit 0
+            fi
+            echo "  attempt $i/4: HTTP $code, not healthy yet"
+            [ "$i" -lt 4 ] && sleep 30
+          done
+          echo "::error::$url was not healthy (200 with status ok) after 4 attempts over about 4 minutes - the API looks down."
+          exit 1

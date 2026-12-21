@@ -11,7 +11,7 @@ namespace RecipeVault.Infrastructure.LocalFile;
 /// <see cref="IdempotencyRecord.Retention"/>, as Cosmos DB's ttl does. A file that cannot be
 /// parsed is an error, never reset: resetting would forget keys still in use.
 /// </summary>
-public sealed class LocalFileIdempotencyStore(string recipeFilePath, TimeProvider clock) : IIdempotencyStore, IDisposable
+public sealed class LocalFileIdempotencyStore(string recipeFilePath, TimeProvider clock) : IIdempotencyStore, IIdempotencyEraser, IDisposable
 {
     private readonly SemaphoreSlim _lock = new(1, 1);
 
@@ -65,6 +65,20 @@ public sealed class LocalFileIdempotencyStore(string recipeFilePath, TimeProvide
             }
 
             return true;
+        }, cancellationToken);
+
+    /// <summary>Every key record of the user, in one write under the lock.</summary>
+    public Task<int> DeleteAllRecordsAsync(string userId, CancellationToken cancellationToken) =>
+        LockedAsync(async ct =>
+        {
+            var entries = await ReadAsync(ct);
+            var removed = entries.RemoveAll(e => string.Equals(e.Record.UserId, userId, StringComparison.Ordinal));
+            if (removed > 0)
+            {
+                await WriteAsync(entries, ct);
+            }
+
+            return removed;
         }, cancellationToken);
 
     public void Dispose() => _lock.Dispose();

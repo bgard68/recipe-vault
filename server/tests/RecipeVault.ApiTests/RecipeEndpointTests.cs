@@ -98,7 +98,8 @@ public sealed class RecipeEndpointTests : IDisposable
 
         var body = await JsonOf(await _api.Client.GetAsync("/api/recipes"), HttpStatusCode.OK);
 
-        Assert.Equal(["storage", "user", "recipes", "etags"], Names(body));
+        Assert.Equal(["storage", "user", "recipes", "etags", "continuationToken"], Names(body));
+        Assert.Equal(JsonValueKind.Null, body.GetProperty("continuationToken").ValueKind);
         Assert.Equal(Me, body.GetProperty("user").GetProperty("userId").GetString());
         Assert.Equal(["new", "old"], body.GetProperty("recipes").EnumerateArray().Select(r => r.GetProperty("id").GetString()));
     }
@@ -117,6 +118,25 @@ public sealed class RecipeEndpointTests : IDisposable
         Assert.Equal(["b"], await Ids("?category=Dinner"));
         Assert.Equal(["a"], await Ids("?favorite=true"));
         Assert.Equal(["a"], await Ids("?q=PANCAKE"));
+    }
+
+    /// <summary>q reads #tags as the web app's search box does (RecipeSearch has a test per rule).</summary>
+    [Fact]
+    public async Task List_q_treats_hash_words_as_exact_tag_filters_like_the_web_app()
+    {
+        _api.Repository.Add(InMemoryRecipeRepository.Sample(Me, "vegan", "Pancakes") with { Tags = ["vegan"] });
+        _api.Repository.Add(InMemoryRecipeRepository.Sample(Me, "veg", "Pancakes") with { Tags = ["vegetarian"] });
+        _api.Repository.Add(InMemoryRecipeRepository.Sample(Me, "two", "Chili") with { Tags = ["weeknight dinner"] });
+
+        async Task<string[]> Ids(string q) =>
+            (await JsonOf(await _api.Client.GetAsync("/api/recipes?q=" + Uri.EscapeDataString(q)), HttpStatusCode.OK))
+                .GetProperty("recipes").EnumerateArray().Select(r => r.GetProperty("id").GetString()!).Order().ToArray();
+
+        Assert.Equal(["vegan"], await Ids("#VEGAN"));
+        Assert.Empty(await Ids("#veg"));
+        Assert.Equal(["veg", "vegan"], await Ids("veg"));
+        Assert.Equal(["vegan"], await Ids("#vegan pancakes"));
+        Assert.Equal(["two"], await Ids("#\"weeknight dinner\""));
     }
 
     [Fact]

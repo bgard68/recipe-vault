@@ -11,7 +11,7 @@ namespace RecipeVault.Tests;
 /// <see cref="FailAddRangeAt"/> fails a batch part-way through, and <see cref="BeforeReplace"/>
 /// runs between an update's read and its replace, to simulate a concurrent request.
 /// </summary>
-public sealed class InMemoryRecipeRepository(string backend = StorageBackends.LocalFile) : IRecipeRepository
+public sealed class InMemoryRecipeRepository(string backend = StorageBackends.LocalFile) : IRecipeRepository, IRecipeEraser
 {
     private readonly ConcurrentDictionary<(string UserId, string Id), Recipe> _recipes = new();
     private readonly Lock _gate = new();
@@ -70,12 +70,6 @@ public sealed class InMemoryRecipeRepository(string backend = StorageBackends.Lo
     {
         ThrowIfFailing();
         return Task.FromResult(_recipes.Keys.Count(k => k.UserId == userId));
-    }
-
-    public Task<Recipe?> GetByIdAsync(string userId, string id, CancellationToken cancellationToken)
-    {
-        ThrowIfFailing();
-        return Task.FromResult(_recipes.GetValueOrDefault((userId, id)));
     }
 
     public Task<VersionedRecipe> UpsertAsync(Recipe recipe, CancellationToken cancellationToken)
@@ -277,6 +271,21 @@ public sealed class InMemoryRecipeRepository(string backend = StorageBackends.Lo
 
             _samplesMarkers.Add(userId);
             return Task.FromResult<IReadOnlyList<VersionedRecipe>>(samples.Select(Versioned).ToList());
+        }
+    }
+
+    public Task<int> DeleteAllRecipesAsync(string userId, CancellationToken cancellationToken)
+    {
+        ThrowIfFailing();
+        lock (_gate)
+        {
+            var deleted = 0;
+            foreach (var key in _recipes.Keys.Where(k => k.UserId == userId).ToList())
+            {
+                deleted += _recipes.TryRemove(key, out _) ? 1 : 0;
+            }
+
+            return Task.FromResult(deleted);
         }
     }
 

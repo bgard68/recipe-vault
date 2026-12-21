@@ -139,14 +139,20 @@ You can delete the `setupadmin` account once setup is done. Later runs of `setup
 
 ## After setup: deploy the app
 
-The scripts set up Azure and GitHub but do not deploy the code. Run both deploy workflows once:
+The scripts set up Azure and GitHub but do not deploy the code. Deploy both parts once:
 
 1. In the GitHub repository, go to **Actions**.
-2. Choose **Deploy API**, then **Run workflow**.
+2. Choose **CI**, then **Run workflow** on `main`, with **deploy** set to `both`. It runs every check first, then deploys the API and the web app.
 3. If you added a required reviewer, the run waits: click **Review deployments**, tick **production**, and click **Approve and deploy**.
-4. Do the same for **Deploy web**.
 
-After that, a push to `main` runs only the workflow whose code changed: API changes run **Deploy API**, frontend changes run **Deploy web**, and documentation changes run neither. Each runs CI first and deploys only if it passes.
+After that, each push to `main` runs CI once, and CI deploys only the part whose code changed, after its checks pass for that commit: API changes deploy the API, frontend changes deploy the web app, and documentation changes run nothing. "Changed" is counted from the last successful CI push run on `main`, so a push whose run failed is deployed by the next green one. See [The workflows](#the-workflows).
+
+**To redeploy** (for example after changing an Azure setting), run **CI** on `main` again with **deploy** set to `api`, `web` or `both`. Re-running an earlier run is not a redeploy:
+
+- Re-running the newest successful run deploys at most the parts its own push changed, and possibly nothing.
+- Re-running an older run, once a newer commit has passed CI, fails on purpose at its deploy step, because it would put older code over newer code (`scripts/deploy-guard.py`, run by each deploy workflow right before it deploys). Nothing is lost: a failed run never counts as the base, so the next push still deploys its changes.
+- A manual run is never the base the next push counts from; only push runs are. At worst the next push redeploys a part the manual run already deployed; it never misses one.
+- Manual runs queue with pushes, one at a time. A manual run still waiting when a newer push arrives is cancelled; start it again when that run finishes.
 
 ## Troubleshooting
 
@@ -243,6 +249,25 @@ Leave `repositoryUrl` empty: the workflows deploy the site with its deployment t
 
 Both deploy jobs run under `environment: production`, so they read these without any workflow change. The Static Web Apps deployment token is the one real secret; the script passes it from `az` straight into `gh secret set` and never writes it to disk or prints it. The ids are identifiers, stored as secrets only because the workflows read them from there.
 
+**Why the Static Web Apps token is still a stored secret.** The deploy action (`Azure/static-web-apps-deploy`) has no input for an Azure sign-in token, so it cannot use the OIDC deploy identity that the API deploy signs in as. Its only token-free mode, `github_id_token`, works only for a Static Web App linked to the GitHub repository with the "GitHub" deployment authorization policy, which needs a GitHub token on the Azure side (see the `repositoryUrl` note above); the input is not in the pinned version of the action either. Checked 2026-12-21 against the action's `action.yml`: https://github.com/Azure/static-web-apps-deploy/blob/v1/action.yml.
+
+**Rotate the Static Web Apps deployment token** when it may have leaked, or as routine. Resetting it invalidates the old one at once, so web deploys fail until the secret is updated; the live site keeps running. Run in PowerShell, signed in with `az login` and `gh auth login`:
+
+```powershell
+$rg   = "rg-recipevaultapp"
+$swa  = "<staticWebAppName output>"
+$repo = "<owner>/<repo>"
+az staticwebapp secrets reset-api-key --name $swa --resource-group $rg --output none
+# Held only in a variable, as scripts/provision-azure.ps1 does: never printed or written to disk.
+$token = az staticwebapp secrets list --name $swa --resource-group $rg --query properties.apiKey --output tsv
+gh secret set AZURE_STATIC_WEB_APPS_API_TOKEN --repo $repo --env production --body $token
+Remove-Variable token
+```
+
+Re-running `scripts/provision-azure.ps1` also writes the current token into the secret, but it does not reset it.
+
+Then run **CI** on `main` with **deploy** set to `web` to confirm the new token works. The portal route is the site's **Overview > Manage deployment token > Reset token** ([Microsoft docs](https://learn.microsoft.com/azure/static-web-apps/deployment-token-management)).
+
 **Lock the deploy identity to the `production` environment.** This matters most in a public repository. Both deploy jobs run only on a push to `main` or a manual run; nothing deploys from a pull request. Give the identity's federated credential exactly this subject, so a fork, a pull request or another branch cannot obtain Azure access:
 
 ```
@@ -265,15 +290,31 @@ In the repository's settings, turn on:
 - **Secret scanning push protection**
 - **Approval for workflows from fork pull requests**
 
+And protect `main` with a ruleset (Settings > Rules > Rulesets), as this repository's
+"Protect main" does:
+
+- block deleting the branch and force-pushing to it;
+- require the checks `Frontend build (Vite)`, `API build & test (.NET)`, `Browser E2E (Playwright)`,
+  `API Cosmos DB tests (emulator, blocking)` and `Secret scan (gitleaks)` to pass;
+- require CodeQL results with no high or critical security alert and no error.
+
+The repository admin role is allowed to bypass it, so the owner can still push straight to
+`main`; everyone else, Dependabot included, goes through a pull request whose checks pass. A
+pull request that changes only docs runs none of those checks (CI's path filter skips it), so
+the owner merges it with the bypass. If a job above is renamed, update the ruleset to match.
+
 ### The workflows
 
-- `.github/workflows/ci.yml` lints, tests and builds the frontend, runs the browser end-to-end tests, and builds and tests the .NET API. Its `cosmos` job runs the Cosmos DB tests against the emulator, with a fresh random key each run and no stored secret (see [Run the Cosmos DB tests](#run-the-cosmos-db-tests)). Both deploy workflows run CI first; Deploy API waits for the Cosmos DB job, and Deploy web skips it. CI skips pushes and pull requests that change only files it neither builds nor tests: Markdown, `docs/`, `LICENSE`, `.gitignore`, the Bicep templates in `infra/` (but not `infra/cosmos-indexing-policy.json`, which its tests read), the PowerShell scripts, `.env.example`, `swa-cli.config.json`, `dependabot.yml` and the other workflows.
-- `.github/workflows/bicep-lint.yml` builds and lints the Bicep templates (and compiles `main.bicepparam` with placeholder values) on pushes and pull requests that change `infra/` or the workflow itself. It signs in to nothing and deploys nothing.
+- `.github/workflows/ci.yml` lints, tests and builds the frontend, runs the browser end-to-end tests, and builds and tests the .NET API. Its `cosmos` job runs the Cosmos DB tests against the emulator, with a fresh random key each run and no stored secret (see [Run the Cosmos DB tests](#run-the-cosmos-db-tests)). It is also the deploy pipeline, so each push to `main` runs the checks once: its **Deploy API** job runs after the frontend, API, end-to-end and Cosmos DB checks pass for that commit, and its **Deploy web** job after the frontend, API and end-to-end checks (not Cosmos DB, which the site does not use). Each runs only when the push changed that part; `scripts/deploy-targets.py` holds the rule (tested by `scripts/test_deploy_targets.py`, which CI runs first): `server/**` except tests and Markdown deploys the API; `src/**`, `public/**`, `index.html`, `redirect.html`, `package.json`, `package-lock.json`, `vite.config.ts`, `tsconfig.json` and `staticwebapp.config.json` deploy the web app; each deploy workflow's own file deploys its part; nothing else deploys. The changes are counted from the last successful CI push run on `main`. Right before deploying, each deploy workflow runs `scripts/deploy-guard.py` (tested by `scripts/test_deploy_guard.py`, which CI also runs first): it fails the deploy if a newer commit has already passed CI on `main`, which happens only when an older run is re-run. Pull requests run the checks and never deploy. Runs on `main`, manual ones included, queue one at a time and are never cancelled mid-deploy. For a manual deploy or a redeploy, run **CI** on `main` with **deploy** set to `api`, `web` or `both` (see [After setup: deploy the app](#after-setup-deploy-the-app) for how re-runs and manual runs behave). CI skips pushes and pull requests that change only files it neither builds, tests nor deploys: Markdown, `docs/`, `LICENSE`, `.gitignore`, the Bicep templates and `infra/bicepconfig.json` (but not `infra/cosmos-indexing-policy.json`, which its tests read), the PowerShell scripts, `.env.example`, `swa-cli.config.json`, `dependabot.yml` and the workflows other than the two deploy workflows.
+- `.github/workflows/bicep-lint.yml` builds and lints the Bicep templates (and compiles `main.bicepparam` with placeholder values) on pushes and pull requests that change `infra/` (including `infra/bicepconfig.json`) or the workflow itself. `infra/bicepconfig.json` raises every linter rule that is on by default to an error, and the workflow also fails on any warning left (such as a compiler warning), so a template with a linter finding cannot pass. It signs in to nothing and deploys nothing.
+- **Infrastructure drift** is not checked automatically: a scheduled `what-if` would need the deploy identity to read the whole resource group and run what-if there, and it has only Website Contributor on the API web app. Check by hand before an infrastructure change, and now and then: with the same `RV_*` environment variables as [Deploy the infrastructure](#3-deploy-the-infrastructure), run `az deployment group what-if --resource-group rg-recipevaultapp --parameters infra/main.bicepparam`. It changes nothing; "no change" (or only `Ignore` entries) means Azure matches the template.
 - `.github/workflows/codeql.yml` and `.github/workflows/secret-scan.yml` scan the code and the history; CodeQL skips the same files as CI, except that it also skips the shell script and all of `infra/`, and does scan the other workflows, and the secret scan runs on every push, docs included. `.github/workflows/dependency-review.yml` checks new dependencies on pull requests that change `package.json`, `package-lock.json`, a `.csproj`, `server/global.json` or a workflow.
 - `.github/workflows/cosmos-soak.yml`, started by hand, runs the Cosmos DB tests 20 times at once to measure how reliable the emulator is. It deploys nothing.
-- `.github/workflows/deploy-web.yml` builds the SPA and uploads only `dist/` to the Static Web App (`skip_api_build: true`).
-- `.github/workflows/deploy-api.yml` signs in to Azure with **OIDC (no stored Azure credential)**, publishes the API, deploys it to the web app, then checks `/api/health`.
-- `.github/workflows/keep-warm.yml` is scheduled to ping `/api/health` every 15 minutes, meant to stop the F1 app being unloaded when idle. It's disabled in GitHub (`disabled_manually`), so nothing pings the API and the first request after a quiet spell waits for the app to start. Even when it was on it did not reliably keep the app loaded: GitHub runs scheduled workflows on a best-effort basis, and its last two scheduled runs (19 December 2026) started three hours apart, far longer than F1's idle unload. Turn it back on with `gh workflow enable keep-warm.yml` if you want fewer cold starts, but do not count on it.
+- `.github/workflows/deploy-web.yml` builds the SPA, uploads only `dist/` to the Static Web App (`skip_api_build: true`), then smoke-checks the live site: it must answer 200 with the app shell and the same hashed script as this build within about two to three minutes, or the job fails. It has no trigger of its own; CI calls it.
+- `.github/workflows/deploy-api.yml` signs in to Azure with **OIDC (no stored Azure credential)**, publishes the API, deploys it to the web app, then checks `/api/health`. It has no trigger of its own; CI calls it.
+- `.github/workflows/keep-warm.yml` is scheduled to ping `/api/health` every 15 minutes, meant to stop the F1 app being unloaded when idle. It's disabled in GitHub (`disabled_manually`), so nothing pings the API and the first request after a quiet spell waits for the app to start. Even when it was on it did not reliably keep the app loaded: GitHub runs scheduled workflows on a best-effort basis, and its last two scheduled runs (19 December 2026) started three hours apart, far longer than F1's idle unload. Turn it back on with `gh workflow enable keep-warm.yml` if you want fewer cold starts, but do not count on it. When on, it is also a free outage alert: a run fails when the API is not healthy (200 with `"status":"ok"`) after four tries over about four minutes, which a cold start gets through, and GitHub notifies whoever re-enabled it (or last changed its schedule) of the failed run. Per GitHub's docs, GitHub disables a scheduled workflow in a public repository after 60 days without repository activity; re-enable it the same way.
+
+**Scheduled workflows switch themselves off.** In a public repository, GitHub disables scheduled workflows when no repository activity has occurred in 60 days ([Disabling and enabling a workflow](https://docs.github.com/en/actions/managing-workflow-runs-and-deployments/managing-workflow-runs/disabling-and-enabling-a-workflow)). Here that is `keep-warm.yml` (every 15 minutes) and the weekly CodeQL scan in `codeql.yml`; after a quiet spell, check they are still on. To turn one back on: the repository's **Actions** tab > the workflow in the left sidebar > **Enable workflow**, or `gh workflow enable <file name>` (for example `gh workflow enable codeql.yml`).
 
 ## Run the Cosmos DB tests
 
@@ -325,7 +366,7 @@ The `cosmos` job does the same thing automatically, so there's nothing to set up
 
 It runs as two checks. **Blocking** runs every emulator test except two marked `EmulatorLargeBatch`, and gates Deploy API. **Large batch, non-blocking** runs just those two (the recipe cap holding through every save path, and a batch just under our size limit fitting under Cosmos's 2 MB); it reports its result and logs (`cosmos-test-logs-large-batch`) but cannot fail the run. The emulator cuts off their large batches on GitHub's runners now and then (7 failures in 6 of 20 soak runs, December 2026), so the owner chose not to let that block a deploy. The same rules are also checked, without the emulator, by tests that do block (`RecipeLimitTests`, `RecipeLimitEndpointTests`, `RecipeBatchLimitTests`).
 
-The key is thrown away when the run ends. No repository secret is needed. Deploy API waits for this job; Deploy web runs CI without it.
+The key is thrown away when the run ends. No repository secret is needed. CI's Deploy API job waits for this job; its Deploy web job does not.
 
 The same script runs locally (Docker needed) and keeps its logs in `cosmos-test-logs/<time>/`, which git ignores. Nothing deletes them; remove the folder yourself when you no longer need it.
 

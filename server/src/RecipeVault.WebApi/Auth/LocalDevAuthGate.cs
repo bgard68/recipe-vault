@@ -1,3 +1,5 @@
+using RecipeVault.Infrastructure;
+
 namespace RecipeVault.WebApi.Auth;
 
 /// <summary>
@@ -11,10 +13,10 @@ public sealed class LocalDevAuthGate(IHostEnvironment environment, IConfiguratio
     public bool IsEnabled { get; } = IsAllowed(
         environment.IsDevelopment(),
         configuration["LocalDevAuth:Enabled"],
-        configuration["WEBSITE_SITE_NAME"]);
+        configuration[AppServiceHost.SiteNameSetting]);
 
     public static bool IsAllowed(bool isDevelopment, string? enabledSetting, string? azureSiteName) =>
         isDevelopment &&
         bool.TryParse(enabledSetting, out var enabled) && enabled &&
-        string.IsNullOrWhiteSpace(azureSiteName);
+        !AppServiceHost.IsHosted(azureSiteName);
 }

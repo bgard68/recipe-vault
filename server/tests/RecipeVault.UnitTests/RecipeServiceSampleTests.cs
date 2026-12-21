@@ -138,7 +138,7 @@ public sealed class RecipeServiceSampleTests
 
         await _service.RestoreSamplesAsync("u", mode, CancellationToken.None);
 
-        Assert.Equal(mine, await _service.GetAsync("u", mine.Id, CancellationToken.None));
+        Assert.Equal(mine, (await _service.GetVersionedAsync("u", mine.Id, CancellationToken.None))?.Recipe);
         var theirs = await List("other");
         Assert.Equal(5, theirs.Count);
         Assert.Equal("Theirs", theirs.Single(r => r.Id == "seed-shakshuka").Title);

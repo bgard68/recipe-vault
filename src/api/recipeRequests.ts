@@ -3,6 +3,7 @@
 // and the MSAL sign-in state) so a test can check that each POST carries its idempotency key and
 // each write its If-Match.
 import type { RecipeInput } from '../types/recipe.ts';
+import { API_WAKE_BUDGET_MS } from './apiWakeup.ts';
 import type { RetryRequestOptions } from './fetchWithRetry.ts';
 
 export interface ApiRequest {
@@ -58,6 +59,27 @@ export function deleteRecipeRequest(baseUrl: string, id: string, ifMatch: string
 /** GET /api/recipes/{id}: the recipe as stored now, with its version. */
 export function getRecipeRequest(baseUrl: string, id: string): ApiRequest {
   return { url: recipeUrl(baseUrl, id), init: { method: 'GET' }, options: {} };
+}
+
+/** The header DELETE /api/me/data requires, and its only accepted value. */
+export const CONFIRM_DELETE_ALL_HEADER = 'X-Confirm-Delete-All';
+export const CONFIRM_DELETE_ALL_VALUE = 'delete-all-my-recipes';
+
+/**
+ * DELETE /api/me/data: every recipe of the signed-in user. The confirmation header keeps a stray
+ * or forged DELETE from wiping an account. DELETE is idempotent, so a resend after a dropped
+ * answer is safe; it deletes whatever is left (usually nothing).
+ *
+ * The server deletes one recipe at a time, so a large account takes a while. Each attempt gets
+ * the whole wake-up budget rather than the usual 30 s: an attempt cut off by the client keeps
+ * deleting on the server, and the resend then reports only what was left.
+ */
+export function deleteAllMyDataRequest(baseUrl: string): ApiRequest {
+  return {
+    url: `${baseUrl}/api/me/data`,
+    init: { method: 'DELETE', headers: { [CONFIRM_DELETE_ALL_HEADER]: CONFIRM_DELETE_ALL_VALUE } },
+    options: { attemptTimeoutMs: API_WAKE_BUDGET_MS },
+  };
 }
 
 /** POST /api/recipes/import for a backup's recipes. */

@@ -4,7 +4,7 @@
 // token source and a fake fetch.
 import { ApiError, isDomException, RequestTimeoutError } from '../utils/errors.ts';
 import { fetchWithRetry, type RetryDependencies, type RetryRequestOptions } from './fetchWithRetry.ts';
-import { API_ATTEMPT_TIMEOUT_MS } from './retryPolicy.ts';
+import { API_ATTEMPT_TIMEOUT_MS, mayHaveReachedEndpoint } from './retryPolicy.ts';
 
 export interface AuthenticatedFetchDependencies {
   /** Returns the bearer token, or null when signed out; forceRefresh skips the token cache. */
@@ -44,22 +44,29 @@ export async function authenticatedFetch<T>(
   options: RetryRequestOptions,
   deps: AuthenticatedFetchDependencies
 ): Promise<FetchedJson<T>> {
-  return await sendAuthenticated<T>(url, init, options, deps, false, false);
+  return await sendAuthenticated<T>(url, init, options, deps, false, { resent: false, mayHaveApplied: false });
 }
 
-/**
- * refreshed: this is the one resend after a 401, with a freshly fetched token.
- * resentBefore: the call before the 401 had already sent the request more than once. An
- * attempt before the 401 may have timed out after being saved, so a 412 on the resend can still
- * be caused by our own write; ApiError.retried must say so.
- */
+/** What the attempts before the resend after a 401 did. */
+interface EarlierAttempts {
+  /**
+   * The call before the 401 had already sent the request more than once. An attempt before the
+   * 401 may have timed out after being saved, so a 412 on the resend can still be caused by our
+   * own write; ApiError.retried must say so.
+   */
+  resent: boolean;
+  /** One of those attempts may have reached the endpoint (see mayHaveReachedEndpoint). */
+  mayHaveApplied: boolean;
+}
+
+/** refreshed: this is the one resend after a 401, with a freshly fetched token. */
 async function sendAuthenticated<T>(
   url: string,
   init: RequestInit | undefined,
   options: RetryRequestOptions,
   deps: AuthenticatedFetchDependencies,
   refreshed: boolean,
-  resentBefore: boolean
+  before: EarlierAttempts
 ): Promise<FetchedJson<T>> {
   const headers = new Headers(init?.headers);
   if (!headers.has('Content-Type') && init?.body) {
@@ -71,8 +78,9 @@ async function sendAuthenticated<T>(
     headers.set('Authorization', `Bearer ${token}`);
   }
 
-  // Attempts of this call; resentBefore carries the count across the resend after a 401.
+  // Attempts of this call; `before` carries what they did across the resend after a 401.
   let attempts = 0;
+  let mayHaveApplied = before.mayHaveApplied;
   const attemptTimeoutMs = options.attemptTimeoutMs ?? API_ATTEMPT_TIMEOUT_MS;
   const sendOptions: RetryRequestOptions = {
     ...options,
@@ -80,6 +88,10 @@ async function sendAuthenticated<T>(
     onAttempt: (attempt) => {
       attempts = attempt;
       options.onAttempt?.(attempt);
+    },
+    onResend: (failed) => {
+      mayHaveApplied ||= mayHaveReachedEndpoint(failed);
+      options.onResend?.(failed);
     },
   };
 
@@ -91,7 +103,10 @@ async function sendAuthenticated<T>(
   if (response.status === 401 && !refreshed && token) {
     // One resend with the fresh token, without a second round of retries. The options, and so
     // the idempotency key, are the same: it is still the same user action.
-    return sendAuthenticated<T>(url, init, { ...options, maxAttempts: 1 }, deps, true, attempts > 1);
+    return sendAuthenticated<T>(url, init, { ...options, maxAttempts: 1 }, deps, true, {
+      resent: attempts > 1,
+      mayHaveApplied,
+    });
   }
 
   const etag = parseEtag(response.headers.get('ETag'));
@@ -111,7 +126,11 @@ async function sendAuthenticated<T>(
         throw err;
       }
     }
-    throw new ApiError(message, response.status, { etag, retried: resentBefore || attempts > 1 });
+    throw new ApiError(message, response.status, {
+      etag,
+      retried: before.resent || attempts > 1,
+      earlierAttemptMayHaveApplied: mayHaveApplied,
+    });
   }
 
   try {

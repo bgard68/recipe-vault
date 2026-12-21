@@ -7,7 +7,7 @@ namespace RecipeVault.Tests;
 /// Shared by the unit and API suites (linked into the API test project). <see cref="BeforeGet"/>
 /// runs before a read, to simulate a concurrent request between a failed create and the read.
 /// </summary>
-public sealed class InMemoryIdempotencyStore : IIdempotencyStore
+public sealed class InMemoryIdempotencyStore : IIdempotencyStore, IIdempotencyEraser
 {
     private readonly Lock _gate = new();
     private readonly Dictionary<(string UserId, string Id), VersionedIdempotencyRecord> _records = new();
@@ -90,6 +90,20 @@ public sealed class InMemoryIdempotencyStore : IIdempotencyStore
             }
 
             return Task.CompletedTask;
+        }
+    }
+
+    public Task<int> DeleteAllRecordsAsync(string userId, CancellationToken cancellationToken)
+    {
+        lock (_gate)
+        {
+            var mine = _records.Keys.Where(k => k.UserId == userId).ToList();
+            foreach (var key in mine)
+            {
+                _records.Remove(key);
+            }
+
+            return Task.FromResult(mine.Count);
         }
     }
 

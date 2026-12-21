@@ -10,15 +10,17 @@ no test is weakened, skipped or moved out of a blocking check without the owner'
 
 | Suite | Framework | Tests run | Needs | What it covers |
 | --- | --- | --- | --- | --- |
-| `server/tests/RecipeVault.UnitTests` | xUnit | 271 | nothing | Domain rules, the service layer, the local file store, idempotency, failure mapping, architecture rules, the Cosmos DB indexing policy covering every query |
-| `server/tests/RecipeVault.ApiTests` | xUnit, ASP.NET Core test host | 286 | nothing | Every endpoint over HTTP: auth, Entra tokens, conditional requests, idempotency keys, limits, rate limiting, errors, CORS |
-| `server/tests/RecipeVault.CosmosTests` | xUnit | 64 | Cosmos DB emulator (Docker) | The Cosmos DB store against the real emulator: contract, versions, limits, idempotency, sample seeding, the cap's count charge |
-| `test/*.test.mjs` | Node test runner | 221 | nothing | Web app: API client, retries, timeouts, idempotency keys, conflicts, hooks, components, architecture rules |
+| `server/tests/RecipeVault.UnitTests` | xUnit | 351 | nothing | Domain rules, the service layer, the local file store, idempotency, failure mapping, architecture rules, the Cosmos DB indexing policy covering every query |
+| `server/tests/RecipeVault.ApiTests` | xUnit, ASP.NET Core test host | 359 | nothing | Every endpoint over HTTP: auth, Entra tokens, conditional requests, idempotency keys, limits, rate limiting, errors, CORS |
+| `server/tests/RecipeVault.CosmosTests` | xUnit | 101 | Cosmos DB emulator (Docker) | The Cosmos DB store against the real emulator: contract, versions, limits, idempotency, sample seeding, the cap's count charge, paging, deleting all of a user's data |
+| `test/*.test.mjs` | Node test runner | 267 | nothing | Web app: API client, retries, timeouts, idempotency keys, conflicts, hooks, components, architecture rules |
 | `e2e/recipes.spec.ts` | Playwright (Chromium) | 10 | nothing (starts its own API and site) | The real UI against the real API, end to end |
+| `scripts/test_deploy_targets.py` | Python unittest | 12 | Python | Which part of the app a push deploys (`scripts/deploy-targets.py`) |
+| `scripts/test_deploy_guard.py` | Python unittest | 16 | Python, git | That a deploy never replaces newer code that already succeeded (`scripts/deploy-guard.py`) |
 
-Counts are the tests each suite ran locally on 2026-12-21, after the low-priority sweep. A test
+Counts are the tests each suite ran locally on 2026-12-21, after the full-list sweep. A test
 with several inputs counts once per input when it runs, so `dotnet test --list-tests`, which lists
-such a test once, shows fewer (243 and 278).
+such a test once, shows fewer (323 and 351).
 
 ## Run them
 
@@ -43,12 +45,12 @@ never read as a pass.
 | --- | --- |
 | Domain rules | `RecipeBuilderTests`, `RecipeLinkTests`, `RecipeTextLimitsTests` |
 | Limits | `RecipeLimitTests`, `RecipeBatchLimitTests` |
-| Service | `RecipeServiceTests`, `RecipeServiceConditionalTests`, `RecipeServiceConcurrencyTests`, `RecipeServiceSampleTests` |
+| Service | `RecipeServiceTests`, `RecipeServiceConditionalTests`, `RecipeServiceConcurrencyTests`, `RecipeServiceSampleTests`, `RecipeSearchTests` |
 | Idempotency | `IdempotencyKeyTests`, `IdempotentRecipeServiceTests`, `LocalFileIdempotencyTests` |
 | Store contract | `InMemoryRecipeRepositoryContractTests`, `LocalFileRecipeRepositoryContractTests` |
 | Local file store | `LocalFileRecipeRepositoryTests`, `LocalFileVersionsAndCountTests` |
 | Cosmos DB failure mapping (no emulator) | `CosmosStoreFailuresTests`, `CosmosBatchExceptionTests`, `CosmosClientOptionsFactoryTests` |
-| Architecture | `LayerDependencyTests`, `EmptyCatchArchitectureTests` |
+| Architecture | `LayerDependencyTests`, `ApplicationPortArchitectureTests`, `EmptyCatchArchitectureTests` |
 
 ### API tests (`RecipeVault.ApiTests`)
 
@@ -101,6 +103,9 @@ These fail the build when the structure drifts:
 - **Server layers** (`LayerDependencyTests`): Domain depends on nothing; Application only on
   Domain; Infrastructure not on ASP.NET Core or the web project; the web project not on the
   Cosmos DB SDK.
+- **Services, not ports** (`ApplicationPortArchitectureTests`): the web project uses no
+  Application interface (`IRecipeRepository`, `IIdempotencyStore`, `ISampleRecipeSource`, or one
+  added later) directly, read from its compiled metadata; only the Application's services.
 - **No silent catch** (`EmptyCatchArchitectureTests`): no empty `catch` in server code without a
   comment saying why.
 - **Web layers** (`test/architecture.test.mjs`): `src/api`, `src/utils`, `src/types` and
@@ -117,11 +122,14 @@ Each rule is also run against code that breaks it, to prove the check can fail.
 | --- | --- | --- |
 | Frontend | lint, web tests, type-check, build, and a check that the production bundle has no test path | Yes |
 | API | build (warnings are errors) and the unit and API tests | Yes |
-| Browser E2E | Playwright | Yes (not part of the deploy gates) |
-| Cosmos DB, blocking | 62 emulator tests, in batches on fresh emulators; a batch that failed only from an emulator fault (a dropped connection, or a crash Docker reports) runs once more. First, 23 tests of that retry rule | Yes; gates Deploy API |
+| Browser E2E | Playwright | Yes; gates both deploys |
+| Cosmos DB, blocking | 99 emulator tests, in batches on fresh emulators; a batch that failed only from an emulator fault (a dropped connection, or a crash Docker reports) runs once more. First, 23 tests of that retry rule | Yes; gates Deploy API |
 | Cosmos DB, large batch | the 2 `EmulatorLargeBatch` tests | No: reports only |
+| Decide what to deploy | the tests of the deploy rule (`scripts/test_deploy_targets.py`), then, on `main`, which part to deploy | Yes |
 
-Deploy API and Deploy web both run CI first and deploy only if it passes. The Cosmos DB jobs keep
+CI is also the deploy pipeline: its Deploy API job runs only after Frontend, API, Browser E2E and
+Cosmos DB (blocking) pass for the same commit, and its Deploy web job after Frontend, API and
+Browser E2E. The Cosmos DB jobs keep
 every batch's logs as an artifact for 90 days. Why the emulator tests run in batches and why two
 of them do not block is in [setup](setup.md#why-the-emulator-tests-are-run-this-way) and
 [LESSONS-LEARNED.md](LESSONS-LEARNED.md#ci-and-testing).

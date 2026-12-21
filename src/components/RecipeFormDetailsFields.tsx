@@ -1,0 +1,174 @@
+import { Star } from 'lucide-react';
+import {
+  RECIPE_CATEGORIES,
+  RECIPE_DIFFICULTIES,
+  type RecipeCategory,
+  type RecipeDifficulty,
+} from '../types/recipe';
+import type { RecipeFormDetails, SetRecipeFormField } from '../hooks/useRecipeFormState';
+
+interface RecipeFormDetailsFieldsProps {
+  details: RecipeFormDetails;
+  setField: SetRecipeFormField;
+}
+
+/**
+ * The recipe form's single-value fields: title, description, category, difficulty, times,
+ * servings, rating, tags, links and the favorite box. The ingredient and step lists and the
+ * notes are separate.
+ */
+export function RecipeFormDetailsFields({ details, setField }: RecipeFormDetailsFieldsProps) {
+  const { rating } = details;
+  return (
+    <>
+      <div className="form-grid">
+        <label className="field span-2">
+          <span>Title *</span>
+          <input
+            name="title"
+            type="text"
+            value={details.title}
+            onChange={(e) => setField('title', e.target.value)}
+            placeholder="e.g. Rosemary Roasted Potatoes"
+            required
+            autoFocus
+          />
+        </label>
+
+        <label className="field span-2">
+          <span>Short Description</span>
+          <textarea
+            name="description"
+            rows={2}
+            value={details.description}
+            onChange={(e) => setField('description', e.target.value)}
+            placeholder="Crispy edges, fluffy centers, tossed with garlic and fresh herbs."
+          />
+        </label>
+
+        <label className="field">
+          <span>Category</span>
+          <select
+            name="category"
+            value={details.category}
+            onChange={(e) => setField('category', e.target.value as RecipeCategory)}
+          >
+            {RECIPE_CATEGORIES.map((cat) => (
+              <option key={cat} value={cat}>
+                {cat}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label className="field">
+          <span>Difficulty</span>
+          <select
+            name="difficulty"
+            value={details.difficulty}
+            onChange={(e) => setField('difficulty', e.target.value as RecipeDifficulty)}
+          >
+            {RECIPE_DIFFICULTIES.map((diff) => (
+              <option key={diff} value={diff}>
+                {diff}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label className="field">
+          <span>Prep (min)</span>
+          <input
+            name="prepTime"
+            type="number"
+            min={0}
+            value={details.prepTime}
+            onChange={(e) => setField('prepTime', e.target.value)}
+          />
+        </label>
+
+        <label className="field">
+          <span>Cook (min)</span>
+          <input
+            name="cookTime"
+            type="number"
+            min={0}
+            value={details.cookTime}
+            onChange={(e) => setField('cookTime', e.target.value)}
+          />
+        </label>
+
+        <label className="field">
+          <span>Servings</span>
+          <input
+            name="servings"
+            type="number"
+            min={1}
+            value={details.servings}
+            onChange={(e) => setField('servings', e.target.value)}
+          />
+        </label>
+
+        <div className="field">
+          <span>Rating</span>
+          <div className="star-group compact">
+            {[1, 2, 3, 4, 5].map((star) => (
+              <button
+                key={star}
+                type="button"
+                className={`star-btn ${star <= rating ? 'is-filled' : ''}`}
+                aria-label={`Set rating to ${star}`}
+                onClick={() => setField('rating', star === rating ? 0 : star)}
+              >
+                <Star size={18} fill={star <= rating ? 'currentColor' : 'none'} />
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <label className="field span-2">
+          <span>Tags (comma-separated)</span>
+          <input
+            name="tags"
+            type="text"
+            value={details.tagsInput}
+            onChange={(e) => setField('tagsInput', e.target.value)}
+            placeholder="weeknight, vegetarian, one-pan"
+          />
+        </label>
+
+        <label className="field">
+          <span>Photo URL (optional)</span>
+          <input
+            name="imageUrl"
+            type="url"
+            value={details.imageUrl}
+            onChange={(e) => setField('imageUrl', e.target.value)}
+            placeholder="https://example.com/photo.jpg"
+          />
+        </label>
+
+        <label className="field">
+          <span>Source URL (optional)</span>
+          <input
+            name="sourceUrl"
+            type="url"
+            value={details.sourceUrl}
+            onChange={(e) => setField('sourceUrl', e.target.value)}
+            placeholder="https://example.com/original-recipe"
+          />
+        </label>
+      </div>
+
+      <label className="checkbox-inline">
+        <input
+          name="favorite"
+          type="checkbox"
+          checked={details.favorite}
+          onChange={(e) => setField('favorite', e.target.checked)}
+        />
+        <span>Mark as favorite</span>
+      </label>
+    </>
+  );
+}

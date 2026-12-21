@@ -16,18 +16,32 @@ interface ParsedSearch {
 }
 
 /**
+ * A "#" that starts the search or follows whitespace, then either a quoted tag - `#"gluten free"`,
+ * which may hold spaces and ends at the next '"', or at the end of the search if the quote is
+ * never closed - or a plain tag running to the next whitespace.
+ */
+const TAG_PATTERN = /(^|\s)#(?:"([^"]*)(?:"|$)|(\S*))/g;
+
+/**
  * Splits a search into "#tag" words and free text. A word is a "#tag" when it starts with '#';
- * a bare '#' names no tag and is dropped. The free text keeps its own spacing, so a search
- * without any "#" is matched exactly as it was before tags were understood.
+ * a tag with spaces is quoted right after the '#': `#"gluten free"`. A quote that is never
+ * closed takes the rest of the search as the tag (`#"gluten free` is the tag "gluten free").
+ * A quoted tag is trimmed. A bare '#', or `#""`, names no tag and is dropped. The free text
+ * keeps its own spacing, so a search without any "#" is matched exactly as it was before tags
+ * were understood. Text straight after a closing quote (`#"a"b`) is free text.
  */
 function parseSearch(search: string): ParsedSearch {
   const tags: string[] = [];
   const text = search
     .toLowerCase()
-    .replace(/(^|\s)#(\S*)/g, (_match, lead: string, tag: string) => {
-      if (tag) tags.push(tag);
-      return lead;
-    })
+    .replace(
+      TAG_PATTERN,
+      (_match, lead: string, quoted: string | undefined, plain: string | undefined) => {
+        const tag = quoted !== undefined ? quoted.trim() : (plain ?? '');
+        if (tag) tags.push(tag);
+        return lead;
+      }
+    )
     .trim();
   return { tags, text };
 }
@@ -36,8 +50,9 @@ function parseSearch(search: string): ParsedSearch {
  * The recipes that match the filters, in the chosen order. The search matches the title,
  * description, tags and ingredient names, case-insensitively. A "#word" in the search keeps
  * only recipes with a tag equal to that word (case-insensitive, whole tag, not a prefix, so
- * "#veg" does not pull in "vegan" and "vegetarian" alike); several "#words" must all match, and
- * any other text must match as well. Returns a new array; the input is not modified.
+ * "#veg" does not pull in "vegan" and "vegetarian" alike); `#"gluten free"` does the same for a
+ * tag with spaces; several "#words" must all match, and any other text must match as well.
+ * Returns a new array; the input is not modified.
  */
 export function filterAndSortRecipes(recipes: Recipe[], filters: RecipeFilters): Recipe[] {
   const { search, category, favoritesOnly, sortBy } = filters;

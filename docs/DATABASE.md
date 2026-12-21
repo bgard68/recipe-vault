@@ -145,6 +145,16 @@ The policy is one file, [`infra/cosmos-indexing-policy.json`](../infra/cosmos-in
 (an `ORDER BY` on a path that is not indexed fails, and a filter on one cannot use the index),
 so a new query on a new field needs its path added to the policy first.
 
+The paged list (`GET /api/recipes?limit=`) and "delete all my data" (`DELETE /api/me/data`) use
+only these paths too. The paged list runs the unpaged list's query (`userId`, no `docType`,
+`ORDER BY updatedAt DESC`) with the SDK's continuation token (asked for at most 1 KB; measured
+under 200 characters on the emulator), and applies the
+search, category and favourite filters in memory, as the unpaged list does, because those fields
+are not indexed. Without filters a page reads exactly the recipes it returns; with filters it
+reads at least 50 documents a round trip and at most 5 round trips per page, so a search that
+matches little returns a short or empty page that still has a next one. Delete-all reads the ids
+(`SELECT VALUE c.id`, filtered on `userId` and `docType`) and deletes each by point delete.
+
 **Changing the policy re-indexes the container.** Cosmos DB applies a new indexing policy to
 existing data in the background after the deployment that changes it, using spare throughput.
 Until that finishes, a query on a path that is being added may not see every document.
@@ -178,7 +188,9 @@ from the app. The web app's copy in `src/data/seedRecipes.ts` must match; a test
 
 ## Local JSON file store
 
-Used when `Cosmos:Endpoint` is blank (local development and the end-to-end tests).
+Used when `Cosmos:Endpoint` is blank (local development and the end-to-end tests). Never on
+Azure: on App Service (`WEBSITE_SITE_NAME` set) a blank `Cosmos:Endpoint` stops the API at
+start-up with a message naming the setting.
 
 | File | Holds |
 | --- | --- |
@@ -197,7 +209,16 @@ Used when `Cosmos:Endpoint` is blank (local development and the end-to-end tests
 - **Restore to a point in time:** continuous backup restores the account to any moment in the
   last 7 days, into a new account. See Microsoft's docs for
   [Cosmos DB point-in-time restore](https://learn.microsoft.com/azure/cosmos-db/restore-account-continuous-backup).
+  Step by step, with cost and how to point the API back: [RESTORE.md](RESTORE.md).
 - **Accidental delete:** the `cosmos-cannot-delete` lock stops the account, database or container
   being deleted until the lock is removed. See [setup](setup.md#tear-down).
 - **One user's data:** every document a user owns has their `userId`, so one user's data can be
   found, exported or removed with a single-partition query.
+- **Delete all my data:** `DELETE /api/me/data` (with `X-Confirm-Delete-All:
+  delete-all-my-recipes`) deletes every recipe and idempotency record in the signed-in user's
+  partition, one point delete at a time (Cosmos DB's delete-by-partition-key is a preview
+  feature and is not used); a document already gone (404) is skipped, not counted and not an
+  error. The samples marker stays,
+  so the samples do not come back. It is not atomic: a throttled delete stops it with a 429, and
+  calling it again finishes the job. The local file store does the same in one write per file.
+  There is no undo, except a point-in-time restore of the whole account.

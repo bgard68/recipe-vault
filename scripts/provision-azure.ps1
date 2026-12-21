@@ -223,7 +223,7 @@ Write-Ok 'production secret AZURE_STATIC_WEB_APPS_API_TOKEN (never written to di
 Write-Step 'Next'
 Write-Info "1. Add the web address as a sign-in redirect, signed in to the external tenant:"
 Write-Info "   ./scripts/setup-entra.ps1 -TenantId <external-tenant-id> -RedirectUri $swaUrl"
-Write-Info "2. Run the 'Deploy API' and 'Deploy web' workflows (Actions > Run workflow)."
+Write-Info "2. Run the 'CI' workflow on main with deploy = both (Actions > CI > Run workflow)."
 
 # The addresses, for scripts/setup-all.ps1 and anyone else who pipes this script.
 [pscustomobject]@{ ApiUrl = $apiUrl; StaticWebAppUrl = $swaUrl }

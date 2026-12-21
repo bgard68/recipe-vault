@@ -146,8 +146,8 @@ public sealed class SampleRecipeEndpointTests : IDisposable
         var body = await JsonOf(await RestoreAsync(_api, "{\"mode\":\"reset\"}"), HttpStatusCode.OK);
 
         Assert.Equal(2, body.GetProperty("restoredCount").GetInt32());
-        Assert.Equal("Sample A", (await _api.Repository.GetByIdAsync(Me, "seed-a", CancellationToken.None))!.Title);
-        Assert.Equal("Mine", (await _api.Repository.GetByIdAsync(Me, "mine", CancellationToken.None))!.Title);
+        Assert.Equal("Sample A", (await _api.Repository.GetForUpdateAsync(Me, "seed-a", CancellationToken.None))!.Recipe.Title);
+        Assert.Equal("Mine", (await _api.Repository.GetForUpdateAsync(Me, "mine", CancellationToken.None))!.Recipe.Title);
         Assert.Equal(["mine", "seed-a", "seed-b"], await ListedIds());
     }
 }

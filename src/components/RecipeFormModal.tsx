@@ -1,20 +1,14 @@
-import { Star, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import {
-  RECIPE_CATEGORIES,
-  RECIPE_DIFFICULTIES,
-  type Recipe,
-  type RecipeCategory,
-  type RecipeDifficulty,
-  type RecipeInput,
-} from '../types/recipe';
+import type { Recipe, RecipeInput } from '../types/recipe';
 import { useDialogFocus } from '../hooks/useDialogFocus';
+import { useRecipeFormState } from '../hooks/useRecipeFormState';
 import { useUnsavedChanges } from '../hooks/useUnsavedChanges';
-import { buildRecipeInput, type RecipeFormFields } from '../utils/buildRecipeInput';
+import { buildRecipeInput } from '../utils/buildRecipeInput';
 import { formSaveErrorMessage, reportError } from '../utils/errors';
 import { httpLinkError } from '../utils/format';
-import { stepTexts, toIngredientRows, toStepRows } from '../utils/formRows';
 import { IngredientEditor } from './IngredientEditor';
+import { RecipeFormDetailsFields } from './RecipeFormDetailsFields';
 import { StepsEditor } from './StepsEditor';
 
 interface RecipeFormModalProps {
@@ -24,48 +18,20 @@ interface RecipeFormModalProps {
   onSubmit: (input: RecipeInput) => Promise<void>;
 }
 
+/**
+ * The add/edit recipe dialog. It owns the dialog (focus, Escape, backdrop, closing with unsaved
+ * changes) and the save (title and link checks, error message); the field values live in
+ * useRecipeFormState and the inputs in RecipeFormDetailsFields, IngredientEditor and StepsEditor.
+ */
 export function RecipeFormModal({
   initial,
   saving,
   onCancel,
   onSubmit,
 }: RecipeFormModalProps) {
-  const [title, setTitle] = useState(initial?.title ?? '');
-  const [description, setDescription] = useState(initial?.description ?? '');
-  const [category, setCategory] = useState<RecipeCategory>(initial?.category ?? 'Dinner');
-  const [difficulty, setDifficulty] = useState<RecipeDifficulty>(
-    initial?.difficulty ?? 'Medium'
-  );
-  const [prepTime, setPrepTime] = useState(String(initial?.prepTime ?? 10));
-  const [cookTime, setCookTime] = useState(String(initial?.cookTime ?? 20));
-  const [servings, setServings] = useState(String(initial?.servings ?? 4));
-  const [rating, setRating] = useState(initial?.rating ?? 0);
-  const [favorite, setFavorite] = useState(initial?.favorite ?? false);
-  const [tagsInput, setTagsInput] = useState(initial?.tags.join(', ') ?? '');
-  const [imageUrl, setImageUrl] = useState(initial?.imageUrl ?? '');
-  const [sourceUrl, setSourceUrl] = useState(initial?.sourceUrl ?? '');
-  const [notes, setNotes] = useState(initial?.notes ?? '');
-  const [ingredients, setIngredients] = useState(() => toIngredientRows(initial?.ingredients ?? []));
-  const [steps, setSteps] = useState(() => toStepRows(initial?.steps ?? []));
+  const { details, setField, ingredients, setIngredients, steps, setSteps, fields } =
+    useRecipeFormState(initial);
   const [error, setError] = useState('');
-
-  const fields: RecipeFormFields = {
-    title,
-    description,
-    category,
-    difficulty,
-    prepTime,
-    cookTime,
-    servings,
-    rating,
-    favorite,
-    tagsInput,
-    imageUrl,
-    sourceUrl,
-    notes,
-    ingredients,
-    steps: stepTexts(steps),
-  };
 
   // Every way out of the form goes through here. While a save is in flight the form stays
   // open, so a failed save can still show its error and a late success cannot close a form
@@ -94,13 +60,13 @@ export function RecipeFormModal({
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!title.trim()) {
+    if (!details.title.trim()) {
       setError('Please enter a recipe title.');
       return;
     }
     const linkError =
-      httpLinkError('Photo URL', imageUrl, initial?.imageUrl) ??
-      httpLinkError('Source URL', sourceUrl, initial?.sourceUrl);
+      httpLinkError('Photo URL', details.imageUrl, initial?.imageUrl) ??
+      httpLinkError('Source URL', details.sourceUrl, initial?.sourceUrl);
     if (linkError) {
       setError(linkError);
       return;
@@ -154,154 +120,7 @@ export function RecipeFormModal({
         <div className="form-scroll">
           {error && <div className="form-error">{error}</div>}
 
-          <div className="form-grid">
-            <label className="field span-2">
-              <span>Title *</span>
-              <input
-                name="title"
-                type="text"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="e.g. Rosemary Roasted Potatoes"
-                required
-                autoFocus
-              />
-            </label>
-
-            <label className="field span-2">
-              <span>Short Description</span>
-              <textarea
-                name="description"
-                rows={2}
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder="Crispy edges, fluffy centers, tossed with garlic and fresh herbs."
-              />
-            </label>
-
-            <label className="field">
-              <span>Category</span>
-              <select
-                name="category"
-                value={category}
-                onChange={(e) => setCategory(e.target.value as RecipeCategory)}
-              >
-                {RECIPE_CATEGORIES.map((cat) => (
-                  <option key={cat} value={cat}>
-                    {cat}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <label className="field">
-              <span>Difficulty</span>
-              <select
-                name="difficulty"
-                value={difficulty}
-                onChange={(e) => setDifficulty(e.target.value as RecipeDifficulty)}
-              >
-                {RECIPE_DIFFICULTIES.map((diff) => (
-                  <option key={diff} value={diff}>
-                    {diff}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <label className="field">
-              <span>Prep (min)</span>
-              <input
-                name="prepTime"
-                type="number"
-                min={0}
-                value={prepTime}
-                onChange={(e) => setPrepTime(e.target.value)}
-              />
-            </label>
-
-            <label className="field">
-              <span>Cook (min)</span>
-              <input
-                name="cookTime"
-                type="number"
-                min={0}
-                value={cookTime}
-                onChange={(e) => setCookTime(e.target.value)}
-              />
-            </label>
-
-            <label className="field">
-              <span>Servings</span>
-              <input
-                name="servings"
-                type="number"
-                min={1}
-                value={servings}
-                onChange={(e) => setServings(e.target.value)}
-              />
-            </label>
-
-            <div className="field">
-              <span>Rating</span>
-              <div className="star-group compact">
-                {[1, 2, 3, 4, 5].map((star) => (
-                  <button
-                    key={star}
-                    type="button"
-                    className={`star-btn ${star <= rating ? 'is-filled' : ''}`}
-                    aria-label={`Set rating to ${star}`}
-                    onClick={() => setRating(star === rating ? 0 : star)}
-                  >
-                    <Star size={18} fill={star <= rating ? 'currentColor' : 'none'} />
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <label className="field span-2">
-              <span>Tags (comma-separated)</span>
-              <input
-                name="tags"
-                type="text"
-                value={tagsInput}
-                onChange={(e) => setTagsInput(e.target.value)}
-                placeholder="weeknight, vegetarian, one-pan"
-              />
-            </label>
-
-            <label className="field">
-              <span>Photo URL (optional)</span>
-              <input
-                name="imageUrl"
-                type="url"
-                value={imageUrl}
-                onChange={(e) => setImageUrl(e.target.value)}
-                placeholder="https://example.com/photo.jpg"
-              />
-            </label>
-
-            <label className="field">
-              <span>Source URL (optional)</span>
-              <input
-                name="sourceUrl"
-                type="url"
-                value={sourceUrl}
-                onChange={(e) => setSourceUrl(e.target.value)}
-                placeholder="https://example.com/original-recipe"
-              />
-            </label>
-          </div>
-
-          <label className="checkbox-inline">
-            <input
-              name="favorite"
-              type="checkbox"
-              checked={favorite}
-              onChange={(e) => setFavorite(e.target.checked)}
-            />
-            <span>Mark as favorite</span>
-          </label>
+          <RecipeFormDetailsFields details={details} setField={setField} />
 
           <IngredientEditor ingredients={ingredients} setIngredients={setIngredients} />
 
@@ -312,8 +131,8 @@ export function RecipeFormModal({
             <textarea
               name="notes"
               rows={3}
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
+              value={details.notes}
+              onChange={(e) => setField('notes', e.target.value)}
               placeholder="Substitutions, storage tips, or serving suggestions..."
             />
           </label>

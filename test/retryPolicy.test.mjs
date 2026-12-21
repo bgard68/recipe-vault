@@ -3,12 +3,42 @@ import { test } from 'node:test';
 import {
   MAX_ATTEMPTS,
   MAX_RETRY_AFTER_MS,
+  mayHaveReachedEndpoint,
   parseRetryAfterMs,
   retryDelayMs,
   SERVER_DEDUPLICATES_IDEMPOTENCY_KEYS,
   shouldRetry,
 } from '../src/api/retryPolicy.ts';
 import { abortableSleep, fetchWithRetry } from '../src/api/fetchWithRetry.ts';
+
+// ---- mayHaveReachedEndpoint ---------------------------------------------------------------
+
+test('only a 429 is known not to have reached the endpoint; no answer or a 5xx may have', () => {
+  assert.equal(mayHaveReachedEndpoint({ status: 429, networkError: false }), false);
+  assert.equal(mayHaveReachedEndpoint({ networkError: true }), true);
+  for (const status of [502, 503, 504, 409]) {
+    assert.equal(mayHaveReachedEndpoint({ status, networkError: false }), true, `status ${status}`);
+  }
+});
+
+test('fetchWithRetry reports each resent attempt to onResend, and not the final one', async () => {
+  const outcomes = [];
+  const steps = [() => new Response('', { status: 429 }), new TypeError('reset'), () => new Response('', { status: 404 })];
+  let n = 0;
+  const fetch = async () => {
+    const step = steps[n++];
+    if (step instanceof Error) throw step;
+    return step();
+  };
+  const response = await fetchWithRetry(
+    '/x',
+    { method: 'DELETE' },
+    { onResend: (o) => outcomes.push(o) },
+    { fetch, sleep: async () => undefined, random: () => 0 }
+  );
+  assert.equal(response.status, 404);
+  assert.deepEqual(outcomes, [{ status: 429, networkError: false }, { networkError: true }]);
+});
 
 // ---- shouldRetry: status x method matrix --------------------------------------------------
 

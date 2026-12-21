@@ -80,11 +80,11 @@ public sealed class ErrorHandlingAndCorsTests
     }
 
     [Fact]
-    public async Task The_preflight_allows_if_match_and_idempotency_key_and_no_other_extra_header()
+    public async Task The_preflight_allows_if_match_idempotency_key_and_the_delete_all_confirmation_and_no_other_extra_header()
     {
         using var api = TestApi.HostSettings(Environments.Production, ("Cors:AllowedOrigins:0", "https://app.example.com"));
 
-        string[] expected = ["authorization", "content-type", "idempotency-key", "if-match"];
+        string[] expected = ["authorization", "content-type", "idempotency-key", "if-match", "x-confirm-delete-all"];
         var allowed = await PreflightAllowedHeaders(api, "PUT", "authorization,content-type,if-match,idempotency-key");
         Assert.Equal(expected, allowed.Order());
 

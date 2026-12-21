@@ -1,45 +1,37 @@
 name: Deploy web
 
-# Fires ONLY for changes that can affect the built SPA. `paths` is an allowlist, so an API-only
-# or docs-only commit does not match and no deployment runs. The API deploys separately, to its
-# own App Service web app (deploy-api.yml) - never as Static Web Apps' built-in API.
+# Deploys the SPA to Static Web Apps. The API deploys separately, to its own App Service web app
+# (deploy-api.yml) - never as Static Web Apps' built-in API.
+#
+# No trigger of its own: ci.yml calls this as its deploy-web job, only on main, only after its
+# checks passed for the same commit, and only when the push changed what ships in the SPA
+# (src/**, public/**, the HTML entry points, the npm manifests, the Vite/TS config,
+# staticwebapp.config.json or this file - see scripts/deploy-targets.py). A manual deploy is
+# Actions > CI > Run workflow with deploy = web (or both), which runs the checks first.
+# Right before it deploys, the job fails if a newer commit has already passed CI on main (a
+# re-run of an older run), so older code never replaces newer code (scripts/deploy-guard.py).
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'src/**'
-      - 'public/**'
-      - 'index.html'
-      # MSAL's redirect bridge: a second Vite build input (vite.config.ts), shipped as its own page.
-      - 'redirect.html'
-      - 'package.json'
-      - 'package-lock.json'
-      - 'vite.config.ts'
-      - 'tsconfig.json'
-      - 'staticwebapp.config.json'
-      - '!**/*.md'
-      - '.github/workflows/deploy-web.yml'
-  workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
 
-concurrency:
-  group: deploy-web
-  cancel-in-progress: false
-
 jobs:
-  # The gate: a frontend build failure or an API test failure stops the deployment.
-  ci:
-    name: CI
-    uses: ./.github/workflows/ci.yml
-
   deploy:
     name: Build and deploy the SPA
-    needs: ci
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # One web deploy at a time, never cancelled midway. (A different group name from anything in
+    # ci.yml, as GitHub requires for a called workflow.)
+    concurrency:
+      group: deploy-web
+      cancel-in-progress: false
     environment: production
+    # contents:read for the checkout; actions:read lets the stale-deploy guard list CI's
+    # successful runs (read only).
+    permissions:
+      contents: read
+      actions: read
     env:
       # Public build-time config from Actions Variables. Vite inlines VITE_* values into the
       # bundle that ships to every browser, so none of these may ever be a secret.
@@ -52,6 +44,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # Full history: the stale-deploy guard compares this commit with newer ones.
+          fetch-depth: 0
           # No later step pushes with the job token; keep it out of .git/config.
           persist-credentials: false
 
@@ -104,8 +98,25 @@ jobs:
           fi
           node -e "JSON.parse(require('fs').readFileSync('dist/staticwebapp.config.json','utf8'))"
 
+      # Right before deploying: fail (never skip, so this run never counts as a base) if a newer
+      # commit already passed CI on main. That is a re-run of an older CI run, which would put
+      # older code over newer code. Rule and cases: scripts/deploy-guard.py, tested by
+      # scripts/test_deploy_guard.py in CI's changes job, which this deploy needs.
+      - name: Refuse to deploy over newer code
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --branch main --status success --limit 50 \
+            --json headSha,event --jq '.[] | select(.event == "push" or .event == "workflow_dispatch") | .headSha' \
+            | python3 -I scripts/deploy-guard.py "$GITHUB_SHA"
+
       # Uploads dist/ only - the built bundle, never the source tree.
+      # The deployment token is a long-lived secret: this action has no input for an Azure
+      # (azure/login OIDC) token, so it cannot use the deploy identity deploy-api.yml signs in
+      # as. To rotate it, see docs/setup.md ("Rotate the Static Web Apps deployment token").
       - name: Deploy to Static Web Apps
+        id: swa
         uses: Azure/static-web-apps-deploy@1a947af9992250f3bc2e68ad0754c0b0c11566c9 # v1
         with:
           azure_static_web_apps_api_token: ${{ secrets.AZURE_STATIC_WEB_APPS_API_TOKEN }}
@@ -113,3 +124,38 @@ jobs:
           app_location: dist
           skip_app_build: true
           skip_api_build: true
+
+      # Fails the job unless the live site serves THIS build's app shell: the page answers 200
+      # with the root element and the same hashed script that dist/index.html names, and that
+      # script answers 200. Retries cover the time the new content takes to go live. The URL is
+      # the deploy action's own output (the site's public address, not a secret); nothing
+      # secret is printed.
+      - name: Smoke check the live site
+        env:
+          SITE_URL: ${{ steps.swa.outputs.static_web_app_url }}
+        run: |
+          set -u
+          site="${SITE_URL%/}"
+          if ! printf '%s' "$site" | grep -Eq '^https://[A-Za-z0-9.-]+$'; then
+            echo "::error::The deploy did not report an https site URL"
+            exit 1
+          fi
+          script="$(sed -nE 's#.*src="(/assets/[A-Za-z0-9._-]+\.js)".*#\1#p' dist/index.html | head -n 1)"
+          test -n "$script" || { echo "::error::dist/index.html names no /assets/*.js script"; exit 1; }
+          page="$(mktemp)"
+          for i in $(seq 1 12); do
+            code=$(curl -sS -o "$page" -w '%{http_code}' --max-time 20 "$site/") || code="curl-error"
+            if [ "$code" = "200" ] && grep -q '<div id="root"></div>' "$page" && grep -qF "src=\"$script\"" "$page"; then
+              asset=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 "$site$script") || asset="curl-error"
+              if [ "$asset" = "200" ]; then
+                echo "Live: $site serves this build's app shell ($script)."
+                exit 0
+              fi
+              echo "  page ok, script $script answered $asset (attempt $i/12)"
+            else
+              echo "  page answered $code, or not yet this build's app shell (attempt $i/12)"
+            fi
+            sleep 10
+          done
+          echo "::error::$site did not serve this build's app shell within about 2-3 minutes"
+          exit 1

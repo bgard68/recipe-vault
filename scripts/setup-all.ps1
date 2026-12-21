@@ -129,4 +129,4 @@ Write-Step 'Done'
 Write-Ok "tenant  $TenantId"
 Write-Ok "API     $($provisioned.ApiUrl)"
 Write-Ok "web     $($provisioned.StaticWebAppUrl)"
-Write-Info "Last step: run the 'Deploy API' and 'Deploy web' workflows (Actions > Run workflow)."
+Write-Info "Last step: run the 'CI' workflow on main with deploy = both (Actions > CI > Run workflow)."

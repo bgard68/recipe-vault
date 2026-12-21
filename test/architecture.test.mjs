@@ -4,6 +4,7 @@
 //
 //   Layering: src/api/**, src/utils/**, src/types/** and src/data/** are UI-free (no components,
 //   hooks, react or react-dom), and src/hooks/** does not reach up into src/components/**.
+//   Auth seam: src/components/** imports no src/api/auth* module and no MSAL (use useSession).
 //   No HTML or code-string sinks: innerHTML, outerHTML, insertAdjacentHTML,
 //   dangerouslySetInnerHTML, document.write/writeln (also as document['write'] or
 //   window.document.write), eval, new Function / Function(...) (also through window, globalThis
@@ -87,6 +88,25 @@ function layeringViolations(file, sourceFile) {
   });
 }
 
+/** The src/ path a relative import resolves to, without extension, else null. */
+function resolvedTarget(file, specifier) {
+  if (!specifier.startsWith('.')) return null;
+  return path.posix.normalize(path.posix.join(path.posix.dirname(file), specifier)).replace(/\.tsx?$/, '');
+}
+
+/**
+ * Components reach sign-in only through useSession: no src/api/auth* module and no MSAL. Keeps
+ * the auth API behind one seam, so swapping or faking it touches one hook, not every screen.
+ */
+function authSeamViolations(file, sourceFile) {
+  if (!file.startsWith('components/')) return [];
+  return importsOf(sourceFile).flatMap(({ specifier, line }) => {
+    const target = resolvedTarget(file, specifier);
+    const forbidden = (target !== null && /^api\/auth[^/]*$/.test(target)) || /^@azure\/msal-/.test(specifier);
+    return forbidden ? [`src/${file}:${line} components must not import '${specifier}'; use useSession`] : [];
+  });
+}
+
 const HTML_SINKS = new Set(['innerHTML', 'outerHTML', 'insertAdjacentHTML', 'dangerouslySetInnerHTML']);
 const DOCUMENT_WRITES = new Set(['write', 'writeln']);
 /** Names the global object goes by: window.Function is the same Function. */
@@ -166,6 +186,47 @@ test('the walk finds the source tree and the parser finds its imports', () => {
 test('src/api, src/utils, src/types and src/data are UI-free, and src/hooks does not import src/components', () => {
   const violations = parsed.flatMap(({ file, sourceFile }) => layeringViolations(file, sourceFile));
   assert.deepEqual(violations, []);
+});
+
+test('components do not import src/api/auth* or MSAL: sign-in goes through useSession', () => {
+  const violations = parsed.flatMap(({ file, sourceFile }) => authSeamViolations(file, sourceFile));
+  assert.deepEqual(violations, []);
+});
+
+test('the auth-seam rule reports each forbidden import with file and line, and allows the rest', () => {
+  const check = (file, text) => authSeamViolations(file, parse(file, text));
+  assert.deepEqual(
+    check(
+      'components/Bad.tsx',
+      [
+        "import { signOut } from '../api/authApi';",
+        "import { signInWithEntra } from '../api/authEntra.ts';",
+        "import type { BackendProbe } from '../api/authBackendProbe';",
+        "import { AuthError } from '@azure/msal-browser';",
+        "const lazy = () => import('../api/authLocalPreview');",
+      ].join('\n')
+    ),
+    [
+      "src/components/Bad.tsx:1 components must not import '../api/authApi'; use useSession",
+      "src/components/Bad.tsx:2 components must not import '../api/authEntra.ts'; use useSession",
+      "src/components/Bad.tsx:3 components must not import '../api/authBackendProbe'; use useSession",
+      "src/components/Bad.tsx:4 components must not import '@azure/msal-browser'; use useSession",
+      "src/components/Bad.tsx:5 components must not import '../api/authLocalPreview'; use useSession",
+    ]
+  );
+  // Allowed: other API modules, the hook, a comment; and hooks themselves may import the API.
+  assert.deepEqual(
+    check(
+      'components/Fine.tsx',
+      [
+        "import type { SampleRestoreMode } from '../api/sampleRestore';",
+        "import type { SignInActions } from '../hooks/useSession';",
+        "// import { signOut } from '../api/authApi';",
+      ].join('\n')
+    ),
+    []
+  );
+  assert.deepEqual(check('hooks/useSession.ts', "import { signOut } from '../api/authApi';"), []);
 });
 
 test('src/ has no innerHTML, dangerouslySetInnerHTML, document.write, eval, new Function or string timers', () => {

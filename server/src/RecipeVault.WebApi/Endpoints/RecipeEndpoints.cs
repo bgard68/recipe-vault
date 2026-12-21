@@ -29,7 +29,7 @@ internal static class RecipeEndpoints
         // Sign-in is required by the fallback policy (AuthorizationSetup), which answers anonymous
         // callers with a 401 before a handler runs; the list has its own 401 message.
         var recipes = app.MapGroup("/api/recipes");
-        recipes.MapGet("/", ListAsync).WithMetadata(new UnauthenticatedMessage(SignInToViewMessage));
+        recipes.MapGet("/", RecipeListEndpoint.ListAsync).WithMetadata(new UnauthenticatedMessage(SignInToViewMessage));
         recipes.MapGet("/{id}", GetAsync);
         recipes.MapPost("/", CreateAsync);
         recipes.MapPut("/{id}", UpdateAsync);
@@ -41,31 +41,13 @@ internal static class RecipeEndpoints
         return app;
     }
 
-    private static async Task<IResult> ListAsync(HttpContext context, RecipeService recipes, CancellationToken cancellationToken)
-    {
-        var user = ClientUser.SignedIn(context.User);
-        var query = context.Request.Query;
-        var filter = new RecipeQuery(
-            Search: query["q"].FirstOrDefault(),
-            Category: query["category"].FirstOrDefault(),
-            FavoritesOnly: query["favorite"].FirstOrDefault() == "true");
-        var list = await recipes.ListAsync(user.UserId, filter, cancellationToken);
-        return Results.Json(new
-        {
-            storage = recipes.StorageBackend,
-            user,
-            recipes = list.Recipes(),
-            etags = ETags(list.VersionsById()),
-        });
-    }
-
     /// <summary>
     /// The <c>etags</c> object of a list, import or restore response: recipe id to the exact
     /// <c>ETag</c> header value a GET of that recipe would carry, so the client can send it as
     /// <c>If-Match</c> without reading each recipe again. Added beside <c>recipes</c>; the Recipe
     /// JSON itself is unchanged.
     /// </summary>
-    private static Dictionary<string, string> ETags(IReadOnlyDictionary<string, string> versions) =>
+    internal static Dictionary<string, string> ETags(IReadOnlyDictionary<string, string> versions) =>
         versions.ToDictionary(v => v.Key, v => EntityTag.FromVersion(v.Value), StringComparer.Ordinal);
 
     private static async Task<IResult> GetAsync(string id, HttpContext context, RecipeService recipes, CancellationToken cancellationToken)

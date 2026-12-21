@@ -44,6 +44,7 @@ public sealed class AuthorizationTests : IDisposable
         // thought for whether it should need sign-in.
         Assert.Equal(
             [
+                "DELETE /api/me/data",
                 "DELETE /api/recipes/{id}",
                 "GET /api/auth/me",
                 "GET /api/recipes/",

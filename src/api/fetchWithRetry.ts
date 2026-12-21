@@ -3,7 +3,7 @@
 // be tested with a fake fetch. Authentication, including the 401 token refresh, stays with the
 // caller: a 401 is returned here like any other final response.
 import { RequestTimeoutError } from '../utils/errors.ts';
-import { retryDelayMs, shouldRetry } from './retryPolicy.ts';
+import { retryDelayMs, shouldRetry, type AttemptOutcome } from './retryPolicy.ts';
 
 export interface RetryRequestOptions {
   /** Aborts the request and any wait between attempts; the abort reason is thrown. */
@@ -24,6 +24,8 @@ export interface RetryRequestOptions {
   attemptTimeoutMs?: number;
   /** Called with the 1-based attempt number just before each attempt is sent. */
   onAttempt?: (attempt: number) => void;
+  /** Called when a failed attempt is about to be resent, with what happened to it. */
+  onResend?: (failed: AttemptOutcome) => void;
 }
 
 /** Replaceable for tests; production uses the globals. */
@@ -108,11 +110,13 @@ export async function fetchWithRetry(
       // exactly as with a dropped connection, so it is retried by the same rule.
       if (timeout?.aborted && limit !== undefined) {
         if (!mayRetry(attempt, { networkError: true })) throw new RequestTimeoutError(limit, err);
+        options.onResend?.({ networkError: true });
         await sleep(retryDelayMs({ attempt, retryAfterHeader: null, random, now }) ?? 0, signal);
         continue;
       }
       if (!(err instanceof TypeError)) throw err;
       if (!mayRetry(attempt, { networkError: true })) throw err;
+      options.onResend?.({ networkError: true });
       await sleep(retryDelayMs({ attempt, retryAfterHeader: null, random, now }) ?? 0, signal);
       continue;
     }
@@ -128,6 +132,7 @@ export async function fetchWithRetry(
     // body is already locked or errored; the response is being thrown away either way, so that
     // rejection changes nothing and is deliberately ignored.
     response.body?.cancel().catch(() => undefined);
+    options.onResend?.({ status: response.status, networkError: false });
     await sleep(delay, signal);
   }
 }

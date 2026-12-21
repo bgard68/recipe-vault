@@ -70,6 +70,13 @@ internal sealed class TestApi : IDisposable
                         : Repository);
                     s.RemoveAll<IIdempotencyStore>();
                     s.AddSingleton<IIdempotencyStore>(IdempotencyStore);
+
+                    // "Delete all my data" over the same fakes (the app's own registration needs
+                    // a store that erases, which the Cosmos boundary wrapper is not).
+                    s.RemoveAll<IRecipeEraser>();
+                    s.AddSingleton<IRecipeEraser>(Repository);
+                    s.RemoveAll<IIdempotencyEraser>();
+                    s.AddSingleton<IIdempotencyEraser>(IdempotencyStore);
                 }
 
                 // No samples unless a test asks for them, so the list holds only what a test adds.

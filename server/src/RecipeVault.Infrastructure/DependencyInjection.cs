@@ -19,6 +19,10 @@ public static class DependencyInjection
     /// Registers the recipe store: Cosmos DB when <c>Cosmos:Endpoint</c> is set, otherwise the local
     /// JSON file at <c>LocalStore:FilePath</c> (default <paramref name="defaultLocalStorePath"/>).
     /// The choice is made when the store is first resolved, from the final configuration.
+    /// On Azure App Service (<see cref="AppServiceHost"/>) the local file is refused: resolving a
+    /// store there without <c>Cosmos:Endpoint</c> throws <see cref="InvalidOperationException"/>
+    /// with <see cref="LocalStoreOnAppServiceMessage"/>, and Program resolves both stores at start-up
+    /// so the app fails to start instead of keeping recipes on the instance's disk.
     /// </summary>
     public static IServiceCollection AddInfrastructure(this IServiceCollection services, string defaultLocalStorePath)
     {
@@ -51,7 +55,31 @@ public static class DependencyInjection
             ? new CosmosFailureTranslatingIdempotencyStore(new CosmosIdempotencyStore(container))
             : new LocalFileIdempotencyStore(LocalStorePath(sp, defaultLocalStorePath), sp.GetRequiredService<TimeProvider>()));
 
+        AddPagingAndErasure(services);
         return services;
+    }
+
+    /// <summary>
+    /// The paged list and "delete all my data". Cosmos DB has its own (each translates its own
+    /// store failures); otherwise the paged list pages over whatever <see cref="IRecipeRepository"/>
+    /// is registered, and the erasers are the local-file stores themselves, so they share those
+    /// stores' locks. A recipe or key store that cannot erase fails loudly when first resolved.
+    /// </summary>
+    private static void AddPagingAndErasure(IServiceCollection services)
+    {
+        services.AddSingleton<IRecipePageReader>(sp => RecipesContainer(sp) is { } container
+            ? new CosmosRecipePages(container)
+            : new OffsetRecipePages(sp.GetRequiredService<IRecipeRepository>()));
+
+        services.AddSingleton<IRecipeEraser>(sp => RecipesContainer(sp) is { } container
+            ? new CosmosUserDataEraser(container)
+            : sp.GetRequiredService<IRecipeRepository>() as IRecipeEraser
+                ?? throw new InvalidOperationException("The registered recipe store cannot delete all of a user's recipes."));
+
+        services.AddSingleton<IIdempotencyEraser>(sp => RecipesContainer(sp) is { } container
+            ? new CosmosUserDataEraser(container)
+            : sp.GetRequiredService<IIdempotencyStore>() as IIdempotencyEraser
+                ?? throw new InvalidOperationException("The registered Idempotency-Key store cannot delete all of a user's records."));
     }
 
     /// <summary>The Cosmos DB recipes container when <c>Cosmos:Endpoint</c> is set; null for the local file store.</summary>
@@ -63,9 +91,25 @@ public static class DependencyInjection
             : null;
     }
 
+    /// <summary>
+    /// A local file on App Service would hold every user's recipes on one instance's disk, out of
+    /// reach of backups and lost on a move to another worker, while the app looked healthy. A
+    /// fixed text, so it is safe to log: it names the settings, never their values.
+    /// </summary>
+    public const string LocalStoreOnAppServiceMessage =
+        "Cosmos:Endpoint is not set, and the app is running on Azure App Service (WEBSITE_SITE_NAME is set). " +
+        "The local file store is for development only and is refused on a hosted instance. " +
+        "Set Cosmos:Endpoint (and Cosmos:DatabaseId / Cosmos:ContainerId if not the defaults) in the app settings.";
+
     private static string LocalStorePath(IServiceProvider sp, string defaultLocalStorePath)
     {
-        var configuredPath = sp.GetRequiredService<IConfiguration>()["LocalStore:FilePath"];
+        var configuration = sp.GetRequiredService<IConfiguration>();
+        if (AppServiceHost.IsHosted(configuration))
+        {
+            throw new InvalidOperationException(LocalStoreOnAppServiceMessage);
+        }
+
+        var configuredPath = configuration["LocalStore:FilePath"];
         return string.IsNullOrWhiteSpace(configuredPath) ? defaultLocalStorePath : configuredPath;
     }
 }

@@ -78,35 +78,18 @@ public sealed class RecipeService(IRecipeRepository repository, ISampleRecipeSou
     }
 
     /// <summary>The user's copies of the samples, dated now so they read as new in the list.</summary>
-    private List<Recipe> StampedSamples(string userId)
-    {
-        var now = IsoTimestamp.Format(clock.GetUtcNow());
-        return samples.ForUser(userId).Select(r => r with { CreatedAt = now, UpdatedAt = now }).ToList();
-    }
-
-    public Task<Recipe?> GetAsync(string userId, string id, CancellationToken cancellationToken) =>
-        repository.GetByIdAsync(userId, id, cancellationToken);
+    private List<Recipe> StampedSamples(string userId) => samples.StampedFor(userId, clock);
 
     /// <summary>The recipe with its current version (the HTTP ETag); null when the user has none with that id.</summary>
     public Task<VersionedRecipe?> GetVersionedAsync(string userId, string id, CancellationToken cancellationToken) =>
         repository.GetForUpdateAsync(userId, id, cancellationToken);
 
-    public async Task<RecipeResult<Recipe>> CreateAsync(string userId, RecipeInput input, CancellationToken cancellationToken)
-    {
-        var draft = RecipeDrafts.ForCreate(input, userId, NewId, clock.GetUtcNow());
-        if (draft.Status != RecipeResultStatus.Ok)
-        {
-            return draft;
-        }
-
-        if (await RecipeLimit.WouldExceedAsync(repository, userId, 1, cancellationToken))
-        {
-            return RecipeResult<Recipe>.LimitReached(RecipeLimit.LimitReachedMessage);
-        }
-
-        var stored = await repository.UpsertAsync(draft.Value!, cancellationToken);
-        return RecipeResult<Recipe>.Ok(stored.Recipe, stored.Version);
-    }
+    public async Task<RecipeResult<Recipe>> CreateAsync(string userId, RecipeInput input, CancellationToken cancellationToken) =>
+        await AddAsync(
+            userId,
+            RecipeAddition.Create(input),
+            async (recipes, ct) => [await repository.UpsertAsync(recipes[0], ct)],
+            cancellationToken);
 
     public async Task<RecipeResult<Recipe>> UpdateAsync(
         string userId,
@@ -244,27 +227,40 @@ public sealed class RecipeService(IRecipeRepository repository, ISampleRecipeSou
     public async Task<RecipeResult<IReadOnlyList<Recipe>>> ImportAsync(
         string userId,
         IReadOnlyList<RecipeInput?> inputs,
+        CancellationToken cancellationToken) =>
+        await AddAsync(
+            userId,
+            RecipeAddition.Import(inputs),
+            // One atomic save: a disconnect or store failure cannot leave half an import behind.
+            (recipes, ct) => repository.AddRangeAsync(userId, recipes, ct),
+            cancellationToken);
+
+    /// <summary>
+    /// A create or an import without a key: validated whole before anything is written, nothing
+    /// to save is answered at once, and a save that would pass <see cref="MaxRecipesPerUser"/> is
+    /// refused whole. <paramref name="save"/> is how this operation writes its recipes.
+    /// </summary>
+    private async Task<RecipeResult<T>> AddAsync<T>(
+        string userId,
+        RecipeAddition<T> addition,
+        Func<IReadOnlyList<Recipe>, CancellationToken, Task<IReadOnlyList<VersionedRecipe>>> save,
         CancellationToken cancellationToken)
     {
-        var drafts = RecipeDrafts.ForImport(inputs, userId, NewId, clock.GetUtcNow());
-        if (drafts.Status != RecipeResultStatus.Ok)
+        if (addition.Draft(userId, NewId, clock.GetUtcNow(), out var toSave) is { } refused)
         {
-            return drafts;
+            return refused;
         }
 
-        var toSave = drafts.Value!;
         if (toSave.Count == 0)
         {
-            return RecipeResult<IReadOnlyList<Recipe>>.Ok(toSave, new Dictionary<string, string>());
+            return addition.Answer([]);
         }
 
         if (await RecipeLimit.WouldExceedAsync(repository, userId, toSave.Count, cancellationToken))
         {
-            return RecipeResult<IReadOnlyList<Recipe>>.LimitReached(RecipeLimit.LimitReachedMessage);
+            return RecipeResult<T>.LimitReached(RecipeLimit.LimitReachedMessage);
         }
 
-        // One atomic save: a disconnect or store failure cannot leave half an import behind.
-        var imported = await repository.AddRangeAsync(userId, toSave, cancellationToken);
-        return RecipeResult<IReadOnlyList<Recipe>>.Ok(imported.Recipes(), imported.VersionsById());
+        return addition.Answer(await save(toSave, cancellationToken));
     }
 }

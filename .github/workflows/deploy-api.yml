@@ -1,43 +1,37 @@
 name: Deploy API
 
-# Fires ONLY for changes that can affect the deployed API. `paths` is an allowlist, so a
-# frontend-only or docs-only commit does not match and no deployment runs. The API is an
-# ASP.NET Core app on a Linux App Service web app (F1), not Static Web Apps' built-in API.
+# Deploys the API. The API is an ASP.NET Core app on a Linux App Service web app (F1), not
+# Static Web Apps' built-in API.
+#
+# No trigger of its own: ci.yml calls this as its deploy-api job, only on main, only after its
+# checks passed for the same commit, and only when the push changed what ships in the API
+# (server/** except the tests and docs, or this file - see scripts/deploy-targets.py). A manual
+# deploy is Actions > CI > Run workflow with deploy = api (or both), which runs the checks first.
+# Right before it deploys, the job fails if a newer commit has already passed CI on main (a
+# re-run of an older run), so older code never replaces newer code (scripts/deploy-guard.py).
 on:
-  push:
-    branches: [main]
-    # Only what ships in the API: not docs, not tests, not the frontend, not shared CI config.
-    # A change to the tests or to ci.yml is still checked by ci.yml itself on every push.
-    paths:
-      - 'server/**'
-      - '!server/tests/**'
-      - '!**/*.md'
-      - '.github/workflows/deploy-api.yml'
-  workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
 
-concurrency:
-  group: deploy-api
-  cancel-in-progress: false
-
 jobs:
-  # The gate: a frontend build failure or an API test failure stops the deployment.
-  ci:
-    name: CI
-    uses: ./.github/workflows/ci.yml
-
   deploy:
     name: Build and deploy the API
-    needs: ci
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # One API deploy at a time, never cancelled midway. (A different group name from anything in
+    # ci.yml, as GitHub requires for a called workflow.)
+    concurrency:
+      group: deploy-api
+      cancel-in-progress: false
     environment: production
     # No stored Azure credential: id-token lets the job exchange a short-lived GitHub OIDC
-    # token for an Azure one. contents:read is all the checkout needs.
+    # token for an Azure one. contents:read is all the checkout needs. actions:read lets the
+    # stale-deploy guard list CI's successful runs (read only).
     permissions:
       contents: read
+      actions: read
       id-token: write
     env:
       APP_NAME: ${{ vars.AZURE_WEBAPP_NAME }}
@@ -45,6 +39,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # Full history: the stale-deploy guard compares this commit with newer ones.
+          fetch-depth: 0
           # No later step pushes with the job token; keep it out of .git/config.
           persist-credentials: false
 
@@ -90,6 +86,19 @@ jobs:
           fi
           test -f RecipeVault.WebApi.dll || { echo "::error::RecipeVault.WebApi.dll missing"; exit 1; }
           echo "Clean: $(find . -type f | wc -l) build-output files"
+
+      # Right before deploying: fail (never skip, so this run never counts as a base) if a newer
+      # commit already passed CI on main. That is a re-run of an older CI run, which would put
+      # older code over newer code. Rule and cases: scripts/deploy-guard.py, tested by
+      # scripts/test_deploy_guard.py in CI's changes job, which this deploy needs.
+      - name: Refuse to deploy over newer code
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --branch main --status success --limit 50 \
+            --json headSha,event --jq '.[] | select(.event == "push" or .event == "workflow_dispatch") | .headSha' \
+            | python3 -I scripts/deploy-guard.py "$GITHUB_SHA"
 
       - name: Azure login (OIDC - no stored credential)
         uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0

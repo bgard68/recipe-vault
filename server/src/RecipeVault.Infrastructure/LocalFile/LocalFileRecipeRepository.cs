@@ -13,7 +13,7 @@ namespace RecipeVault.Infrastructure.LocalFile;
 /// have had the samples added is kept in a sidecar file (<see cref="SamplesMarkerFile"/>), read
 /// and written inside the same lock.
 /// </summary>
-public sealed class LocalFileRecipeRepository(string filePath) : IRecipeRepository, IDisposable
+public sealed class LocalFileRecipeRepository(string filePath) : IRecipeRepository, IRecipeEraser, IDisposable
 {
     private readonly SemaphoreSlim _lock = new(1, 1);
     private readonly RecipeFile _file = new(filePath);
@@ -35,13 +35,6 @@ public sealed class LocalFileRecipeRepository(string filePath) : IRecipeReposito
 
     public Task<int> CountByUserAsync(string userId, CancellationToken cancellationToken) =>
         LockedAsync(async ct => (await ReadAllAsync(ct)).Count(r => r.UserId == userId), cancellationToken);
-
-    public Task<Recipe?> GetByIdAsync(string userId, string id, CancellationToken cancellationToken) =>
-        LockedAsync(async ct =>
-        {
-            var all = await ReadAllAsync(ct);
-            return all.FirstOrDefault(r => r.UserId == userId && r.Id == id);
-        }, cancellationToken);
 
     public Task<VersionedRecipe> UpsertAsync(Recipe recipe, CancellationToken cancellationToken) =>
         LockedAsync(async ct =>
@@ -244,6 +237,23 @@ public sealed class LocalFileRecipeRepository(string filePath) : IRecipeReposito
             return samples.Select(Versioned).ToList();
         }, cancellationToken);
     }
+
+    /// <summary>
+    /// Every recipe of the user, in one write under the lock (so here it is all or nothing). The
+    /// samples marker is in its own file and stays.
+    /// </summary>
+    public Task<int> DeleteAllRecipesAsync(string userId, CancellationToken cancellationToken) =>
+        LockedAsync(async ct =>
+        {
+            var all = await ReadAllAsync(ct);
+            var removed = all.RemoveAll(r => r.UserId == userId);
+            if (removed > 0)
+            {
+                await WriteAllAsync(all, ct);
+            }
+
+            return removed;
+        }, cancellationToken);
 
     public void Dispose() => _lock.Dispose();
 

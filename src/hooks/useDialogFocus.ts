@@ -14,6 +14,19 @@ const FOCUSABLE_SELECTOR = [
 // traps pulling focus, each into its own panel.
 const openPanels: HTMLElement[] = [];
 
+/**
+ * Put this attribute on the control that should take focus when the dialog opens. Unlike
+ * autoFocus, which React applies during commit, it is applied by this hook's effect, after a
+ * dialog closing in the same update has returned focus to its own opener.
+ */
+export const INITIAL_FOCUS_ATTRIBUTE = 'data-dialog-initial-focus';
+
+/** The focused element when it is a real control outside the panel; otherwise null. */
+function focusedOutside(active: Element | null, panel: HTMLElement): HTMLElement | null {
+  if (!(active instanceof HTMLElement) || active === document.body || panel.contains(active)) return null;
+  return active;
+}
+
 function visibleFocusables(panel: HTMLElement): HTMLElement[] {
   return Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
     (el) => el.getClientRects().length > 0
@@ -29,7 +42,8 @@ function visibleFocusables(panel: HTMLElement): HTMLElement[] {
  * - moves focus into the panel on open (leaving an autoFocus child alone),
  * - keeps Tab / Shift+Tab cycling inside the panel (only the most recently opened dialog's
  *   panel, when one dialog opens over another),
- * - returns focus to the element that opened the dialog when it closes.
+ * - returns focus to the element that opened the dialog when it closes (or, when that element
+ *   was a closing dialog's, to where that dialog returned focus).
  *
  * The panel element should have tabIndex={-1} so it can take focus when it has no controls.
  */
@@ -50,12 +64,23 @@ export function useDialogFocus(panelRef: RefObject<HTMLElement | null>): void {
     if (!panel) return undefined;
 
     const active = document.activeElement;
+    // Where focus goes back on close. When one dialog hands over to another (the Security
+    // dialog's "Delete all" button closes it and opens the delete-all dialog), the opener was
+    // removed in the same update. React runs the closing dialog's cleanup, which returned focus
+    // to its own opener, before this effect, so that element (still on the page) is used.
+    const returnTo = opener?.isConnected ? opener : focusedOutside(active, panel);
     if (active instanceof HTMLElement && panel.contains(active)) {
       initialFocus.current ??= active;
     } else if (initialFocus.current?.isConnected && panel.contains(initialFocus.current)) {
       initialFocus.current.focus();
     } else {
-      panel.focus();
+      const preferred = panel.querySelector<HTMLElement>(`[${INITIAL_FOCUS_ATTRIBUTE}]`);
+      if (preferred) {
+        preferred.focus();
+        initialFocus.current = preferred;
+      } else {
+        panel.focus();
+      }
     }
 
     openPanels.push(panel);
@@ -90,7 +115,7 @@ export function useDialogFocus(panelRef: RefObject<HTMLElement | null>): void {
       document.removeEventListener('keydown', onKeyDown);
       const index = openPanels.lastIndexOf(panel);
       if (index !== -1) openPanels.splice(index, 1);
-      if (opener?.isConnected) opener.focus();
+      if (returnTo?.isConnected) returnTo.focus();
     };
   }, [panelRef, opener]);
 }

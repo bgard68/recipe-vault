@@ -209,7 +209,6 @@ public sealed class CosmosIdempotencyTests(CosmosEmulatorFixture fixture)
 
         Assert.Single(listed);
         Assert.DoesNotContain(listed, r => r.Id.StartsWith(IdempotencyKey.RecordIdPrefix, StringComparison.Ordinal));
-        Assert.Null(await repository.GetByIdAsync(userId, recordId, None));
         Assert.Null(await repository.GetForUpdateAsync(userId, recordId, None));
         Assert.Equal(ReplaceStatus.NotFound, (await repository.ReplaceAsync(TestRecipes.Make(userId, recordId), "\"any\"", None)).Status);
         Assert.False(await repository.DeleteAsync(userId, recordId, None));
