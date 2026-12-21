@@ -11,6 +11,9 @@ playwright-report
 # Cosmos DB emulator test logs (scripts/cosmos-tests-in-batches.sh)
 cosmos-test-logs
 
+# OpenAI Codex local agent settings: not used by this repo, never committed
+.codex
+
 # Local data, environment overrides, keys & certificates
 .env
 .env.*
