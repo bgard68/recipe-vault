@@ -410,6 +410,10 @@ jobs:
       actions: read
       id-token: write
     uses: ./.github/workflows/deploy-api.yml
+    # A called workflow gets no secrets unless the caller passes them, even its environment's
+    # (the first run of this layout failed to sign in for that reason). The repo has no
+    # repository-level secrets, so inherit hands over only what the environment holds.
+    secrets: inherit
 
   deploy-web:
     name: Deploy web
@@ -421,3 +425,5 @@ jobs:
       contents: read
       actions: read
     uses: ./.github/workflows/deploy-web.yml
+    # Passes the environment's deploy token on to the called workflow; see deploy-api above.
+    secrets: inherit
