@@ -248,6 +248,7 @@ In the repository's settings, turn on:
 ### The workflows
 
 - `.github/workflows/ci.yml` lints and builds the frontend and builds and tests the .NET API. Its `cosmos` job runs the Cosmos DB tests against the emulator, with a fresh random key each run and no stored secret (see [Run the Cosmos DB tests](#run-the-cosmos-db-tests)). Deploy API waits for it; Deploy web does not run it.
+- `.github/workflows/cosmos-soak.yml`, started by hand, runs the Cosmos DB tests 20 times at once to measure how reliable the emulator is. It deploys nothing.
 - `.github/workflows/deploy-web.yml` builds the SPA and uploads only `dist/` to the Static Web App (`skip_api_build: true`).
 - `.github/workflows/deploy-api.yml` signs in to Azure with **OIDC (no stored Azure credential)**, publishes the API, deploys it to the web app, then checks `/api/health`.
 - `.github/workflows/keep-warm.yml` pings `/api/health` every 15 minutes so the F1 app is not unloaded. It's currently disabled in GitHub, so the first request after a quiet spell waits for the app to start. Turn it back on with `gh workflow enable keep-warm.yml`.
@@ -297,10 +298,23 @@ Each run creates its own database (`rv-tests-<guid>`) and deletes it at the end.
 
 The `cosmos` job does the same thing automatically, so there's nothing to set up:
 1. It generates a fresh random key for that run and masks it, so it never shows in the log.
-2. It starts the emulator with that key.
-3. It runs the tests with the same key.
+2. It runs `scripts/cosmos-tests-in-batches.sh`, which runs the tests in batches, each against a freshly started emulator with that key.
+3. It uploads every batch's logs as the `cosmos-test-logs` artifact, whether the run passed or failed: each test in order with its result and time, a `.trx`, and the emulator's own log. They are kept for 90 days.
 
 The key is thrown away when the run ends. No repository secret is needed. Deploy API waits for this job; Deploy web doesn't run it.
+
+The same script runs locally (Docker needed) and keeps its logs in `cosmos-test-logs/<time>/`, which git ignores. Nothing deletes them; remove the folder yourself when you no longer need it.
+
+`.github/workflows/cosmos-soak.yml` runs the same tests 20 times at once on GitHub, each run on its own runner, to measure how often the emulator fails. It is started by hand (Actions > Cosmos DB soak > Run workflow) and deploys nothing.
+
+### Why the emulator tests are run this way
+
+Microsoft's Linux Cosmos DB emulator, the local stand-in the tests run against, has its own failures that the real service does not:
+
+- **It crashes under one long run.** Running every test against one emulator crashed it inside its own HTTP stack (not out of memory), and the tests after the crash failed. Running the tests in batches, each on a fresh emulator, keeps each run short enough that its tests finish. The emulator can still crash near the end of a batch (its log shows it even in some passing batches); the soak workflow measures how often that reaches a test. Every test still runs once, with every assertion.
+- **It sometimes drops an oversized upload instead of answering.** The test that sends Cosmos a batch over its 2 MB limit expects the store to refuse it. Usually the emulator answers 413; in 2 of 9 local runs (December 2026) it closed the connection instead. The test accepts either as the refusal, and still checks that nothing was saved.
+
+The owner chose that change to the test (December 2026) for one reason: the goal is a reliable CI that catches real regressions in the app without false alarms from the local emulator's quirks. The owner's judgement: the live app is unaffected, and the dropped connection is a limitation of the emulator under oversized payloads (not tested against the live service), so fighting its socket behaviour wastes engineering time.
 
 ## Cost
 

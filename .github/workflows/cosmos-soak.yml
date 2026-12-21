@@ -1,0 +1,64 @@
+name: Cosmos DB soak
+
+# Runs the Cosmos DB emulator tests (the same script as CI's cosmos job) 20 times at once, each
+# on its own runner with its own emulator, to measure how often the emulator fails on its own.
+# Manual only: Actions > Cosmos DB soak > Run workflow, or `gh workflow run cosmos-soak.yml`.
+# Every run keeps its logs as an artifact, passed or failed. It deploys nothing.
+#
+# The steps match CI's cosmos job; the test logic itself lives in scripts/cosmos-tests-in-batches.sh,
+# so the two cannot drift on what is tested.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  soak:
+    name: Cosmos DB tests, run ${{ matrix.run }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      # Every run finishes, so a failure in one never hides the result of another.
+      fail-fast: false
+      matrix:
+        run: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
+    env:
+      COSMOS_EMULATOR_ENDPOINT: https://localhost:8081
+    steps:
+      # A fresh random key for this run only, masked before it is used. No secret is stored.
+      - name: Generate a throwaway emulator key
+        run: |
+          key="$(head -c 64 /dev/urandom | base64 -w0)"
+          echo "::add-mask::$key"
+          echo "COSMOS_EMULATOR_KEY=$key" >> "$GITHUB_ENV"
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: server/global.json
+
+      - name: Restore
+        run: dotnet restore server/tests/RecipeVault.CosmosTests
+
+      - name: Build (warnings as errors)
+        run: dotnet build server/tests/RecipeVault.CosmosTests --no-restore -c Release -warnaserror
+
+      - name: Test (Cosmos DB emulator, in batches)
+        run: bash scripts/cosmos-tests-in-batches.sh
+        env:
+          COSMOS_TEST_LOG_DIR: cosmos-test-logs
+
+      - name: Upload Cosmos DB test logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cosmos-soak-logs-run-${{ matrix.run }}
+          path: cosmos-test-logs/
+          retention-days: 90
+          if-no-files-found: warn
