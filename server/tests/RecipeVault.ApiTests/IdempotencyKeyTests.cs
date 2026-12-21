@@ -213,7 +213,7 @@ public sealed class IdempotencyKeyTests : IDisposable
         Assert.True(IsReplayed(repeat));
         var a = await first.Content.ReadFromJsonAsync<JsonElement>();
         var b = await repeat.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal(["importedCount", "recipes"], b.EnumerateObject().Select(p => p.Name));
+        Assert.Equal(["importedCount", "recipes", "etags"], b.EnumerateObject().Select(p => p.Name));
         Assert.Equal(2, b.GetProperty("importedCount").GetInt32());
         Assert.Equal(
             a.GetProperty("recipes").EnumerateArray().Select(r => r.GetProperty("id").GetString()),

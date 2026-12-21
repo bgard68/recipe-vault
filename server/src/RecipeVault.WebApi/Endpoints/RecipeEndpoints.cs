@@ -50,8 +50,23 @@ internal static class RecipeEndpoints
             Category: query["category"].FirstOrDefault(),
             FavoritesOnly: query["favorite"].FirstOrDefault() == "true");
         var list = await recipes.ListAsync(user.UserId, filter, cancellationToken);
-        return Results.Json(new { storage = recipes.StorageBackend, user, recipes = list });
+        return Results.Json(new
+        {
+            storage = recipes.StorageBackend,
+            user,
+            recipes = list.Recipes(),
+            etags = ETags(list.VersionsById()),
+        });
     }
+
+    /// <summary>
+    /// The <c>etags</c> object of a list, import or restore response: recipe id to the exact
+    /// <c>ETag</c> header value a GET of that recipe would carry, so the client can send it as
+    /// <c>If-Match</c> without reading each recipe again. Added beside <c>recipes</c>; the Recipe
+    /// JSON itself is unchanged.
+    /// </summary>
+    private static Dictionary<string, string> ETags(IReadOnlyDictionary<string, string> versions) =>
+        versions.ToDictionary(v => v.Key, v => EntityTag.FromVersion(v.Value), StringComparer.Ordinal);
 
     private static async Task<IResult> GetAsync(string id, HttpContext context, RecipeService recipes, CancellationToken cancellationToken)
     {
@@ -202,21 +217,23 @@ internal static class RecipeEndpoints
 
         if (result.Status != RecipeResultStatus.Ok)
         {
-            return ApiResults.Error(KeyedErrorStatus(result.Status), result.Error!);
+            return ApiResults.Error(RefusalStatus(result.Status), result.Error!);
         }
 
         var imported = result.Value!;
-        return Results.Json(new { importedCount = imported.Count, recipes = imported }, statusCode: StatusCodes.Status201Created);
+        return Results.Json(
+            new { importedCount = imported.Count, recipes = imported, etags = ETags(result.Versions!) },
+            statusCode: StatusCodes.Status201Created);
     }
 
     /// <summary>
-    /// The status for a refused create or import: 422 for an Idempotency-Key reused with another
-    /// request and 409 while the key's first request is still running (the IETF draft's codes);
-    /// anything else is the caller's input, 400.
+    /// The status for a refused import or samples restore: 422 for an Idempotency-Key reused with another
+    /// request (the IETF draft's code) or for the per-user recipe cap, and 409 while the key's
+    /// first request is still running; anything else is the caller's input, 400.
     /// </summary>
-    private static int KeyedErrorStatus(RecipeResultStatus status) => status switch
+    private static int RefusalStatus(RecipeResultStatus status) => status switch
     {
-        RecipeResultStatus.KeyReused => StatusCodes.Status422UnprocessableEntity,
+        RecipeResultStatus.KeyReused or RecipeResultStatus.LimitReached => StatusCodes.Status422UnprocessableEntity,
         RecipeResultStatus.Conflict => StatusCodes.Status409Conflict,
         _ => StatusCodes.Status400BadRequest,
     };
@@ -244,8 +261,14 @@ internal static class RecipeEndpoints
             return ApiResults.Error(StatusCodes.Status400BadRequest, RestoreModeMessage);
         }
 
-        var restored = await recipes.RestoreSamplesAsync(user.UserId, mode, cancellationToken);
-        return Results.Json(new { restoredCount = restored.Count, recipes = restored });
+        var result = await recipes.RestoreSamplesAsync(user.UserId, mode, cancellationToken);
+        if (result.Status != RecipeResultStatus.Ok)
+        {
+            return ApiResults.Error(RefusalStatus(result.Status), result.Error!);
+        }
+
+        var restored = result.Value!;
+        return Results.Json(new { restoredCount = restored.Count, recipes = restored, etags = ETags(result.Versions!) });
     }
 
     /// <summary>The mode from <c>{ "mode": "missing" | "reset" }</c>; null for anything else, including no mode.</summary>
@@ -280,6 +303,7 @@ internal static class RecipeEndpoints
             case RecipeResultStatus.PreconditionFailed:
                 return PreconditionFailed(context, result.Version!, result.Error!);
             case RecipeResultStatus.KeyReused:
+            case RecipeResultStatus.LimitReached:
                 return ApiResults.Error(StatusCodes.Status422UnprocessableEntity, result.Error!);
             default:
                 return ApiResults.Error(StatusCodes.Status400BadRequest, result.Error!);

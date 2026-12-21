@@ -65,6 +65,15 @@ public sealed class InMemoryRecipeRepository(string backend = StorageBackends.Lo
         return Task.FromResult(list);
     }
 
+    public async Task<IReadOnlyList<VersionedRecipe>> ListVersionedByUserAsync(string userId, CancellationToken cancellationToken) =>
+        (await ListByUserAsync(userId, cancellationToken)).Select(Versioned).ToList();
+
+    public Task<int> CountByUserAsync(string userId, CancellationToken cancellationToken)
+    {
+        ThrowIfFailing();
+        return Task.FromResult(_recipes.Keys.Count(k => k.UserId == userId));
+    }
+
     public Task<Recipe?> GetByIdAsync(string userId, string id, CancellationToken cancellationToken)
     {
         ThrowIfFailing();
@@ -139,10 +148,13 @@ public sealed class InMemoryRecipeRepository(string backend = StorageBackends.Lo
         }
     }
 
-    public Task<IReadOnlyList<Recipe>> AddRangeAsync(string userId, IReadOnlyList<Recipe> recipes, CancellationToken cancellationToken)
+    public Task<IReadOnlyList<VersionedRecipe>> AddRangeAsync(string userId, IReadOnlyList<Recipe> recipes, CancellationToken cancellationToken)
     {
         ThrowIfFailing();
         AddRangeCount++;
+
+        // Like the real stores: a batch too large for one save is refused whole.
+        RecipeBatchLimit.EnsureFits(recipes);
         lock (_gate)
         {
             var added = new List<(string, string)>();
@@ -160,7 +172,7 @@ public sealed class InMemoryRecipeRepository(string backend = StorageBackends.Lo
             }
         }
 
-        return Task.FromResult(recipes);
+        return Task.FromResult<IReadOnlyList<VersionedRecipe>>(recipes.Select(Versioned).ToList());
     }
 
     public int AddRangeIfAbsentCount { get; private set; }
@@ -175,6 +187,7 @@ public sealed class InMemoryRecipeRepository(string backend = StorageBackends.Lo
     {
         ThrowIfFailing();
         RequireOwner(userId, recipes);
+        RecipeBatchLimit.EnsureFits(recipes);
         lock (_gate)
         {
             AddRangeIfAbsentCount++;
@@ -200,12 +213,13 @@ public sealed class InMemoryRecipeRepository(string backend = StorageBackends.Lo
         }
     }
 
-    public Task<IReadOnlyList<Recipe>> GetManyAsync(string userId, IReadOnlyList<string> ids, CancellationToken cancellationToken)
+    public Task<IReadOnlyList<VersionedRecipe>> GetManyAsync(string userId, IReadOnlyList<string> ids, CancellationToken cancellationToken)
     {
         ThrowIfFailing();
-        IReadOnlyList<Recipe> found = ids.Distinct(StringComparer.Ordinal)
+        IReadOnlyList<VersionedRecipe> found = ids.Distinct(StringComparer.Ordinal)
             .Select(id => _recipes.GetValueOrDefault((userId, id)))
             .OfType<Recipe>()
+            .Select(Versioned)
             .ToList();
         return Task.FromResult(found);
     }
@@ -243,10 +257,11 @@ public sealed class InMemoryRecipeRepository(string backend = StorageBackends.Lo
         }
     }
 
-    public Task RestoreSamplesAsync(string userId, IReadOnlyList<Recipe> samples, CancellationToken cancellationToken)
+    public Task<IReadOnlyList<VersionedRecipe>> RestoreSamplesAsync(string userId, IReadOnlyList<Recipe> samples, CancellationToken cancellationToken)
     {
         ThrowIfFailing();
         RequireOwner(userId, samples);
+        RecipeBatchLimit.EnsureFits(samples);
         lock (_gate)
         {
             foreach (var sample in samples)
@@ -255,9 +270,11 @@ public sealed class InMemoryRecipeRepository(string backend = StorageBackends.Lo
             }
 
             _samplesMarkers.Add(userId);
-            return Task.CompletedTask;
+            return Task.FromResult<IReadOnlyList<VersionedRecipe>>(samples.Select(Versioned).ToList());
         }
     }
+
+    private static VersionedRecipe Versioned(Recipe recipe) => new(recipe, RecipeContentVersion.Of(recipe));
 
     private static void RequireOwner(string userId, IReadOnlyList<Recipe> recipes)
     {

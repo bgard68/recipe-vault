@@ -13,6 +13,13 @@ public sealed class RecipeService(IRecipeRepository repository, ISampleRecipeSou
     /// <summary>Entries past this many in one import are ignored, as in the original API.</summary>
     public const int MaxImportCount = 100;
 
+    /// <summary>
+    /// Most recipes one user can keep. A create, import or samples restore that would go past it
+    /// is refused whole (<see cref="RecipeResultStatus.LimitReached"/>); see <see cref="RecipeLimit"/>,
+    /// including why it is a soft cap under concurrent requests.
+    /// </summary>
+    public const int MaxRecipesPerUser = 1000;
+
     /// <summary>How many times an update is tried when other requests keep changing the recipe.</summary>
     public const int MaxUpdateAttempts = 3;
 
@@ -26,37 +33,48 @@ public sealed class RecipeService(IRecipeRepository repository, ISampleRecipeSou
 
     public string StorageBackend => repository.Backend;
 
-    public async Task<IReadOnlyList<Recipe>> ListAsync(string userId, RecipeQuery query, CancellationToken cancellationToken)
+    /// <summary>The user's recipes that match <paramref name="query"/>, each with its current version.</summary>
+    public async Task<IReadOnlyList<VersionedRecipe>> ListAsync(string userId, RecipeQuery query, CancellationToken cancellationToken)
     {
         // The list is the first thing a new account's client asks for, so the samples are added
         // here. The store's marker makes it once per account: deleting every sample does not
         // bring them back on the next list (restoring them is an explicit request).
         await repository.SeedSamplesOnceAsync(userId, StampedSamples(userId), cancellationToken);
-        var recipes = await repository.ListByUserAsync(userId, cancellationToken);
+        var recipes = await repository.ListVersionedByUserAsync(userId, cancellationToken);
         return query.Apply(recipes);
     }
 
     /// <summary>
-    /// Brings the original samples back and returns the ones that were written.
-    /// <see cref="SampleRestoreMode.Missing"/> re-adds only samples whose id the user no longer
-    /// has; <see cref="SampleRestoreMode.Reset"/> writes every sample, overwriting the user's
-    /// edits to them. Recipes that are not samples are never touched.
+    /// Brings the original samples back and returns the ones that were written, with their
+    /// versions. <see cref="SampleRestoreMode.Missing"/> re-adds only samples whose id the user no
+    /// longer has; <see cref="SampleRestoreMode.Reset"/> writes every sample, overwriting the
+    /// user's edits to them. Recipes that are not samples are never touched. Refused whole
+    /// (<see cref="RecipeResultStatus.LimitReached"/>) when the samples it would add back would
+    /// take the user past <see cref="MaxRecipesPerUser"/>.
     /// </summary>
-    public async Task<IReadOnlyList<Recipe>> RestoreSamplesAsync(
+    public async Task<RecipeResult<IReadOnlyList<Recipe>>> RestoreSamplesAsync(
         string userId,
         SampleRestoreMode mode,
         CancellationToken cancellationToken)
     {
         IReadOnlyList<Recipe> toRestore = StampedSamples(userId);
+
+        // Which samples the user still has: one read of the sample ids, not of every recipe.
+        var current = await repository.GetManyAsync(userId, toRestore.Select(r => r.Id).ToList(), cancellationToken);
+        var have = current.Select(r => r.Recipe.Id).ToHashSet(StringComparer.Ordinal);
         if (mode == SampleRestoreMode.Missing)
         {
-            var current = await repository.ListByUserAsync(userId, cancellationToken);
-            var have = current.Select(r => r.Id).ToHashSet(StringComparer.Ordinal);
             toRestore = toRestore.Where(r => !have.Contains(r.Id)).ToList();
         }
 
-        await repository.RestoreSamplesAsync(userId, toRestore, cancellationToken);
-        return toRestore;
+        var adding = toRestore.Count(r => !have.Contains(r.Id));
+        if (await RecipeLimit.WouldExceedAsync(repository, userId, adding, cancellationToken))
+        {
+            return RecipeResult<IReadOnlyList<Recipe>>.LimitReached(RecipeLimit.LimitReachedMessage);
+        }
+
+        var restored = await repository.RestoreSamplesAsync(userId, toRestore, cancellationToken);
+        return RecipeResult<IReadOnlyList<Recipe>>.Ok(restored.Recipes(), restored.VersionsById());
     }
 
     /// <summary>The user's copies of the samples, dated now so they read as new in the list.</summary>
@@ -79,6 +97,11 @@ public sealed class RecipeService(IRecipeRepository repository, ISampleRecipeSou
         if (draft.Status != RecipeResultStatus.Ok)
         {
             return draft;
+        }
+
+        if (await RecipeLimit.WouldExceedAsync(repository, userId, 1, cancellationToken))
+        {
+            return RecipeResult<Recipe>.LimitReached(RecipeLimit.LimitReachedMessage);
         }
 
         var stored = await repository.UpsertAsync(draft.Value!, cancellationToken);
@@ -230,9 +253,18 @@ public sealed class RecipeService(IRecipeRepository repository, ISampleRecipeSou
         }
 
         var toSave = drafts.Value!;
+        if (toSave.Count == 0)
+        {
+            return RecipeResult<IReadOnlyList<Recipe>>.Ok(toSave, new Dictionary<string, string>());
+        }
+
+        if (await RecipeLimit.WouldExceedAsync(repository, userId, toSave.Count, cancellationToken))
+        {
+            return RecipeResult<IReadOnlyList<Recipe>>.LimitReached(RecipeLimit.LimitReachedMessage);
+        }
 
         // One atomic save: a disconnect or store failure cannot leave half an import behind.
-        IReadOnlyList<Recipe> imported = toSave.Count == 0 ? toSave : await repository.AddRangeAsync(userId, toSave, cancellationToken);
-        return RecipeResult<IReadOnlyList<Recipe>>.Ok(imported);
+        var imported = await repository.AddRangeAsync(userId, toSave, cancellationToken);
+        return RecipeResult<IReadOnlyList<Recipe>>.Ok(imported.Recipes(), imported.VersionsById());
     }
 }

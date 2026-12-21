@@ -1,0 +1,35 @@
+namespace RecipeVault.Application.Recipes;
+
+/// <summary>
+/// The per-user recipe cap (<see cref="RecipeService.MaxRecipesPerUser"/>), checked before a
+/// create, an import or a samples restore writes. Shared by the plain and the keyed
+/// (Idempotency-Key) paths so they cannot drift apart.
+/// <para>
+/// A soft cap: the count and the write are two steps, not one transaction, so requests from the
+/// same user that run at the same moment can each pass the check and together go a little past
+/// the cap (by at most what those requests add). That is accepted: the cap exists to bound one
+/// account's storage and list size, not as an exact quota, and an exact one would need every
+/// write in the partition serialized through a counter document.
+/// </para>
+/// </summary>
+public static class RecipeLimit
+{
+    public const string LimitReachedMessage =
+        "You can keep up to 1,000 recipes. Delete some before adding more.";
+
+    /// <summary>True when adding <paramref name="adding"/> new recipes would take the user past the cap.</summary>
+    public static async Task<bool> WouldExceedAsync(
+        IRecipeRepository repository,
+        string userId,
+        int adding,
+        CancellationToken cancellationToken)
+    {
+        if (adding <= 0)
+        {
+            return false;
+        }
+
+        var count = await repository.CountByUserAsync(userId, cancellationToken);
+        return count + adding > RecipeService.MaxRecipesPerUser;
+    }
+}

@@ -32,6 +32,12 @@ public sealed class LocalFileRecipeRepository(string filePath) : IRecipeReposito
                 .ToList();
         }, cancellationToken);
 
+    public async Task<IReadOnlyList<VersionedRecipe>> ListVersionedByUserAsync(string userId, CancellationToken cancellationToken) =>
+        (await ListByUserAsync(userId, cancellationToken)).Select(Versioned).ToList();
+
+    public Task<int> CountByUserAsync(string userId, CancellationToken cancellationToken) =>
+        LockedAsync(async ct => (await ReadAllAsync(ct)).Count(r => r.UserId == userId), cancellationToken);
+
     public Task<Recipe?> GetByIdAsync(string userId, string id, CancellationToken cancellationToken) =>
         LockedAsync(async ct =>
         {
@@ -85,10 +91,13 @@ public sealed class LocalFileRecipeRepository(string filePath) : IRecipeReposito
             return ReplaceOutcome.Replaced(recipe, RecipeContentVersion.Of(recipe));
         }, cancellationToken);
 
-    public Task<IReadOnlyList<Recipe>> AddRangeAsync(string userId, IReadOnlyList<Recipe> recipes, CancellationToken cancellationToken)
+    public Task<IReadOnlyList<VersionedRecipe>> AddRangeAsync(string userId, IReadOnlyList<Recipe> recipes, CancellationToken cancellationToken)
     {
         RequireOwner(userId, recipes);
-        return LockedAsync<IReadOnlyList<Recipe>>(async ct =>
+
+        // The same size limit as the Cosmos batch, so both stores accept the same imports.
+        RecipeBatchLimit.EnsureFits(recipes);
+        return LockedAsync<IReadOnlyList<VersionedRecipe>>(async ct =>
         {
             var all = await ReadAllAsync(ct);
             if (recipes.Any(r => all.Exists(e => e.UserId == userId && e.Id == r.Id)))
@@ -99,7 +108,7 @@ public sealed class LocalFileRecipeRepository(string filePath) : IRecipeReposito
 
             all.InsertRange(0, recipes);
             await WriteAllAsync(all, ct);
-            return recipes;
+            return recipes.Select(Versioned).ToList();
         }, cancellationToken);
     }
 
@@ -109,6 +118,7 @@ public sealed class LocalFileRecipeRepository(string filePath) : IRecipeReposito
         CancellationToken cancellationToken)
     {
         RequireOwner(userId, recipes);
+        RecipeBatchLimit.EnsureFits(recipes);
         return LockedAsync<IReadOnlyList<VersionedRecipe>?>(async ct =>
         {
             var all = await ReadAllAsync(ct);
@@ -125,17 +135,18 @@ public sealed class LocalFileRecipeRepository(string filePath) : IRecipeReposito
                 await WriteAllAsync(all, ct);
             }
 
-            return recipes.Select(r => new VersionedRecipe(r, RecipeContentVersion.Of(r))).ToList();
+            return recipes.Select(Versioned).ToList();
         }, cancellationToken);
     }
 
-    public Task<IReadOnlyList<Recipe>> GetManyAsync(string userId, IReadOnlyList<string> ids, CancellationToken cancellationToken) =>
-        LockedAsync<IReadOnlyList<Recipe>>(async ct =>
+    public Task<IReadOnlyList<VersionedRecipe>> GetManyAsync(string userId, IReadOnlyList<string> ids, CancellationToken cancellationToken) =>
+        LockedAsync<IReadOnlyList<VersionedRecipe>>(async ct =>
         {
             var all = await ReadAllAsync(ct);
             return ids.Distinct(StringComparer.Ordinal)
                 .Select(id => all.FirstOrDefault(r => r.UserId == userId && r.Id == id))
                 .OfType<Recipe>()
+                .Select(Versioned)
                 .ToList();
         }, cancellationToken);
 
@@ -201,10 +212,11 @@ public sealed class LocalFileRecipeRepository(string filePath) : IRecipeReposito
     /// second, inside the lock. A crash in between leaves the restored recipes without a marker,
     /// and the next list then adds only samples that are still missing -- none -- and records it.
     /// </remarks>
-    public Task RestoreSamplesAsync(string userId, IReadOnlyList<Recipe> samples, CancellationToken cancellationToken)
+    public Task<IReadOnlyList<VersionedRecipe>> RestoreSamplesAsync(string userId, IReadOnlyList<Recipe> samples, CancellationToken cancellationToken)
     {
         RequireOwner(userId, samples);
-        return LockedAsync(async ct =>
+        RecipeBatchLimit.EnsureFits(samples);
+        return LockedAsync<IReadOnlyList<VersionedRecipe>>(async ct =>
         {
             var all = await ReadAllAsync(ct);
             foreach (var sample in samples)
@@ -231,11 +243,13 @@ public sealed class LocalFileRecipeRepository(string filePath) : IRecipeReposito
                 await _markers.WriteAsync(markers, ct);
             }
 
-            return true;
+            return samples.Select(Versioned).ToList();
         }, cancellationToken);
     }
 
     public void Dispose() => _lock.Dispose();
+
+    private static VersionedRecipe Versioned(Recipe recipe) => new(recipe, RecipeContentVersion.Of(recipe));
 
     private static void RequireOwner(string userId, IReadOnlyList<Recipe> recipes)
     {

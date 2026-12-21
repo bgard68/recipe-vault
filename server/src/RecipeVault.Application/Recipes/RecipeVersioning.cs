@@ -10,6 +10,28 @@ namespace RecipeVault.Application.Recipes;
 /// </summary>
 public sealed record VersionedRecipe(Recipe Recipe, string Version);
 
+/// <summary>Helpers for a list of <see cref="VersionedRecipe"/>.</summary>
+public static class VersionedRecipes
+{
+    public static IReadOnlyList<Recipe> Recipes(this IEnumerable<VersionedRecipe> recipes) =>
+        recipes.Select(v => v.Recipe).ToList();
+
+    /// <summary>
+    /// Each recipe's version by recipe id. Ids are unique per user in every store; should one
+    /// repeat anyway (a hand-edited local file), the last one listed wins rather than failing.
+    /// </summary>
+    public static IReadOnlyDictionary<string, string> VersionsById(this IEnumerable<VersionedRecipe> recipes)
+    {
+        var versions = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var recipe in recipes)
+        {
+            versions[recipe.Recipe.Id] = recipe.Version;
+        }
+
+        return versions;
+    }
+}
+
 public enum ReplaceStatus
 {
     Replaced,

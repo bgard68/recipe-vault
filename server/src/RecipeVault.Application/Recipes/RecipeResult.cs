@@ -20,6 +20,12 @@ public enum RecipeResultStatus
     /// HTTP 422 in the IETF idempotency-key draft. Nothing was written.
     /// </summary>
     KeyReused,
+
+    /// <summary>
+    /// The write would take the user past <see cref="RecipeService.MaxRecipesPerUser"/> recipes
+    /// (HTTP 422). Nothing was written.
+    /// </summary>
+    LimitReached,
 }
 
 /// <summary>
@@ -28,12 +34,18 @@ public enum RecipeResultStatus
 /// </summary>
 public sealed record RecipeResult<T>
 {
-    private RecipeResult(RecipeResultStatus status, T? value, string? error, string? version = null)
+    private RecipeResult(
+        RecipeResultStatus status,
+        T? value,
+        string? error,
+        string? version = null,
+        IReadOnlyDictionary<string, string>? versions = null)
     {
         Status = status;
         Value = value;
         Error = error;
         Version = version;
+        Versions = versions;
     }
 
     public RecipeResultStatus Status { get; }
@@ -49,9 +61,20 @@ public sealed record RecipeResult<T>
     /// </summary>
     public string? Version { get; }
 
+    /// <summary>
+    /// For a result about several recipes (an import, a samples restore): each saved recipe's
+    /// store version, by recipe id, in the same form as <see cref="Version"/>. Null otherwise.
+    /// </summary>
+    public IReadOnlyDictionary<string, string>? Versions { get; }
+
     public static RecipeResult<T> Ok(T value) => new(RecipeResultStatus.Ok, value, null);
 
     public static RecipeResult<T> Ok(T value, string version) => new(RecipeResultStatus.Ok, value, null, version);
+
+    public static RecipeResult<T> Ok(T value, IReadOnlyDictionary<string, string> versions) =>
+        new(RecipeResultStatus.Ok, value, null, versions: versions);
+
+    public static RecipeResult<T> LimitReached(string error) => new(RecipeResultStatus.LimitReached, default, error);
 
     public static RecipeResult<T> PreconditionFailed(string currentVersion, string error) =>
         new(RecipeResultStatus.PreconditionFailed, default, error, currentVersion);

@@ -98,7 +98,7 @@ public sealed class RecipeEndpointTests : IDisposable
 
         var body = await JsonOf(await _api.Client.GetAsync("/api/recipes"), HttpStatusCode.OK);
 
-        Assert.Equal(["storage", "user", "recipes"], Names(body));
+        Assert.Equal(["storage", "user", "recipes", "etags"], Names(body));
         Assert.Equal(Me, body.GetProperty("user").GetProperty("userId").GetString());
         Assert.Equal(["new", "old"], body.GetProperty("recipes").EnumerateArray().Select(r => r.GetProperty("id").GetString()));
     }
@@ -263,7 +263,7 @@ public sealed class RecipeEndpointTests : IDisposable
     {
         var body = await JsonOf(await SendJsonAsync(HttpMethod.Post, "/api/recipes/import", json), HttpStatusCode.Created);
 
-        Assert.Equal(["importedCount", "recipes"], Names(body));
+        Assert.Equal(["importedCount", "recipes", "etags"], Names(body));
         Assert.Equal(2, body.GetProperty("importedCount").GetInt32());
         Assert.Equal(["A", "B"], body.GetProperty("recipes").EnumerateArray().Select(r => r.GetProperty("title").GetString()));
         Assert.Equal(2, _api.Repository.All.Count);

@@ -24,8 +24,8 @@ public sealed class RecipeServiceSampleTests
 
     private string[] SampleIds => _catalog.ForUser("x").Select(r => r.Id).Order().ToArray();
 
-    private Task<IReadOnlyList<Recipe>> List(string userId) =>
-        _service.ListAsync(userId, RecipeQuery.None, CancellationToken.None);
+    private async Task<IReadOnlyList<Recipe>> List(string userId) =>
+        (await _service.ListAsync(userId, RecipeQuery.None, CancellationToken.None)).Recipes();
 
     [Fact]
     public void The_catalog_hands_out_copies_owned_by_the_user_and_the_originals_do_not_change()
@@ -104,7 +104,7 @@ public sealed class RecipeServiceSampleTests
 
         var restored = await _service.RestoreSamplesAsync("u", SampleRestoreMode.Missing, CancellationToken.None);
 
-        Assert.Equal(["seed-cookies"], restored.Select(r => r.Id));
+        Assert.Equal(["seed-cookies"], restored.Value!.Select(r => r.Id));
         var recipes = await List("u");
         Assert.Equal(SampleIds, recipes.Select(r => r.Id).Order());
         Assert.Equal("My shakshuka", recipes.Single(r => r.Id == "seed-shakshuka").Title);
@@ -119,7 +119,7 @@ public sealed class RecipeServiceSampleTests
 
         var restored = await _service.RestoreSamplesAsync("u", SampleRestoreMode.Reset, CancellationToken.None);
 
-        Assert.Equal(SampleIds, restored.Select(r => r.Id).Order());
+        Assert.Equal(SampleIds, restored.Value!.Select(r => r.Id).Order());
         var recipes = await List("u");
         Assert.Equal(original, recipes.Single(r => r.Id == "seed-shakshuka"));
         Assert.Equal(SampleIds, recipes.Select(r => r.Id).Order());

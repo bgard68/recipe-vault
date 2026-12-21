@@ -113,7 +113,7 @@ public sealed class LocalFileRecipeRepositoryTests : IDisposable
         using (var store = new LocalFileRecipeRepository(DataFile))
         {
             var batch = Enumerable.Range(1, 3).Select(i => InMemoryRecipeRepository.Sample("u", $"r-{i}")).ToList();
-            Assert.Equal(batch, await store.AddRangeAsync("u", batch, CancellationToken.None));
+            Assert.Equal(batch, (await store.AddRangeAsync("u", batch, CancellationToken.None)).Recipes());
         }
 
         using var reopened = new LocalFileRecipeRepository(DataFile);

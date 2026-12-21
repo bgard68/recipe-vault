@@ -48,6 +48,11 @@ internal static class RecipeInputMapper
     /// <summary>
     /// JavaScript's <c>Number(value)</c> for the cases that matter: null is 0, booleans are 0/1,
     /// numeric strings parse (blank is 0). Anything else is null, which keeps the default.
+    /// A non-finite result ("NaN", "Infinity", "-Infinity", or a value too large for a double,
+    /// such as 1e999, as a string or a JSON number) is null too: the builder treats a non-finite
+    /// number exactly like a missing one (<see cref="NumberRange.Normalize"/>), so nothing stored
+    /// changes, and a non-finite double must never reach the Idempotency-Key request hash, whose
+    /// JSON serializer throws on one.
     /// </summary>
     private static double? Number(JsonElement o, string name)
     {
@@ -56,14 +61,15 @@ internal static class RecipeInputMapper
             return null;
         }
 
-        return value.ValueKind switch
+        var number = value.ValueKind switch
         {
-            JsonValueKind.Number => value.TryGetDouble(out var number) ? number : null,
+            JsonValueKind.Number => value.TryGetDouble(out var parsed) ? parsed : (double?)null,
             JsonValueKind.String => ParseNumber(value.GetString()!),
             JsonValueKind.Null or JsonValueKind.False => 0,
             JsonValueKind.True => 1,
             _ => null,
         };
+        return number is { } finite && double.IsFinite(finite) ? finite : null;
     }
 
     private static double? ParseNumber(string text)

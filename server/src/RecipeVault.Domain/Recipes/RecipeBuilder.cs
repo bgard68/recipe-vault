@@ -53,7 +53,9 @@ public static class RecipeBuilder
             CreatedAt: existing?.CreatedAt ?? timestamp,
             UpdatedAt: timestamp);
 
-        return RecipeBuildResult.Valid(recipe);
+        return RecipeTextLimits.FirstViolation(input, recipe) is { } tooLong
+            ? RecipeBuildResult.Invalid(tooLong)
+            : RecipeBuildResult.Valid(recipe);
     }
 
     private static string Pick(string? sent, IReadOnlySet<string> allowed, string? existing, string fallback) =>

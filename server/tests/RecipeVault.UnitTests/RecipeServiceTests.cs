@@ -114,7 +114,7 @@ public sealed class RecipeServiceTests
         _repository.Add(InMemoryRecipeRepository.Sample("other", "d", "Pancakes"));
 
         async Task<string[]> Titles(RecipeQuery q) =>
-            (await _service.ListAsync("u", q, CancellationToken.None)).Select(r => r.Title).Order().ToArray();
+            (await _service.ListAsync("u", q, CancellationToken.None)).Select(r => r.Recipe.Title).Order().ToArray();
 
         Assert.Equal(["Chili", "Pancakes", "Salad"], await Titles(RecipeQuery.None));
         Assert.Equal(["Chili", "Pancakes", "Salad"], await Titles(new RecipeQuery(Category: "All")));

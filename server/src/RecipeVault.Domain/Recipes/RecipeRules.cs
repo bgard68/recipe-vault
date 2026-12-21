@@ -21,6 +21,27 @@ public static class RecipeRules
     /// <summary>Longest accepted imageUrl/sourceUrl, in UTF-16 code units (as JavaScript counts).</summary>
     public const int MaxUrlLength = 2048;
 
+    // Text limits, in UTF-16 code units (as JavaScript counts), checked after trimming. With the
+    // per-user recipe cap they bound what one account can store and how large its list can get.
+    // Every sample recipe (Samples/sample-recipes.json, src/data/seedRecipes.ts) is well inside them.
+    public const int MaxTitleLength = 200;
+    public const int MaxDescriptionLength = 2000;
+
+    /// <summary>
+    /// Longest notes. Larger than the other text fields because an import may carry one recipe
+    /// larger than the 64 KiB single-recipe body (pinned by BodyLimitTests, whose import has
+    /// 100 KiB of notes).
+    /// </summary>
+    public const int MaxNotesLength = 100 * 1024;
+
+    public const int MaxTagLength = 50;
+    public const int MaxStepLength = 2000;
+    public const int MaxSteps = 100;
+    public const int MaxIngredients = 200;
+
+    /// <summary>Longest ingredient amount, unit, item or id.</summary>
+    public const int MaxIngredientFieldLength = 300;
+
     public const string TitleRequiredMessage = "Recipe title is required.";
 
     public static readonly NumberRange PrepTime = new(Default: 10, Min: 0, Max: 1440);

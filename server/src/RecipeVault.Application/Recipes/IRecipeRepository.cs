@@ -14,6 +14,15 @@ public interface IRecipeRepository
     /// <summary>The user's recipes, most recently updated first.</summary>
     Task<IReadOnlyList<Recipe>> ListByUserAsync(string userId, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// As <see cref="ListByUserAsync"/>, each with its current version: the same version
+    /// <see cref="GetForUpdateAsync"/> gives for that recipe.
+    /// </summary>
+    Task<IReadOnlyList<VersionedRecipe>> ListVersionedByUserAsync(string userId, CancellationToken cancellationToken);
+
+    /// <summary>How many recipes the user has (not counting the store's own marker or key records).</summary>
+    Task<int> CountByUserAsync(string userId, CancellationToken cancellationToken);
+
     Task<Recipe?> GetByIdAsync(string userId, string id, CancellationToken cancellationToken);
 
     /// <summary>
@@ -33,10 +42,11 @@ public interface IRecipeRepository
     Task<ReplaceOutcome> ReplaceAsync(Recipe recipe, string version, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Saves new recipes, all owned by <paramref name="userId"/>, atomically: all of them or none.
-    /// At most <see cref="RecipeService.MaxImportCount"/> per call.
+    /// Saves new recipes, all owned by <paramref name="userId"/>, atomically: all of them or none,
+    /// and returns them with their versions. At most <see cref="RecipeService.MaxImportCount"/>
+    /// per call. A batch too large to save in one step is refused whole, with nothing written.
     /// </summary>
-    Task<IReadOnlyList<Recipe>> AddRangeAsync(string userId, IReadOnlyList<Recipe> recipes, CancellationToken cancellationToken);
+    Task<IReadOnlyList<VersionedRecipe>> AddRangeAsync(string userId, IReadOnlyList<Recipe> recipes, CancellationToken cancellationToken);
 
     /// <summary>
     /// Saves new recipes, all owned by <paramref name="userId"/>, atomically and only if none of
@@ -48,10 +58,11 @@ public interface IRecipeRepository
     Task<IReadOnlyList<VersionedRecipe>?> AddRangeIfAbsentAsync(string userId, IReadOnlyList<Recipe> recipes, CancellationToken cancellationToken);
 
     /// <summary>
-    /// The user's recipes with the given ids, in the order of <paramref name="ids"/>; ids the user
-    /// no longer has are left out. At most <see cref="RecipeService.MaxImportCount"/> ids.
+    /// The user's recipes with the given ids, with their versions, in the order of
+    /// <paramref name="ids"/>; ids the user no longer has are left out. At most
+    /// <see cref="RecipeService.MaxImportCount"/> ids.
     /// </summary>
-    Task<IReadOnlyList<Recipe>> GetManyAsync(string userId, IReadOnlyList<string> ids, CancellationToken cancellationToken);
+    Task<IReadOnlyList<VersionedRecipe>> GetManyAsync(string userId, IReadOnlyList<string> ids, CancellationToken cancellationToken);
 
     /// <summary>False when the user has no recipe with that id.</summary>
     Task<bool> DeleteAsync(string userId, string id, CancellationToken cancellationToken);
@@ -73,9 +84,9 @@ public interface IRecipeRepository
 
     /// <summary>
     /// Inserts or replaces the given samples, all owned by <paramref name="userId"/>, and records
-    /// the user's "samples added" marker, atomically.
+    /// the user's "samples added" marker, atomically; returns the samples with their versions.
     /// </summary>
-    Task RestoreSamplesAsync(string userId, IReadOnlyList<Recipe> samples, CancellationToken cancellationToken);
+    Task<IReadOnlyList<VersionedRecipe>> RestoreSamplesAsync(string userId, IReadOnlyList<Recipe> samples, CancellationToken cancellationToken);
 }
 
 /// <summary>The storage names reported to the frontend (health, auth status, recipe list).</summary>

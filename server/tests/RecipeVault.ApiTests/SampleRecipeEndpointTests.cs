@@ -127,7 +127,7 @@ public sealed class SampleRecipeEndpointTests : IDisposable
 
         var body = await JsonOf(await RestoreAsync(_api, "{\"mode\":\"missing\"}"), HttpStatusCode.OK);
 
-        Assert.Equal(["restoredCount", "recipes"], body.EnumerateObject().Select(p => p.Name));
+        Assert.Equal(["restoredCount", "recipes", "etags"], body.EnumerateObject().Select(p => p.Name));
         Assert.Equal(1, body.GetProperty("restoredCount").GetInt32());
         var restored = Assert.Single(body.GetProperty("recipes").EnumerateArray());
         Assert.Equal(("seed-b", Me), (restored.GetProperty("id").GetString(), restored.GetProperty("userId").GetString()));

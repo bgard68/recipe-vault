@@ -94,7 +94,7 @@ public sealed class LocalFileIdempotencyTests : IDisposable
         Assert.NotNull(first);
         Assert.False(string.IsNullOrEmpty(Assert.Single(first).Version));
         Assert.Null(again);
-        Assert.Equal(["r-1"], (await repository.GetManyAsync(User, ["r-1", "r-2"], None)).Select(r => r.Id));
+        Assert.Equal(["r-1"], (await repository.GetManyAsync(User, ["r-1", "r-2"], None)).Select(r => r.Recipe.Id));
     }
 
     [Fact]

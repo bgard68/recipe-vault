@@ -194,7 +194,7 @@ public sealed class CosmosIdempotencyTests(CosmosEmulatorFixture fixture)
 
         var found = await repository.GetManyAsync(userId, ["b", "missing", record.Id, "a"], None);
 
-        Assert.Equal(["b", "a"], found.Select(r => r.Id));
+        Assert.Equal(["b", "a"], found.Select(r => r.Recipe.Id));
     }
 
     [Fact]

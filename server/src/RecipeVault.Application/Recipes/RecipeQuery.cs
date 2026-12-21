@@ -10,24 +10,25 @@ public sealed record RecipeQuery(string? Search = null, string? Category = null,
 {
     public static RecipeQuery None { get; } = new();
 
-    public IReadOnlyList<Recipe> Apply(IEnumerable<Recipe> recipes)
+    /// <summary>The recipes that match, in the order given, each keeping its version.</summary>
+    public IReadOnlyList<VersionedRecipe> Apply(IEnumerable<VersionedRecipe> recipes)
     {
         var category = Category?.Trim();
         var search = Search?.Trim().ToLowerInvariant();
 
         if (!string.IsNullOrEmpty(category) && category != "All")
         {
-            recipes = recipes.Where(r => r.Category == category);
+            recipes = recipes.Where(r => r.Recipe.Category == category);
         }
 
         if (FavoritesOnly)
         {
-            recipes = recipes.Where(r => r.Favorite);
+            recipes = recipes.Where(r => r.Recipe.Favorite);
         }
 
         if (!string.IsNullOrEmpty(search))
         {
-            recipes = recipes.Where(r => Matches(r, search));
+            recipes = recipes.Where(r => Matches(r.Recipe, search));
         }
 
         return recipes.ToList();

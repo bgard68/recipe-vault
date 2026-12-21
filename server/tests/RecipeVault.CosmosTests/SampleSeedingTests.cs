@@ -206,13 +206,13 @@ public sealed class SampleSeedingTests(CosmosEmulatorFixture fixture)
 
         var restoredMissing = await service.RestoreSamplesAsync(userId, SampleRestoreMode.Missing, None);
 
-        Assert.Equal([deleted.Id], restoredMissing.Select(r => r.Id));
+        Assert.Equal([deleted.Id], restoredMissing.Value!.Select(r => r.Id));
         Assert.Equal(deleted.Title, (await repository.GetByIdAsync(userId, deleted.Id, None))!.Title);
         Assert.Equal("My version", (await repository.GetByIdAsync(userId, edited.Id, None))!.Title);
 
         var restoredAll = await service.RestoreSamplesAsync(userId, SampleRestoreMode.Reset, None);
 
-        Assert.Equal(CatalogIds(userId), Ids(restoredAll));
+        Assert.Equal(CatalogIds(userId), Ids(restoredAll.Value!));
         Assert.Equal(edited.Title, (await repository.GetByIdAsync(userId, edited.Id, None))!.Title);
         var listed = await repository.ListByUserAsync(userId, None);
         Assert.Equal(CatalogIds(userId).Append("mine").Order(StringComparer.Ordinal), Ids(listed));
