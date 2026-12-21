@@ -1,4 +1,4 @@
-import { Plus, Star, Trash2, X } from 'lucide-react';
+import { Star, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   RECIPE_CATEGORIES,
@@ -10,8 +10,11 @@ import {
   type RecipeInput,
 } from '../types/recipe';
 import { useDialogFocus } from '../hooks/useDialogFocus';
+import { buildRecipeInput } from '../utils/buildRecipeInput';
+import { emptyIngredient } from '../utils/emptyIngredient';
 import { formSaveErrorMessage, reportError } from '../utils/errors';
-import { makeId, parseIngredientLine } from '../utils/format';
+import { IngredientEditor } from './IngredientEditor';
+import { StepsEditor } from './StepsEditor';
 
 interface RecipeFormModalProps {
   initial?: Recipe | null;
@@ -19,13 +22,6 @@ interface RecipeFormModalProps {
   onCancel: () => void;
   onSubmit: (input: RecipeInput) => Promise<void>;
 }
-
-const emptyIngredient = (): Ingredient => ({
-  id: makeId('ing'),
-  amount: '',
-  unit: '',
-  item: '',
-});
 
 export function RecipeFormModal({
   initial,
@@ -54,8 +50,6 @@ export function RecipeFormModal({
   const [steps, setSteps] = useState<string[]>(
     initial?.steps.length ? initial.steps : ['']
   );
-  const [bulkMode, setBulkMode] = useState(false);
-  const [bulkText, setBulkText] = useState('');
   const [error, setError] = useState('');
 
   // Every way out of the form goes through here. While a save is in flight the form stays
@@ -83,28 +77,6 @@ export function RecipeFormModal({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [requestClose]);
 
-  const updateIngredient = (id: string, field: keyof Omit<Ingredient, 'id'>, value: string) => {
-    setIngredients((prev) =>
-      prev.map((ing) => (ing.id === id ? { ...ing, [field]: value } : ing))
-    );
-  };
-
-  const applyBulkIngredients = () => {
-    const lines = bulkText
-      .split('\n')
-      .map((l) => l.trim())
-      .filter(Boolean);
-    if (lines.length === 0) return;
-
-    const parsed = lines.map((line) => parseIngredientLine(line, makeId('ing')));
-    setIngredients((prev) => {
-      const existing = prev.filter((i) => i.item.trim());
-      return [...existing, ...parsed];
-    });
-    setBulkText('');
-    setBulkMode(false);
-  };
-
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (!title.trim()) {
@@ -113,43 +85,26 @@ export function RecipeFormModal({
     }
     setError('');
 
-    const cleanIngredients = ingredients
-      .map((i) => ({
-        id: i.id,
-        amount: i.amount.trim(),
-        unit: i.unit.trim(),
-        item: i.item.trim(),
-      }))
-      .filter((i) => i.item.length > 0);
-
-    const cleanSteps = steps.map((s) => s.trim()).filter(Boolean);
-    const cleanTags = Array.from(
-      new Set(
-        tagsInput
-          .split(',')
-          .map((t) => t.trim().toLowerCase())
-          .filter(Boolean)
-      )
-    );
-
     try {
-      await onSubmit({
-        title: title.trim(),
-        description: description.trim(),
-        category,
-        difficulty,
-        prepTime: Math.max(0, Number(prepTime) || 0),
-        cookTime: Math.max(0, Number(cookTime) || 0),
-        servings: Math.max(1, Number(servings) || 1),
-        rating,
-        favorite,
-        tags: cleanTags,
-        ingredients: cleanIngredients,
-        steps: cleanSteps,
-        notes: notes.trim(),
-        imageUrl: imageUrl.trim() || undefined,
-        sourceUrl: sourceUrl.trim() || undefined,
-      });
+      await onSubmit(
+        buildRecipeInput({
+          title,
+          description,
+          category,
+          difficulty,
+          prepTime,
+          cookTime,
+          servings,
+          rating,
+          favorite,
+          tagsInput,
+          imageUrl,
+          sourceUrl,
+          notes,
+          ingredients,
+          steps,
+        })
+      );
     } catch (err) {
       reportError('Save recipe', err);
       // A new recipe still being saved (409) keeps the form open with a "press Save again"
@@ -345,128 +300,9 @@ export function RecipeFormModal({
             <span>Mark as favorite</span>
           </label>
 
-          <section className="form-section">
-            <div className="section-heading">
-              <h3>Ingredients</h3>
-              <button
-                type="button"
-                className="text-link"
-                onClick={() => setBulkMode((v) => !v)}
-              >
-                {bulkMode ? 'Cancel paste' : 'Quick paste list'}
-              </button>
-            </div>
+          <IngredientEditor ingredients={ingredients} setIngredients={setIngredients} />
 
-            {bulkMode && (
-              <div className="bulk-paste-box">
-                <textarea
-                  name="bulkIngredients"
-                  rows={4}
-                  value={bulkText}
-                  onChange={(e) => setBulkText(e.target.value)}
-                  placeholder={'Paste one ingredient per line:\n2 tbsp olive oil\n1/2 cup grated parmesan\n3 cloves garlic, minced'}
-                />
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={applyBulkIngredients}
-                >
-                  Parse &amp; Append
-                </button>
-              </div>
-            )}
-
-            <div className="dynamic-list">
-              {ingredients.map((ing) => (
-                <div key={ing.id} className="ingredient-edit-row">
-                  <input
-                    name="ingredientAmount"
-                    type="text"
-                    placeholder="Qty"
-                    value={ing.amount}
-                    onChange={(e) => updateIngredient(ing.id, 'amount', e.target.value)}
-                    aria-label="Quantity"
-                  />
-                  <input
-                    name="ingredientUnit"
-                    type="text"
-                    placeholder="Unit"
-                    value={ing.unit}
-                    onChange={(e) => updateIngredient(ing.id, 'unit', e.target.value)}
-                    aria-label="Unit"
-                  />
-                  <input
-                    name="ingredientItem"
-                    type="text"
-                    placeholder="Ingredient name"
-                    value={ing.item}
-                    onChange={(e) => updateIngredient(ing.id, 'item', e.target.value)}
-                    aria-label="Ingredient"
-                  />
-                  <button
-                    type="button"
-                    className="icon-btn"
-                    aria-label="Remove ingredient"
-                    onClick={() =>
-                      setIngredients((prev) =>
-                        prev.length > 1 ? prev.filter((i) => i.id !== ing.id) : [emptyIngredient()]
-                      )
-                    }
-                  >
-                    <Trash2 size={16} />
-                  </button>
-                </div>
-              ))}
-            </div>
-            <button
-              type="button"
-              className="btn btn-ghost small"
-              onClick={() => setIngredients((prev) => [...prev, emptyIngredient()])}
-            >
-              <Plus size={15} /> Add ingredient
-            </button>
-          </section>
-
-          <section className="form-section">
-            <h3>Directions</h3>
-            <div className="dynamic-list">
-              {steps.map((step, index) => (
-                <div key={index} className="step-edit-row">
-                  <span className="step-edit-num">{index + 1}</span>
-                  <textarea
-                    name="step"
-                    rows={2}
-                    placeholder={`Step ${index + 1}...`}
-                    value={step}
-                    onChange={(e) =>
-                      setSteps((prev) =>
-                        prev.map((s, i) => (i === index ? e.target.value : s))
-                      )
-                    }
-                  />
-                  <button
-                    type="button"
-                    className="icon-btn"
-                    aria-label={`Remove step ${index + 1}`}
-                    onClick={() =>
-                      setSteps((prev) =>
-                        prev.length > 1 ? prev.filter((_, i) => i !== index) : ['']
-                      )
-                    }
-                  >
-                    <Trash2 size={16} />
-                  </button>
-                </div>
-              ))}
-            </div>
-            <button
-              type="button"
-              className="btn btn-ghost small"
-              onClick={() => setSteps((prev) => [...prev, ''])}
-            >
-              <Plus size={15} /> Add step
-            </button>
-          </section>
+          <StepsEditor steps={steps} setSteps={setSteps} />
 
           <label className="field span-2">
             <span>Chef&apos;s Notes</span>
