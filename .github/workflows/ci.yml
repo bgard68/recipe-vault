@@ -142,13 +142,33 @@ jobs:
         run: dotnet test server/RecipeVault.slnx --no-build -c Release
 
   cosmos:
-    name: API Cosmos DB tests (emulator)
+    name: API Cosmos DB tests (emulator, ${{ matrix.suite.name }})
     # Not in Deploy web's gate: the website does not use this code. github.workflow is the
     # caller's name when this file runs as a reusable workflow.
     if: github.workflow != 'Deploy web'
     runs-on: ubuntu-latest
     # Five batches, each waiting for a fresh emulator to boot (about 1-2 minutes each).
     timeout-minutes: 40
+    # Two checks from the same steps. "blocking" runs every emulator test except the two marked
+    # EmulatorLargeBatch and gates Deploy API. "large batch, non-blocking" runs just those two and
+    # cannot fail the workflow: the emulator cuts off their large batches on GitHub's runners now
+    # and then, and the owner chose (2026-12-21) not to let that block a deploy. Its result and
+    # logs are still reported on every run. See server/tests/RecipeVault.CosmosTests/EmulatorLargeBatch.cs.
+    continue-on-error: ${{ matrix.suite.non-blocking }}
+    strategy:
+      fail-fast: false
+      matrix:
+        suite:
+          - name: blocking
+            exclude: EmulatorLargeBatch!=true
+            only: ''
+            non-blocking: false
+            logs: cosmos-test-logs
+          - name: large batch, non-blocking
+            exclude: ''
+            only: EmulatorLargeBatch=true
+            non-blocking: true
+            logs: cosmos-test-logs-large-batch
     env:
       COSMOS_EMULATOR_ENDPOINT: https://localhost:8081
     steps:
@@ -188,6 +208,8 @@ jobs:
         run: bash scripts/cosmos-tests-in-batches.sh
         env:
           COSMOS_TEST_LOG_DIR: cosmos-test-logs
+          COSMOS_TEST_EXCLUDE: ${{ matrix.suite.exclude }}
+          COSMOS_TEST_ONLY: ${{ matrix.suite.only }}
 
       # Every batch's test log (each test in order, with result and time), .trx and emulator log,
       # kept for every run, passed or failed, so a failure can always be traced afterwards.
@@ -195,7 +217,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: cosmos-test-logs
+          name: ${{ matrix.suite.logs }}
           path: cosmos-test-logs/
           retention-days: 90
           if-no-files-found: warn

@@ -17,6 +17,11 @@
 # COSMOS_EMULATOR_DOCKER_ARGS, optional, adds docker run options: locally, "--cpus 4 --memory 16g"
 # gives the emulator what a GitHub runner has.
 #
+# Which tests: every emulator test by default. COSMOS_TEST_EXCLUDE, a test filter clause such as
+# "EmulatorLargeBatch!=true", is added to every batch (CI's blocking check leaves out the tests
+# marked EmulatorLargeBatch; see EmulatorLargeBatch.cs). COSMOS_TEST_ONLY, a clause such as
+# "EmulatorLargeBatch=true", instead runs just those tests as one batch, which must run at least one.
+#
 # Logs are kept, never deleted: each run writes cosmos-test-logs/<UTC time>/ (gitignored; CI uploads
 # it). Per batch: <n>-<batch>.log, the test output listing every test in the order it ran with its
 # result and time; <n>-<batch>.trx, the same with each test's start and end time; and
@@ -76,7 +81,8 @@ emulator_evidence() {
 # Runs one filter against a fresh emulator; prints "<total> <exit code>". Keeps all its logs.
 run_batch() {
   local number="$1" name="$2" filter="$3" base status total
-  base="$number-${name// /+}"
+  # Letters and digits only: the trx logger rejects a file name with "=" in it, and then no test runs.
+  base="$number-${name//[^A-Za-z0-9]/+}"
   echo "==> Batch: $name (logs: $LOG_DIR/$base.*)" >&2
   start_emulator
   # The fixture waits up to about 3 minutes for the emulator to accept requests.
@@ -103,7 +109,22 @@ run_batch() {
 
 failed=0
 sum=0
-rest="Category=CosmosEmulator"
+
+if [ -n "${COSMOS_TEST_ONLY:-}" ]; then
+  read -r total status < <(run_batch 1 "only $COSMOS_TEST_ONLY" "Category=CosmosEmulator&($COSMOS_TEST_ONLY)")
+  echo "    only $COSMOS_TEST_ONLY: $total tests, exit $status"
+  if [ "$total" -eq 0 ]; then
+    echo "::error::'$COSMOS_TEST_ONLY' selected no tests; was the trait renamed?"
+    failed=1
+  fi
+  [ "$status" -eq 0 ] || failed=1
+  echo "==> $total Cosmos DB emulator tests ran in total"
+  echo "==> Logs kept in $LOG_DIR"
+  exit "$failed"
+fi
+
+exclude="${COSMOS_TEST_EXCLUDE:+&($COSMOS_TEST_EXCLUDE)}"
+rest="Category=CosmosEmulator$exclude"
 for batch in "${BATCHES[@]}"; do
   filter=""
   for class in $batch; do
@@ -111,7 +132,7 @@ for batch in "${BATCHES[@]}"; do
     rest="$rest&FullyQualifiedName!~$NAMESPACE.$class."
   done
   batch_number=$((batch_number + 1))
-  read -r total status < <(run_batch "$batch_number" "$batch" "Category=CosmosEmulator&($filter)")
+  read -r total status < <(run_batch "$batch_number" "$batch" "Category=CosmosEmulator$exclude&($filter)")
   echo "    $batch: $total tests, exit $status"
   if [ "$total" -eq 0 ]; then
     echo "::error::Batch '$batch' ran no tests; was a test class renamed?"

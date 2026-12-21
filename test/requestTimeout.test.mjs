@@ -219,8 +219,17 @@ test('the sign-in wake-up wait is untouched: it still waits out a cold start pas
 
 test('the virtual-time stand-in aborts like the real AbortSignal.timeout', async () => {
   // Real timers here: waits for the real signal's abort event, however long that takes.
+  // AbortSignal.timeout's timer does not keep Node's event loop alive (checked on Node 24: a
+  // script that only waits on one exits without the abort firing), so the test runner could see
+  // an empty loop and cancel the test before the signal aborts. This interval holds the loop open
+  // until it does; it is cleared either way.
   const real = AbortSignal.timeout(0);
-  await new Promise((resolve) => real.addEventListener('abort', resolve, { once: true }));
+  const keepAlive = setInterval(() => {}, 1000);
+  try {
+    await new Promise((resolve) => real.addEventListener('abort', resolve, { once: true }));
+  } finally {
+    clearInterval(keepAlive);
+  }
   assert.ok(real.reason instanceof DOMException);
   assert.equal(timeoutReason().name, real.reason.name);
   assert.equal(timeoutReason().message, real.reason.message);

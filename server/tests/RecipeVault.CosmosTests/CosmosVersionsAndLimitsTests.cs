@@ -93,6 +93,7 @@ public sealed class CosmosVersionsAndLimitsTests(CosmosEmulatorFixture fixture)
     }
 
     [Fact]
+    [Trait(EmulatorLargeBatch.Trait, EmulatorLargeBatch.Value)]
     public async Task The_cap_holds_on_create_import_restore_and_keyed_writes()
     {
         var repository = fixture.Repository();
@@ -185,6 +186,7 @@ public sealed class CosmosVersionsAndLimitsTests(CosmosEmulatorFixture fixture)
     /// from some other emulator fault.
     /// </summary>
     [Fact]
+    [Trait(EmulatorLargeBatch.Trait, EmulatorLargeBatch.Value)]
     public async Task A_batch_just_under_the_size_limit_is_accepted_and_saved_whole()
     {
         const int count = 90;

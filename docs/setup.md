@@ -301,6 +301,8 @@ The `cosmos` job does the same thing automatically, so there's nothing to set up
 2. It runs `scripts/cosmos-tests-in-batches.sh`, which runs the tests in batches, each against a freshly started emulator with that key.
 3. It uploads every batch's logs as the `cosmos-test-logs` artifact, whether the run passed or failed: each test in order with its result and time, a `.trx`, and the emulator's own log. They are kept for 90 days.
 
+It runs as two checks. **Blocking** runs every emulator test except two marked `EmulatorLargeBatch`, and gates Deploy API. **Large batch, non-blocking** runs just those two (the recipe cap holding through every save path, and a batch just under our size limit fitting under Cosmos's 2 MB); it reports its result and logs (`cosmos-test-logs-large-batch`) but cannot fail the run. The emulator cuts off their large batches on GitHub's runners now and then (7 failures in 6 of 20 soak runs, December 2026), so the owner chose not to let that block a deploy. The same rules are also checked, without the emulator, by tests that do block (`RecipeLimitTests`, `RecipeLimitEndpointTests`, `RecipeBatchLimitTests`).
+
 The key is thrown away when the run ends. No repository secret is needed. Deploy API waits for this job; Deploy web doesn't run it.
 
 The same script runs locally (Docker needed) and keeps its logs in `cosmos-test-logs/<time>/`, which git ignores. Nothing deletes them; remove the folder yourself when you no longer need it.
