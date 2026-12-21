@@ -4,6 +4,7 @@ using System.Net.Security;
 using Microsoft.Azure.Cosmos;
 using RecipeVault.Infrastructure;
 using RecipeVault.Infrastructure.Cosmos;
+using RecipeVault.Tests;
 using Xunit;
 
 namespace RecipeVault.CosmosTests;
@@ -236,23 +237,40 @@ public sealed class CosmosEmulatorFixture : IAsyncLifetime
             // TTL on, nothing expiring by default (-1), as deployed: only documents with their own
             // ttl -- the Idempotency-Key records -- expire.
             DefaultTimeToLive = -1,
-            IndexingPolicy = new IndexingPolicy
-            {
-                IndexingMode = IndexingMode.Consistent,
-                Automatic = true,
-            },
+            IndexingPolicy = DeployedIndexingPolicy(),
         };
-        properties.IndexingPolicy.IncludedPaths.Add(new IncludedPath { Path = "/*" });
-        foreach (var path in ExcludedPaths)
-        {
-            properties.IndexingPolicy.ExcludedPaths.Add(new ExcludedPath { Path = path });
-        }
-
         return properties;
     }
 
-    /// <summary>infra/main.bicep leaves these out of the index.</summary>
-    private static readonly string[] ExcludedPaths = ["/steps/*", "/notes/?"];
+    /// <summary>
+    /// The policy infra/main.bicep deploys, read from the same file
+    /// (infra/cosmos-indexing-policy.json), so the emulator runs every query against the real index.
+    /// </summary>
+    private static IndexingPolicy DeployedIndexingPolicy()
+    {
+        var file = CosmosIndexingPolicyFile.Load();
+        var policy = new IndexingPolicy
+        {
+            IndexingMode = file.IndexingMode switch
+            {
+                "consistent" => IndexingMode.Consistent,
+                "none" => IndexingMode.None,
+                _ => throw new InvalidDataException($"Unknown indexingMode '{file.IndexingMode}' in {CosmosIndexingPolicyFile.FilePath()}."),
+            },
+            Automatic = file.Automatic,
+        };
+        foreach (var path in file.IncludedPaths)
+        {
+            policy.IncludedPaths.Add(new IncludedPath { Path = path });
+        }
+
+        foreach (var path in file.ExcludedPaths)
+        {
+            policy.ExcludedPaths.Add(new ExcludedPath { Path = path });
+        }
+
+        return policy;
+    }
 }
 
 /// <summary>Every Cosmos test class joins this collection, so they share one emulator database.</summary>

@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Time.Testing;
 using RecipeVault.Application.Idempotency;
+using RecipeVault.Application.Recipes;
 using RecipeVault.Infrastructure.LocalFile;
 using RecipeVault.Tests;
 using Xunit;
@@ -110,6 +111,6 @@ public sealed class LocalFileIdempotencyTests : IDisposable
 
         Assert.False(first.Replayed);
         Assert.True(repeat.Replayed);
-        Assert.Single(await repository.ListByUserAsync(User, None));
+        Assert.Single((await repository.ListVersionedByUserAsync(User, None)).Recipes());
     }
 }

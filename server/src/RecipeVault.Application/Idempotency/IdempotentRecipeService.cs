@@ -28,9 +28,15 @@ public sealed record IdempotentOutcome<T>(RecipeResult<T> Result, bool Replayed)
 /// what a client needs next anyway. A recipe
 /// deleted since is left out of a replayed import, and a replayed create of a deleted recipe is 404.
 /// </para>
+/// <para>
+/// The key record's protocol (claim, release, complete) is <see cref="IdempotencyKeyClaims"/>;
+/// this class decides what to write and what to replay.
+/// </para>
 /// </summary>
 public sealed class IdempotentRecipeService(IRecipeRepository repository, IIdempotencyStore store, TimeProvider clock)
 {
+    private readonly IdempotencyKeyClaims _claims = new(store, clock);
+
     public const string KeyReusedMessage =
         "This Idempotency-Key was already used for a different request. Send a new key for a new request.";
 
@@ -42,9 +48,6 @@ public sealed class IdempotentRecipeService(IRecipeRepository repository, IIdemp
     /// the record so a replay answers as the first attempt did.
     /// </summary>
     public const int CreatedStatus = 201;
-
-    /// <summary>Rounds of "create the record, or read and act on the one there" before giving up with 409.</summary>
-    private const int MaxClaimAttempts = 3;
 
     public async Task<IdempotentOutcome<Recipe>> CreateAsync(
         string userId,
@@ -63,7 +66,7 @@ public sealed class IdempotentRecipeService(IRecipeRepository repository, IIdemp
         }
 
         var recipe = draft.Value!;
-        var claim = await ClaimAsync(request, cancellationToken);
+        var claim = await _claims.ClaimAsync(request, cancellationToken);
         switch (claim.Kind)
         {
             case ClaimKind.KeyReused:
@@ -80,7 +83,7 @@ public sealed class IdempotentRecipeService(IRecipeRepository repository, IIdemp
             return new(RecipeResult<Recipe>.LimitReached(RecipeLimit.LimitReachedMessage), Replayed: false);
         }
 
-        await CompleteAsync(claim, [recipe.Id]);
+        await _claims.CompleteAsync(claim, CreatedStatus, [recipe.Id]);
         if (write.Saved is not { } written)
         {
             // An earlier attempt saved this recipe and died before completing the record.
@@ -105,7 +108,7 @@ public sealed class IdempotentRecipeService(IRecipeRepository repository, IIdemp
         }
 
         var toSave = drafts.Value!;
-        var claim = await ClaimAsync(request, cancellationToken);
+        var claim = await _claims.ClaimAsync(request, cancellationToken);
         switch (claim.Kind)
         {
             case ClaimKind.KeyReused:
@@ -123,7 +126,7 @@ public sealed class IdempotentRecipeService(IRecipeRepository repository, IIdemp
             return new(RecipeResult<IReadOnlyList<Recipe>>.LimitReached(RecipeLimit.LimitReachedMessage), Replayed: false);
         }
 
-        await CompleteAsync(claim, ids);
+        await _claims.CompleteAsync(claim, CreatedStatus, ids);
         if (write.Saved is not { } written)
         {
             // An earlier attempt saved this import (atomically: all of it) and died before
@@ -132,67 +135,6 @@ public sealed class IdempotentRecipeService(IRecipeRepository repository, IIdemp
         }
 
         return new(RecipeResult<IReadOnlyList<Recipe>>.Ok(written.Recipes(), written.VersionsById()), Replayed: false);
-    }
-
-    /// <summary>
-    /// Takes the key for this attempt, or says why not. Creating the pending record is the normal
-    /// path. When one exists: another body is <see cref="ClaimKind.KeyReused"/>; completed is a
-    /// replay; pending and recent is <see cref="ClaimKind.InProgress"/>; pending for longer than
-    /// <see cref="IdempotencyRecord.InProgressTimeout"/> (its attempt died) or past
-    /// <see cref="IdempotencyRecord.Retention"/> is taken over with a compare-and-swap, so only one
-    /// repeat can take it.
-    /// </summary>
-    private async Task<Claim> ClaimAsync(KeyedRequest request, CancellationToken cancellationToken)
-    {
-        for (var attempt = 0; attempt < MaxClaimAttempts; attempt++)
-        {
-            var now = clock.GetUtcNow();
-            var pending = request.PendingRecord(now);
-            if (await store.TryCreateAsync(pending, cancellationToken) is { } created)
-            {
-                return Claim.Owned(pending, created);
-            }
-
-            var existing = await store.GetAsync(request.UserId, request.RecordId, cancellationToken);
-            if (existing is null)
-            {
-                // Released by a failed attempt, or expired, between the create and this read.
-                continue;
-            }
-
-            var record = existing.Record;
-
-            // An expired record no longer binds the key (the store may not have purged it yet).
-            if (!record.IsExpiredAt(now))
-            {
-                if (!string.Equals(record.RequestHash, request.RequestHash, StringComparison.Ordinal))
-                {
-                    return Claim.Of(ClaimKind.KeyReused);
-                }
-
-                if (record.IsCompleted)
-                {
-                    return Claim.Replay(record);
-                }
-
-                if (now - record.UpdatedAt < IdempotencyRecord.InProgressTimeout)
-                {
-                    return Claim.Of(ClaimKind.InProgress);
-                }
-
-                // Pending for too long: the attempt that wrote it died. Take it over and finish.
-                pending = pending with { CreatedAt = record.CreatedAt };
-            }
-
-            if (await store.TryReplaceAsync(pending, existing.Version, cancellationToken) is { } replaced)
-            {
-                return Claim.Owned(pending, replaced);
-            }
-
-            // Another repeat changed the record first; look again.
-        }
-
-        return Claim.Of(ClaimKind.InProgress);
     }
 
     /// <summary>
@@ -234,11 +176,9 @@ public sealed class IdempotentRecipeService(IRecipeRepository repository, IIdemp
         {
             if (!keepClaim)
             {
-                // Not cancellable: the client may be gone, and the release is what lets its retry
-                // proceed. Should the release itself fail, that error propagates in place of the
-                // save's (the store is failing either way), and the record frees itself after
-                // IdempotencyRecord.InProgressTimeout.
-                await store.ReleaseAsync(claim.Record.UserId, claim.Record.Id, claim.Version, CancellationToken.None);
+                // Should the release itself fail, that error propagates in place of the save's
+                // (the store is failing either way); see IdempotencyKeyClaims.ReleaseAsync.
+                await _claims.ReleaseAsync(claim);
             }
         }
     }
@@ -257,25 +197,6 @@ public sealed class IdempotentRecipeService(IRecipeRepository repository, IIdemp
     private sealed record Write(IReadOnlyList<VersionedRecipe>? Saved, bool LimitReached)
     {
         public static Write OverLimit { get; } = new(null, LimitReached: true);
-    }
-
-    // Takes no cancellation token on purpose: it runs after the recipes are saved, and a client
-    // that hangs up at that point must not leave the record pending, or its retries would get
-    // 409 until IdempotencyRecord.InProgressTimeout instead of a replay. Same as the release.
-    private async Task CompleteAsync(Claim claim, IReadOnlyList<string> recipeIds)
-    {
-        var completed = claim.Record with
-        {
-            Status = IdempotencyRecord.Completed,
-            UpdatedAt = clock.GetUtcNow(),
-            ResponseStatus = CreatedStatus,
-            RecipeIds = recipeIds,
-        };
-
-        // Null only when a repeat took the record over after IdempotencyRecord.InProgressTimeout.
-        // The recipes are saved either way, and that repeat finds them and completes the record
-        // itself, so this attempt's answer stands and there is nothing more to do.
-        _ = await store.TryReplaceAsync(completed, claim.Version, CancellationToken.None);
     }
 
     private async Task<IdempotentOutcome<Recipe>> ReplayCreateAsync(
@@ -298,64 +219,5 @@ public sealed class IdempotentRecipeService(IRecipeRepository repository, IIdemp
         var ids = recipeIds ?? throw new InvalidDataException("A completed import key record must hold its recipe ids.");
         var current = ids.Count == 0 ? [] : await repository.GetManyAsync(userId, ids, cancellationToken);
         return new(RecipeResult<IReadOnlyList<Recipe>>.Ok(current.Recipes(), current.VersionsById()), Replayed: true);
-    }
-
-    /// <summary>What one keyed request is: whose, which operation, its record id, fingerprint and ids.</summary>
-    private sealed record KeyedRequest(
-        string UserId,
-        IdempotentOperation Operation,
-        string RecordId,
-        string RequestHash,
-        Func<string> NewIds)
-    {
-        public static KeyedRequest For<T>(string userId, IdempotentOperation operation, string key, T input)
-        {
-            if (!IdempotencyKey.IsValid(key))
-            {
-                // The HTTP layer refuses a bad key with 400 before calling; this guards other callers.
-                throw new ArgumentException("The idempotency key is not in the accepted format.", nameof(key));
-            }
-
-            var hash = IdempotencyKey.RequestHash(input);
-            return new(
-                userId,
-                operation,
-                IdempotencyKey.RecordId(userId, operation, key),
-                hash,
-                IdempotencyKey.IdSequence(userId, operation, key, hash));
-        }
-
-        public IdempotencyRecord PendingRecord(DateTimeOffset now) => new(
-            RecordId,
-            UserId,
-            IdempotencyKey.OperationName(Operation),
-            RequestHash,
-            IdempotencyRecord.Pending,
-            CreatedAt: now,
-            UpdatedAt: now);
-    }
-
-    private enum ClaimKind
-    {
-        Owned,
-        KeyReused,
-        InProgress,
-        Completed,
-    }
-
-    /// <summary>
-    /// The outcome of <see cref="ClaimAsync"/>: for <see cref="ClaimKind.Owned"/> the record this
-    /// attempt wrote and its version; for <see cref="ClaimKind.Completed"/> the record to replay.
-    /// </summary>
-    private sealed record Claim(ClaimKind Kind, IdempotencyRecord Record, string Version)
-    {
-        private static readonly IdempotencyRecord None = new(
-            string.Empty, string.Empty, string.Empty, string.Empty, string.Empty, default, default);
-
-        public static Claim Owned(IdempotencyRecord record, string version) => new(ClaimKind.Owned, record, version);
-
-        public static Claim Replay(IdempotencyRecord record) => new(ClaimKind.Completed, record, string.Empty);
-
-        public static Claim Of(ClaimKind kind) => new(kind, None, string.Empty);
     }
 }

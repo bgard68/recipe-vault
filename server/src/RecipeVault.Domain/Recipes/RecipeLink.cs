@@ -11,8 +11,10 @@ public static class RecipeLink
 {
     /// <summary>
     /// <paramref name="value"/> null: keep <paramref name="existing"/> (field not sent).
-    /// Blank: cleared. Otherwise it must be an absolute http(s) URL of at most
-    /// <see cref="RecipeRules.MaxUrlLength"/> characters; it is returned normalized.
+    /// Blank: cleared. Otherwise it must be an absolute https URL of at most
+    /// <see cref="RecipeRules.MaxUrlLength"/> characters; it is returned normalized. An http URL is
+    /// accepted only when it normalizes to exactly <paramref name="existing"/> (a stored link resent
+    /// unchanged).
     /// </summary>
     public static bool TryNormalize(
         string? value,
@@ -45,6 +47,18 @@ public static class RecipeLink
             (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
         {
             error = $"{field} must be an http(s) URL.";
+            return false;
+        }
+
+        // New links must be https. An http link stored before that rule stays valid while it is
+        // resent unchanged: the web form sends every field on each save, so refusing it would make
+        // the recipe impossible to edit without first deleting its link.
+        // Older data may hold the link as typed rather than normalized, so either form matches.
+        if (uri.Scheme == Uri.UriSchemeHttp &&
+            !string.Equals(uri.AbsoluteUri, existing, StringComparison.Ordinal) &&
+            !string.Equals(trimmed, existing, StringComparison.Ordinal))
+        {
+            error = $"{field} must be an https URL.";
             return false;
         }
 

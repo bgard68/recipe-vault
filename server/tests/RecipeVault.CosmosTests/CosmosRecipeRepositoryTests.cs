@@ -47,7 +47,7 @@ public sealed class CosmosRecipeRepositoryTests(CosmosEmulatorFixture fixture)
 
         await repository.UpsertAsync(TestRecipes.Make(userId, "r-1", title: "After"), None);
 
-        var all = await repository.ListByUserAsync(userId, None);
+        var all = (await repository.ListVersionedByUserAsync(userId, None)).Recipes();
         Assert.Equal("After", Assert.Single(all).Title);
     }
 
@@ -60,7 +60,7 @@ public sealed class CosmosRecipeRepositoryTests(CosmosEmulatorFixture fixture)
         await repository.UpsertAsync(TestRecipes.Make(userId, "newest", updatedAt: "2025-03-01T00:00:00.000Z"), None);
         await repository.UpsertAsync(TestRecipes.Make(userId, "oldest", updatedAt: "2025-01-01T00:00:00.000Z"), None);
 
-        var listed = await repository.ListByUserAsync(userId, None);
+        var listed = (await repository.ListVersionedByUserAsync(userId, None)).Recipes();
 
         Assert.Equal(["newest", "middle", "oldest"], listed.Select(r => r.Id));
     }
@@ -180,7 +180,7 @@ public sealed class CosmosRecipeRepositoryTests(CosmosEmulatorFixture fixture)
 
         await repository.AddRangeAsync(userId, [TestRecipes.Make(userId, "a"), TestRecipes.Make(userId, "b"), TestRecipes.Make(userId, "c")], None);
 
-        var ids = (await repository.ListByUserAsync(userId, None)).Select(r => r.Id).Order(StringComparer.Ordinal);
+        var ids = (await repository.ListVersionedByUserAsync(userId, None)).Recipes().Select(r => r.Id).Order(StringComparer.Ordinal);
         Assert.Equal(["a", "b", "c"], ids);
     }
 
@@ -195,7 +195,7 @@ public sealed class CosmosRecipeRepositoryTests(CosmosEmulatorFixture fixture)
         var failure = await Assert.ThrowsAsync<Infrastructure.Cosmos.CosmosBatchException>(() => repository.AddRangeAsync(userId, batch, None));
         Assert.Equal(System.Net.HttpStatusCode.Conflict, failure.StatusCode);
 
-        var stored = Assert.Single(await repository.ListByUserAsync(userId, None));
+        var stored = Assert.Single((await repository.ListVersionedByUserAsync(userId, None)).Recipes());
         Assert.Equal("taken", stored.Id);
         Assert.Equal("Already here", stored.Title);
     }
@@ -212,7 +212,7 @@ public sealed class CosmosRecipeRepositoryTests(CosmosEmulatorFixture fixture)
         Assert.Null(await repository.GetByIdAsync(bob, "r-1", None));
         Assert.Null(await repository.GetForUpdateAsync(bob, "r-1", None));
         Assert.False(await repository.DeleteAsync(bob, "r-1", None));
-        Assert.Empty(await repository.ListByUserAsync(bob, None));
+        Assert.Empty((await repository.ListVersionedByUserAsync(bob, None)).Recipes());
         var replaceAsBob = await repository.ReplaceAsync(aliceCopy!.Recipe with { UserId = bob, Title = "Bob's" }, aliceCopy.Version, None);
         Assert.Equal(ReplaceStatus.NotFound, replaceAsBob.Status);
 

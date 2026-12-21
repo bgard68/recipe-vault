@@ -54,7 +54,13 @@ public sealed class LocalFileVersionsAndCountTests : IDisposable
         await AssertMatchesPointReads(store, restored);
         await AssertMatchesPointReads(store, await store.GetManyAsync(User, ["b", "a"], None));
         var listed = await store.ListVersionedByUserAsync(User, None);
-        Assert.Equal((await store.ListByUserAsync(User, None)).Select(r => r.Id), listed.Select(v => v.Recipe.Id));
+        // Every recipe written, and newest updatedAt first.
+        Assert.Equal(
+            added.Concat(keyed!).Concat(restored).Select(v => v.Recipe.Id).Order(StringComparer.Ordinal),
+            listed.Select(v => v.Recipe.Id).Order(StringComparer.Ordinal));
+        Assert.Equal(
+            listed.OrderByDescending(v => v.Recipe.UpdatedAt, StringComparer.Ordinal).Select(v => v.Recipe.Id),
+            listed.Select(v => v.Recipe.Id));
         await AssertMatchesPointReads(store, listed);
     }
 

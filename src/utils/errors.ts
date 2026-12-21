@@ -76,7 +76,7 @@ export function isSessionExpired(err: unknown): boolean {
 }
 
 /** Whether the API reported the resource as not found (404), e.g. already deleted. */
-export function isAlreadyGone(err: unknown): boolean {
+export function isAlreadyGone(err: unknown): err is ApiError {
   return err instanceof ApiError && err.status === 404;
 }
 

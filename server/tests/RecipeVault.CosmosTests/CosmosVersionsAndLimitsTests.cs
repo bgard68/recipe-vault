@@ -51,7 +51,13 @@ public sealed class CosmosVersionsAndLimitsTests(CosmosEmulatorFixture fixture)
         await AssertMatchesPointReads(repository, userId, many);
 
         var listed = await repository.ListVersionedByUserAsync(userId, None);
-        Assert.Equal((await repository.ListByUserAsync(userId, None)).Select(r => r.Id), listed.Select(v => v.Recipe.Id));
+        // Every recipe written, and newest updatedAt first.
+        Assert.Equal(
+            added.Concat(keyed!).Concat(restored).Select(v => v.Recipe.Id).Order(StringComparer.Ordinal),
+            listed.Select(v => v.Recipe.Id).Order(StringComparer.Ordinal));
+        Assert.Equal(
+            listed.OrderByDescending(v => v.Recipe.UpdatedAt, StringComparer.Ordinal).Select(v => v.Recipe.Id),
+            listed.Select(v => v.Recipe.Id));
         Assert.Equal(3 + restored.Count, listed.Count);
         await AssertMatchesPointReads(repository, userId, listed);
     }

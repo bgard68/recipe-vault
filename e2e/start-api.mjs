@@ -57,11 +57,14 @@ const child = spawn(
       // the tests also check /api/health reports local-file before they change anything.
       LocalStore__FilePath: path.join(dataDir, 'recipes.json'),
       Cosmos__Endpoint: '',
-      // Every E2E request comes from 127.0.0.1, so the whole suite shares one per-address budget
-      // (120 requests and 10 imports a minute by default). Raised for this throwaway process only,
-      // so a fast run is not refused with 429s; appsettings.json and production are unchanged.
+      // Every E2E request comes from 127.0.0.1 as the one local dev user, so the whole suite shares
+      // one per-address budget and one per-user budget (each 120 requests and 10 imports a minute
+      // by default). Raised for this throwaway process only, so a fast run is not refused with
+      // 429s; appsettings.json and production are unchanged.
       RateLimiting__PermitsPerMinute: '6000',
       RateLimiting__ImportsPerMinute: '600',
+      RateLimiting__UserPermitsPerMinute: '6000',
+      RateLimiting__UserImportsPerMinute: '600',
     },
   }
 );

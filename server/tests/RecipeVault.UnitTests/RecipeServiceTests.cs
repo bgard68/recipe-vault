@@ -69,6 +69,22 @@ public sealed class RecipeServiceTests
     }
 
     [Fact]
+    public async Task Import_refuses_an_http_link_and_names_the_entry()
+    {
+        var inputs = new List<RecipeInput?>
+        {
+            new(Title: "Good", ImageUrl: "https://example.com/a.png"),
+            new(Title: "Plain http", ImageUrl: "http://example.com/a.png"),
+        };
+
+        var result = await _service.ImportAsync("u", inputs, CancellationToken.None);
+
+        Assert.Equal(RecipeResultStatus.Invalid, result.Status);
+        Assert.Equal("Recipe 2: imageUrl must be an https URL.", result.Error);
+        Assert.Empty(_repository.All);
+    }
+
+    [Fact]
     public async Task Import_skips_entries_without_a_title_but_counts_them_in_the_entry_number()
     {
         var inputs = new List<RecipeInput?> { null, new(Title: "  "), new(Title: "Bad", ImageUrl: "ftp://x") };

@@ -1,0 +1,63 @@
+name: Bicep lint
+
+# Compiles the Bicep templates and runs the Bicep linter, so a broken or newly-warning template
+# is caught on the pull request rather than on the next `provision-azure.ps1` run. Deploys
+# nothing and signs in to nothing: `az bicep` works offline on the files.
+#
+# Only when a template can change: infra/ or this file. ci.yml and codeql.yml skip infra/**
+# (nothing there is C# or TypeScript), so without this workflow nothing checks the Bicep.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'infra/**'
+      - '.github/workflows/bicep-lint.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'infra/**'
+      - '.github/workflows/bicep-lint.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bicep-lint-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Build and lint the Bicep
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Nothing here pushes; the job token has no use after the clone.
+          persist-credentials: false
+
+      # The runner image ships the Azure CLI; pin the Bicep CLI it uses so a new Bicep release
+      # cannot change the result of an unchanged template.
+      - name: Install Bicep
+        run: az bicep install --version v0.50.24
+
+      # Build prints every linter warning (to the log) and fails on any error. The modules are
+      # built through main.bicep. The ARM JSON output is not needed, only the diagnostics.
+      - name: Build the templates
+        run: |
+          az bicep build --file infra/main.bicep --stdout > /dev/null
+          az bicep build --file infra/entra-tenant.bicep --stdout > /dev/null
+
+      - name: Lint the templates
+        run: |
+          az bicep lint --file infra/main.bicep
+          az bicep lint --file infra/entra-tenant.bicep
+
+      # main.bicepparam reads its values from environment variables at deploy time. Placeholder
+      # values here (not real, not secrets) only let it compile against main.bicep's parameters.
+      - name: Build the parameter file
+        env:
+          RV_ENTRA_AUTHORITY: https://placeholder.invalid/00000000-0000-0000-0000-000000000000/v2.0
+          RV_ENTRA_CLIENT_ID: 00000000-0000-0000-0000-000000000000
+        run: az bicep build-params --file infra/main.bicepparam --stdout > /dev/null

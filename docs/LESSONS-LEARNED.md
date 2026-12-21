@@ -93,8 +93,10 @@ guessing.
   web app gave up after about 30 seconds.
 - **Fix:** the web app keeps checking for up to 90 seconds and tells the user the service is
   waking up (`d4803d3`; `src/api/apiWakeup.ts`).
-- **Prevention:** `keep-warm.yml` can ping the API every 15 minutes (currently disabled in
-  GitHub; see [setup](setup.md#the-workflows)); `apiWakeup` tests.
+- **Prevention:** the `apiWakeup` tests. `keep-warm.yml` is scheduled to ping the API every 15
+  minutes, but it is disabled in GitHub, and GitHub's best-effort schedule ran it hours apart,
+  longer than F1's idle unload, so it does not prevent cold starts (see
+  [setup](setup.md#the-workflows)).
 
 ### 7. Hosting moved from Functions to App Service F1
 
@@ -373,6 +375,22 @@ guessing.
 - **Fix:** monitoring and alerts are opt-in (`1b7e204`), so the app stays at $0 unless the
   owner chooses otherwise.
 
+### 33. A tighter indexing policy that Cosmos DB would have refused
+
+- **Symptom:** after the Cosmos DB indexing policy was narrowed to the queried paths, every
+  emulator test failed with 400 "The specified path '/id/?' could not be accepted because it
+  overrides system property 'id'". The next infrastructure deploy would have failed the same way.
+- **Found by:** running every suite on the combined change before committing (2026-12-21). The
+  change and the new policy test were written without the emulator, and that test passed.
+- **Root cause:** the policy listed `/id/?`. Cosmos always indexes its system properties and
+  refuses a policy that names one. The policy test only checked that every queried path was
+  covered, which `/id/?` satisfied.
+- **Fix:** `/id/?` removed. The policy test now treats `id` and `_ts` as always indexed and fails
+  if either list names them. The emulator tests create their container from the same policy file
+  as the infrastructure, so they now prove it is accepted.
+- **Prevention:** a change to anything Cosmos reads (indexing policy, queries) runs the emulator
+  tests before it is committed, not only the unit tests.
+
 ## What caught what
 
 | Gate | Caught |
@@ -380,7 +398,7 @@ guessing.
 | CodeQL | 4 |
 | CI failures and kept logs | 16, 18, 21, 22 |
 | Manual 20-run soak | 19 |
-| Local runs | 17, 20 |
+| Local runs | 17, 20, 33 |
 | Dependabot | 23 |
 | Azure deployment and sign-in errors | 24, 25, 27 |
 | Infrastructure what-if | 14 |

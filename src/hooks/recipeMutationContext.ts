@@ -49,3 +49,9 @@ export function removeRecipe(ctx: RecipeMutationContext, id: string): void {
   ctx.setRecipes((prev) => prev.filter((r) => r.id !== id));
   ctx.setSelectedRecipe((cur) => (cur?.id === id ? null : cur));
 }
+
+/** A recipe being changed or deleted turned out deleted elsewhere: remove it and say so. */
+export function removeDeletedElsewhere(ctx: RecipeMutationContext, id: string): void {
+  removeRecipe(ctx, id);
+  ctx.notify(DELETED_ELSEWHERE_MESSAGE);
+}

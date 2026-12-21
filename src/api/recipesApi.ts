@@ -228,8 +228,8 @@ export async function updateRecipe(
 }
 
 /**
- * Deletes a recipe. ifMatch works as for updateRecipe: a 412 ApiError, carrying the current
- * version, means the recipe changed since that version was read.
+ * Deletes a recipe. ifMatch works as for updateRecipe (a 412 carrying the current version). A
+ * 404 ApiError means another tab or device already deleted it: this call deleted nothing.
  */
 export async function deleteRecipe(id: string, mode: StorageMode, ifMatch?: string): Promise<void> {
   if (mode !== 'browser-local') {
@@ -237,10 +237,9 @@ export async function deleteRecipe(id: string, mode: StorageMode, ifMatch?: stri
     try {
       await authenticatedFetchJson<{ deleted: boolean }>(url, init, options);
     } catch (err) {
-      // A 404 means the recipe is already gone: an earlier attempt that a retry repeated, or
-      // another tab, deleted it. DELETE is idempotent, so that is the outcome the user asked
-      // for. Every other failure is rethrown unchanged.
-      if (!isAlreadyGone(err)) throw err;
+      // A 404 on a resent DELETE is our own earlier attempt, deleted before its answer was lost:
+      // a success. On a first attempt it was deleted elsewhere: rethrown, as is everything else.
+      if (!isAlreadyGone(err) || !err.retried) throw err;
     }
     return;
   }

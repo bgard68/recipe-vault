@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { authenticatedFetch, parseEtag } from '../src/api/authenticatedFetch.ts';
 import { deleteRecipeRequest, getRecipeRequest, updateRecipeRequest } from '../src/api/recipeRequests.ts';
 import { parseEtagMap, RecipeVersions } from '../src/api/recipeVersions.ts';
-import { replaceApiDependenciesForTests, updateRecipe } from '../src/api/recipesApi.ts';
+import { deleteRecipe, replaceApiDependenciesForTests, updateRecipe } from '../src/api/recipesApi.ts';
 import { resolveRetriedConflict, sentFieldsMatch } from '../src/api/retriedConflict.ts';
 import { ApiError, isPreconditionFailed } from '../src/utils/errors.ts';
 
@@ -192,6 +192,31 @@ test('updateRecipe end to end: retried 412 where the stored recipe differs stays
     const err = await updateRecipe('r1', { rating: 5 }, RECIPE, 'cosmos', '"v1"').catch((e) => e);
     assert.ok(isPreconditionFailed(err));
     assert.equal(err.etag, '"v2"');
+  } finally {
+    restore();
+  }
+});
+
+test('deleteRecipe: a 404 on the first attempt means deleted elsewhere and is thrown as a 404', async () => {
+  const { fetch, calls } = scripted([json(404, { error: 'Recipe not found.' })]);
+  const restore = replaceApiDependenciesForTests(deps(fetch));
+  try {
+    const err = await deleteRecipe('r1', 'cosmos', '"v1"').then(() => 'resolved', (e) => e);
+    assert.ok(err instanceof ApiError, `expected a 404 ApiError, got ${String(err)}`);
+    assert.equal(err.status, 404);
+    assert.equal(err.retried, false);
+    assert.equal(calls.length, 1);
+  } finally {
+    restore();
+  }
+});
+
+test('deleteRecipe: a 404 on a resend is our own earlier attempt, so it succeeds', async () => {
+  const { fetch, calls } = scripted([new TypeError('connection reset'), json(404, { error: 'Recipe not found.' })]);
+  const restore = replaceApiDependenciesForTests(deps(fetch));
+  try {
+    assert.equal(await deleteRecipe('r1', 'cosmos', '"v1"'), undefined);
+    assert.deepEqual(calls.map((c) => c.init.method), ['DELETE', 'DELETE']);
   } finally {
     restore();
   }

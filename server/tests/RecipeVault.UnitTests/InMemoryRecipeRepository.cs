@@ -44,13 +44,13 @@ public sealed class InMemoryRecipeRepository(string backend = StorageBackends.Lo
     public void Remove(string userId, string id) => _recipes.TryRemove((userId, id), out _);
 
     /// <summary>
-    /// When set, <see cref="ListByUserAsync"/> waits until its token is cancelled (the client
+    /// When set, <see cref="ListVersionedByUserAsync"/> waits until its token is cancelled (the client
     /// hanging up) and then throws the resulting <see cref="OperationCanceledException"/>.
     /// Completed when the call has started waiting.
     /// </summary>
     public TaskCompletionSource? ListWaitsForCancellation { get; set; }
 
-    public Task<IReadOnlyList<Recipe>> ListByUserAsync(string userId, CancellationToken cancellationToken)
+    public Task<IReadOnlyList<VersionedRecipe>> ListVersionedByUserAsync(string userId, CancellationToken cancellationToken)
     {
         if (ListWaitsForCancellation is { } started)
         {
@@ -58,15 +58,13 @@ public sealed class InMemoryRecipeRepository(string backend = StorageBackends.Lo
         }
 
         ThrowIfFailing();
-        IReadOnlyList<Recipe> list = _recipes.Values
+        IReadOnlyList<VersionedRecipe> list = _recipes.Values
             .Where(r => r.UserId == userId)
             .OrderByDescending(r => r.UpdatedAt, StringComparer.Ordinal)
+            .Select(Versioned)
             .ToList();
         return Task.FromResult(list);
     }
-
-    public async Task<IReadOnlyList<VersionedRecipe>> ListVersionedByUserAsync(string userId, CancellationToken cancellationToken) =>
-        (await ListByUserAsync(userId, cancellationToken)).Select(Versioned).ToList();
 
     public Task<int> CountByUserAsync(string userId, CancellationToken cancellationToken)
     {
@@ -292,7 +290,7 @@ public sealed class InMemoryRecipeRepository(string backend = StorageBackends.Lo
         }
     }
 
-    private static async Task<IReadOnlyList<Recipe>> WaitForCancellationAsync(TaskCompletionSource started, CancellationToken cancellationToken)
+    private static async Task<IReadOnlyList<VersionedRecipe>> WaitForCancellationAsync(TaskCompletionSource started, CancellationToken cancellationToken)
     {
         started.TrySetResult();
         await Task.Delay(Timeout.Infinite, cancellationToken);

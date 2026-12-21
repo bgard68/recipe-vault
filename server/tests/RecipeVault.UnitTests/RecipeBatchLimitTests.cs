@@ -86,7 +86,7 @@ public sealed class RecipeBatchLimitTests : IDisposable
         await Assert.ThrowsAsync<RecipeBatchTooLargeException>(() => store.AddRangeIfAbsentAsync(User, recipes, None));
         await Assert.ThrowsAsync<RecipeBatchTooLargeException>(() => store.RestoreSamplesAsync(User, recipes, None));
 
-        Assert.Equal(["existing"], (await store.ListByUserAsync(User, None)).Select(r => r.Id));
+        Assert.Equal(["existing"], (await store.ListVersionedByUserAsync(User, None)).Recipes().Select(r => r.Id));
     }
 
     [Fact]

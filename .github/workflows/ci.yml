@@ -5,11 +5,13 @@ name: CI
 # workflows (workflow_call) so "the build passed" means the same thing everywhere.
 on:
   # Not for changes that nothing here builds or tests: docs, the licence, .gitignore, the Bicep
-  # templates, the PowerShell setup scripts, local-only config, and the other workflows (CodeQL
-  # scans those, and a deploy workflow runs this one itself when it runs). The .sh script, the
-  # .py retry rule and its test, and this file are not skipped: the cosmos job runs the scripts,
-  # and this file is the gate. A push that touches any other file still runs every job. The
-  # deploys call this workflow directly (workflow_call), so their gate is unaffected.
+  # templates (bicep-lint.yml checks those), the PowerShell setup scripts, local-only config, and
+  # the other workflows (CodeQL scans those, and a deploy workflow runs this one itself when it
+  # runs). The .sh script, the .py retry rule and its test, infra/cosmos-indexing-policy.json and
+  # this file are not skipped: the cosmos job runs the scripts, the unit and emulator tests read
+  # the indexing policy, and this file is the gate. A push that touches any other file still runs
+  # every job. The deploys call this workflow directly (workflow_call), so their gate is
+  # unaffected.
   push:
     branches: [main]
     paths-ignore:
@@ -17,11 +19,13 @@ on:
       - 'docs/**'
       - 'LICENSE'
       - '.gitignore'
-      - 'infra/**'
+      - 'infra/**.bicep'
+      - 'infra/**.bicepparam'
       - 'scripts/*.ps1'
       - '.env.example'
       - 'swa-cli.config.json'
       - '.github/dependabot.yml'
+      - '.github/workflows/bicep-lint.yml'
       - '.github/workflows/codeql.yml'
       - '.github/workflows/cosmos-soak.yml'
       - '.github/workflows/dependency-review.yml'
@@ -36,11 +40,13 @@ on:
       - 'docs/**'
       - 'LICENSE'
       - '.gitignore'
-      - 'infra/**'
+      - 'infra/**.bicep'
+      - 'infra/**.bicepparam'
       - 'scripts/*.ps1'
       - '.env.example'
       - 'swa-cli.config.json'
       - '.github/dependabot.yml'
+      - '.github/workflows/bicep-lint.yml'
       - '.github/workflows/codeql.yml'
       - '.github/workflows/cosmos-soak.yml'
       - '.github/workflows/dependency-review.yml'

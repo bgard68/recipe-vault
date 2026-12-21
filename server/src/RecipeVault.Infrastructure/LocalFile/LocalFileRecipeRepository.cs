@@ -23,17 +23,15 @@ public sealed class LocalFileRecipeRepository(string filePath) : IRecipeReposito
 
     public string FilePath => _file.FilePath;
 
-    public Task<IReadOnlyList<Recipe>> ListByUserAsync(string userId, CancellationToken cancellationToken) =>
-        LockedAsync<IReadOnlyList<Recipe>>(async ct =>
+    public Task<IReadOnlyList<VersionedRecipe>> ListVersionedByUserAsync(string userId, CancellationToken cancellationToken) =>
+        LockedAsync<IReadOnlyList<VersionedRecipe>>(async ct =>
         {
             var all = await ReadAllAsync(ct);
             return all.Where(r => r.UserId == userId)
                 .OrderByDescending(r => r.UpdatedAt, StringComparer.Ordinal)
+                .Select(Versioned)
                 .ToList();
         }, cancellationToken);
-
-    public async Task<IReadOnlyList<VersionedRecipe>> ListVersionedByUserAsync(string userId, CancellationToken cancellationToken) =>
-        (await ListByUserAsync(userId, cancellationToken)).Select(Versioned).ToList();
 
     public Task<int> CountByUserAsync(string userId, CancellationToken cancellationToken) =>
         LockedAsync(async ct => (await ReadAllAsync(ct)).Count(r => r.UserId == userId), cancellationToken);

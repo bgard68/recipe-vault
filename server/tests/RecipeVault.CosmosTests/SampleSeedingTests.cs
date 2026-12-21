@@ -41,7 +41,7 @@ public sealed class SampleSeedingTests(CosmosEmulatorFixture fixture)
         var seeded = await repository.SeedSamplesOnceAsync(userId, _catalog.ForUser(userId), None);
 
         Assert.True(seeded);
-        var listed = await repository.ListByUserAsync(userId, None);
+        var listed = (await repository.ListVersionedByUserAsync(userId, None)).Recipes();
         Assert.Equal(CatalogIds(userId), Ids(listed));
         Assert.DoesNotContain(listed, r => r.Id == TestRecipes.MarkerId);
         Assert.All(listed, r => Assert.Equal(userId, r.UserId));
@@ -69,7 +69,7 @@ public sealed class SampleSeedingTests(CosmosEmulatorFixture fixture)
         var repository = fixture.Repository();
         var userId = TestRecipes.NewUserId("emptied");
         Assert.True(await repository.SeedSamplesOnceAsync(userId, _catalog.ForUser(userId), None));
-        foreach (var recipe in await repository.ListByUserAsync(userId, None))
+        foreach (var recipe in (await repository.ListVersionedByUserAsync(userId, None)).Recipes())
         {
             Assert.True(await repository.DeleteAsync(userId, recipe.Id, None));
         }
@@ -77,7 +77,7 @@ public sealed class SampleSeedingTests(CosmosEmulatorFixture fixture)
         var seeded = await repository.SeedSamplesOnceAsync(userId, _catalog.ForUser(userId), None);
 
         Assert.False(seeded);
-        Assert.Empty(await repository.ListByUserAsync(userId, None));
+        Assert.Empty((await repository.ListVersionedByUserAsync(userId, None)).Recipes());
     }
 
     [Fact]
@@ -91,7 +91,7 @@ public sealed class SampleSeedingTests(CosmosEmulatorFixture fixture)
             .Select(_ => Task.Run(() => repository.SeedSamplesOnceAsync(userId, _catalog.ForUser(userId), None))));
 
         Assert.Single(results, seeded => seeded);
-        Assert.Equal(CatalogIds(userId), Ids(await repository.ListByUserAsync(userId, None)));
+        Assert.Equal(CatalogIds(userId), Ids((await repository.ListVersionedByUserAsync(userId, None)).Recipes()));
     }
 
     [Fact]
@@ -105,7 +105,7 @@ public sealed class SampleSeedingTests(CosmosEmulatorFixture fixture)
 
         Assert.True(seeded);
         Assert.Equal(2, handler.Matched);
-        Assert.Equal(CatalogIds(userId), Ids(await fixture.Repository().ListByUserAsync(userId, None)));
+        Assert.Equal(CatalogIds(userId), Ids((await fixture.Repository().ListVersionedByUserAsync(userId, None)).Recipes()));
     }
 
     [Fact]
@@ -120,7 +120,7 @@ public sealed class SampleSeedingTests(CosmosEmulatorFixture fixture)
         // The first batch committed, so the retry finds the marker and sends no second batch.
         Assert.False(seeded);
         Assert.Equal(1, handler.Matched);
-        Assert.Equal(CatalogIds(userId), Ids(await fixture.Repository().ListByUserAsync(userId, None)));
+        Assert.Equal(CatalogIds(userId), Ids((await fixture.Repository().ListVersionedByUserAsync(userId, None)).Recipes()));
         Assert.Equal(HttpStatusCode.OK, await MarkerStatusAsync(userId));
     }
 
@@ -137,7 +137,7 @@ public sealed class SampleSeedingTests(CosmosEmulatorFixture fixture)
 
         Assert.True(seeded);
         Assert.Equal(2, handler.Matched);
-        Assert.Equal(CatalogIds(userId), Ids(await fixture.Repository().ListByUserAsync(userId, None)));
+        Assert.Equal(CatalogIds(userId), Ids((await fixture.Repository().ListVersionedByUserAsync(userId, None)).Recipes()));
     }
 
     [Fact]
@@ -152,7 +152,7 @@ public sealed class SampleSeedingTests(CosmosEmulatorFixture fixture)
 
         Assert.Equal(HttpStatusCode.RequestTimeout, failure.StatusCode);
         Assert.Equal(2, handler.Matched);
-        Assert.Empty(await fixture.Repository().ListByUserAsync(userId, None));
+        Assert.Empty((await fixture.Repository().ListVersionedByUserAsync(userId, None)).Recipes());
         Assert.Equal(HttpStatusCode.NotFound, await MarkerStatusAsync(userId));
     }
 
@@ -168,7 +168,7 @@ public sealed class SampleSeedingTests(CosmosEmulatorFixture fixture)
 
         Assert.Equal(HttpStatusCode.ServiceUnavailable, failure.StatusCode);
         Assert.Equal(1, handler.Matched);
-        Assert.Empty(await fixture.Repository().ListByUserAsync(userId, None));
+        Assert.Empty((await fixture.Repository().ListVersionedByUserAsync(userId, None)).Recipes());
     }
 
     [Fact]
@@ -214,7 +214,7 @@ public sealed class SampleSeedingTests(CosmosEmulatorFixture fixture)
 
         Assert.Equal(CatalogIds(userId), Ids(restoredAll.Value!));
         Assert.Equal(edited.Title, (await repository.GetByIdAsync(userId, edited.Id, None))!.Title);
-        var listed = await repository.ListByUserAsync(userId, None);
+        var listed = (await repository.ListVersionedByUserAsync(userId, None)).Recipes();
         Assert.Equal(CatalogIds(userId).Append("mine").Order(StringComparer.Ordinal), Ids(listed));
         Assert.Equal("Not a sample", listed.Single(r => r.Id == "mine").Title);
     }
@@ -231,7 +231,7 @@ public sealed class SampleSeedingTests(CosmosEmulatorFixture fixture)
 
         Assert.True(seeded);
         Assert.Equal("My custom one", (await repository.GetByIdAsync(userId, samples[0].Id, None))!.Title);
-        Assert.Equal(CatalogIds(userId), Ids(await repository.ListByUserAsync(userId, None)));
+        Assert.Equal(CatalogIds(userId), Ids((await repository.ListVersionedByUserAsync(userId, None)).Recipes()));
     }
 
     [Fact]
@@ -259,7 +259,7 @@ public sealed class SampleSeedingTests(CosmosEmulatorFixture fixture)
     private static async Task<List<string>> VersionsAsync(IRecipeRepository repository, string userId)
     {
         var versions = new List<string>();
-        foreach (var recipe in await repository.ListByUserAsync(userId, None))
+        foreach (var recipe in (await repository.ListVersionedByUserAsync(userId, None)).Recipes())
         {
             var read = await repository.GetForUpdateAsync(userId, recipe.Id, None);
             versions.Add($"{recipe.Id}={read!.Version}");

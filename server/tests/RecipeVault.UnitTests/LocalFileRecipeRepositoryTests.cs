@@ -31,7 +31,7 @@ public sealed class LocalFileRecipeRepositoryTests : IDisposable
     {
         using var store = new LocalFileRecipeRepository(DataFile);
 
-        var recipes = await store.ListByUserAsync(LocalDevUser.UserId, CancellationToken.None);
+        var recipes = (await store.ListVersionedByUserAsync(LocalDevUser.UserId, CancellationToken.None)).Recipes();
 
         Assert.Equal(6, recipes.Count);
         Assert.All(recipes, r => Assert.Equal(LocalDevUser.UserId, r.UserId));
@@ -46,7 +46,7 @@ public sealed class LocalFileRecipeRepositoryTests : IDisposable
         await File.WriteAllTextAsync(DataFile, "{ not json");
         using var store = new LocalFileRecipeRepository(DataFile);
 
-        await Assert.ThrowsAnyAsync<JsonException>(() => store.ListByUserAsync(LocalDevUser.UserId, CancellationToken.None));
+        await Assert.ThrowsAnyAsync<JsonException>(() => store.ListVersionedByUserAsync(LocalDevUser.UserId, CancellationToken.None));
         Assert.Equal("{ not json", await File.ReadAllTextAsync(DataFile));
     }
 
@@ -88,7 +88,7 @@ public sealed class LocalFileRecipeRepositoryTests : IDisposable
     public async Task The_file_is_camel_case_json_without_null_links()
     {
         using var store = new LocalFileRecipeRepository(DataFile);
-        await store.ListByUserAsync("anyone", CancellationToken.None); // seeds
+        await store.ListVersionedByUserAsync("anyone", CancellationToken.None); // seeds
         await store.UpsertAsync(InMemoryRecipeRepository.Sample("u", "r-1"), CancellationToken.None);
 
         var text = await File.ReadAllTextAsync(DataFile);
@@ -104,7 +104,7 @@ public sealed class LocalFileRecipeRepositoryTests : IDisposable
         await Task.WhenAll(Enumerable.Range(0, 20)
             .Select(i => store.UpsertAsync(InMemoryRecipeRepository.Sample("u", $"r-{i}"), CancellationToken.None)));
 
-        Assert.Equal(20, (await store.ListByUserAsync("u", CancellationToken.None)).Count);
+        Assert.Equal(20, (await store.ListVersionedByUserAsync("u", CancellationToken.None)).Recipes().Count);
     }
 
     [Fact]
@@ -117,7 +117,7 @@ public sealed class LocalFileRecipeRepositoryTests : IDisposable
         }
 
         using var reopened = new LocalFileRecipeRepository(DataFile);
-        Assert.Equal(["r-1", "r-2", "r-3"], (await reopened.ListByUserAsync("u", CancellationToken.None)).Select(r => r.Id).Order());
+        Assert.Equal(["r-1", "r-2", "r-3"], (await reopened.ListVersionedByUserAsync("u", CancellationToken.None)).Recipes().Select(r => r.Id).Order());
     }
 
     [Fact]
@@ -131,7 +131,7 @@ public sealed class LocalFileRecipeRepositoryTests : IDisposable
             [InMemoryRecipeRepository.Sample("u", "r-2"), InMemoryRecipeRepository.Sample("u", "r-1", title: "Dup")],
             CancellationToken.None));
 
-        var stored = Assert.Single(await store.ListByUserAsync("u", CancellationToken.None));
+        var stored = Assert.Single((await store.ListVersionedByUserAsync("u", CancellationToken.None)).Recipes());
         Assert.Equal(("r-1", "Toast"), (stored.Id, stored.Title));
     }
 
@@ -212,7 +212,7 @@ public sealed class LocalFileRecipeRepositoryTests : IDisposable
 
         using var reopened = new LocalFileRecipeRepository(DataFile);
         Assert.False(await reopened.SeedSamplesOnceAsync("u", samples, CancellationToken.None));
-        Assert.Equal(5, (await reopened.ListByUserAsync("u", CancellationToken.None)).Count);
+        Assert.Equal(5, (await reopened.ListVersionedByUserAsync("u", CancellationToken.None)).Recipes().Count);
         Assert.True(await reopened.SeedSamplesOnceAsync("other", new SampleRecipeCatalog().ForUser("other"), CancellationToken.None));
 
         Assert.Equal<string>(["other", "u"], JsonSerializer.Deserialize<string[]>(await File.ReadAllTextAsync(DataFile + ".samples.json"))!);
@@ -224,7 +224,7 @@ public sealed class LocalFileRecipeRepositoryTests : IDisposable
     public async Task A_store_seeded_by_the_old_first_run_keeps_its_recipes_when_samples_are_seeded()
     {
         using var store = new LocalFileRecipeRepository(DataFile);
-        var firstRun = await store.ListByUserAsync(LocalDevUser.UserId, CancellationToken.None); // old-style seed, no marker
+        var firstRun = (await store.ListVersionedByUserAsync(LocalDevUser.UserId, CancellationToken.None)).Recipes(); // old-style seed, no marker
         var edited = firstRun.Single(r => r.Id == "seed-shakshuka") with { Title = "Edited before the marker existed" };
         await store.UpsertAsync(edited, CancellationToken.None);
         Assert.False(File.Exists(DataFile + ".samples.json"));
@@ -234,7 +234,7 @@ public sealed class LocalFileRecipeRepositoryTests : IDisposable
             .ToList();
         Assert.True(await store.SeedSamplesOnceAsync(LocalDevUser.UserId, stamped, CancellationToken.None));
 
-        var after = await store.ListByUserAsync(LocalDevUser.UserId, CancellationToken.None);
+        var after = (await store.ListVersionedByUserAsync(LocalDevUser.UserId, CancellationToken.None)).Recipes();
         Assert.Equal(6, after.Count);
         // Compared as JSON: a recipe read back from the file has new list instances.
         static string Json(IEnumerable<Domain.Recipes.Recipe> recipes) =>
@@ -252,7 +252,7 @@ public sealed class LocalFileRecipeRepositoryTests : IDisposable
 
         await store.RestoreSamplesAsync("u", new SampleRecipeCatalog().ForUser("u"), CancellationToken.None);
 
-        var recipes = await store.ListByUserAsync("u", CancellationToken.None);
+        var recipes = (await store.ListVersionedByUserAsync("u", CancellationToken.None)).Recipes();
         Assert.Equal(7, recipes.Count);
         Assert.NotEqual("Edited", recipes.Single(r => r.Id == "seed-cookies").Title);
         Assert.Equal("Mine", recipes.Single(r => r.Id == "mine").Title);

@@ -66,6 +66,10 @@ app.UseRecipeVaultRateLimiting();
 
 app.UseAuthentication();
 
+// After authentication, which identifies the user: the same budgets per signed-in user, so one
+// account spread over many addresses is bounded too. Anonymous requests skip it.
+app.UseRecipeVaultPerUserRateLimiting();
+
 // Sign-in required unless an endpoint is marked AllowAnonymous (see AuthorizationSetup).
 app.UseAuthorization();
 

@@ -124,7 +124,7 @@ recipe-vault/
 ├── infra/                   Bicep: Azure resources and the External ID tenant
 ├── scripts/                 Setup and provisioning scripts, the Cosmos DB test batch runner
 ├── docs/                    Documentation
-└── .github/workflows/       CI, deploys, CodeQL, secret scan, soak, keep-warm
+└── .github/workflows/       CI, deploys, CodeQL, secret scan, Bicep lint, soak, keep-warm
 ```
 
 ## Testing

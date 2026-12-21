@@ -3,18 +3,66 @@ using Xunit;
 
 namespace RecipeVault.UnitTests;
 
-/// <summary>Ported from api/test/input.test.js: link fields must be absolute http(s) URLs.</summary>
+/// <summary>Ported from api/test/input.test.js: link fields must be absolute http(s) URLs; new ones https.</summary>
 public sealed class RecipeLinkTests
 {
     [Theory]
     [InlineData(" https://example.com/a b.png ", "https://example.com/a%20b.png")]
-    [InlineData("http://example.com/", "http://example.com/")]
     [InlineData("https://Example.com", "https://example.com/")]
-    public void Http_and_https_urls_are_accepted_and_normalized(string input, string expected)
+    public void Https_urls_are_accepted_and_normalized(string input, string expected)
     {
         Assert.True(RecipeLink.TryNormalize(input, "imageUrl", null, out var normalized, out var error));
         Assert.Null(error);
         Assert.Equal(expected, normalized);
+    }
+
+    // Was [InlineData("http://example.com/", "http://example.com/")] in the accepted cases above;
+    // the owner made links https-only (2026-12-21).
+    [Fact]
+    public void A_new_http_url_is_refused()
+    {
+        Assert.False(RecipeLink.TryNormalize("http://example.com/", "imageUrl", null, out _, out var error));
+        Assert.Equal("imageUrl must be an https URL.", error);
+    }
+
+    [Theory]
+    [InlineData("http://example.com/old.png")]
+    [InlineData(" http://Example.com/old.png ")]
+    public void A_stored_http_url_resent_unchanged_is_kept(string input)
+    {
+        Assert.True(RecipeLink.TryNormalize(input, "imageUrl", "http://example.com/old.png", out var normalized, out var error));
+        Assert.Null(error);
+        Assert.Equal("http://example.com/old.png", normalized);
+    }
+
+    [Fact]
+    public void A_stored_http_url_kept_as_typed_still_matches_when_resent()
+    {
+        Assert.True(RecipeLink.TryNormalize("http://Example.com", "sourceUrl", "http://Example.com", out _, out var error));
+        Assert.Null(error);
+    }
+
+    [Theory]
+    [InlineData("http://example.com/other.png")]
+    [InlineData("http://example.com/old.png?x=1")]
+    public void Changing_a_stored_http_url_to_another_http_url_is_refused(string input)
+    {
+        Assert.False(RecipeLink.TryNormalize(input, "imageUrl", "http://example.com/old.png", out _, out var error));
+        Assert.Equal("imageUrl must be an https URL.", error);
+    }
+
+    [Fact]
+    public void An_http_url_cannot_replace_a_stored_https_url()
+    {
+        Assert.False(RecipeLink.TryNormalize("http://example.com/a.png", "imageUrl", "https://example.com/a.png", out _, out var error));
+        Assert.Equal("imageUrl must be an https URL.", error);
+    }
+
+    [Fact]
+    public void A_stored_http_url_can_be_upgraded_to_https()
+    {
+        Assert.True(RecipeLink.TryNormalize("https://example.com/old.png", "imageUrl", "http://example.com/old.png", out var normalized, out _));
+        Assert.Equal("https://example.com/old.png", normalized);
     }
 
     [Theory]

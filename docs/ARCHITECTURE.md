@@ -153,7 +153,11 @@ in the same batch; one wins, the other writes nothing.
 
 **The per-user cap** (1,000 recipes) counts and then writes, without a transaction, so requests
 racing at the cap can pass it by what those requests add. It bounds storage; it is not an exact
-quota.
+quota. The count runs before every create and import; it is one single-partition `COUNT` query.
+Measured on the Cosmos DB emulator on 2026-12-21 (emulator figures, not the service's): 2.80 RU at
+0 recipes, 3.19 RU at 100 and 3.19 RU at 1,000, one request each. `CosmosCountChargeTests` repeats
+the measurement on every emulator run, prints the figures to its test output, and fails only if
+the count passes 100 RU.
 
 **Local file store.** A lock per file serialises each read-modify-write, and every write goes to a
 temporary file that then replaces the real one.
@@ -200,7 +204,13 @@ cancel requests when a component goes away.
 | Anything else | 500, logged | Shows the error; no retry |
 
 Rate limits are per client address: 120 requests a minute, and 10 imports or restores a minute.
-They protect F1's daily CPU quota.
+They protect F1's daily CPU quota. The address limit runs before sign-in, so a flood is refused
+before any token is checked. A second limit, with the same budgets, runs after sign-in and counts
+per signed-in user (the `oid` or `sub` id), so one account spread over many addresses gets no
+more than one address would. A request needs budget left under both; anonymous requests are
+held to the address limit alone. Both answer with the same JSON 429 and `Retry-After`, and the
+user id is only an in-memory counter key, never logged. Settings: `RateLimiting:PermitsPerMinute`,
+`ImportsPerMinute`, `UserPermitsPerMinute`, `UserImportsPerMinute` (`RateLimitingSetup.cs`).
 
 ## Security
 
@@ -252,7 +262,7 @@ outside that user's partition.
    - Delete the restored account once the copy is done.
 
    The delete lock stops the live database itself being deleted.
-4. **Contain abuse while it happens.** Per-address rate limits and the 1,000-recipe cap bound
+4. **Contain abuse while it happens.** Per-address and per-user rate limits and the 1,000-recipe cap bound
    what one client can do; the 1.8 MB batch limit bounds one import.
 
 **Signing keys** rotate automatically: Entra publishes them, and the API's token handler fetches

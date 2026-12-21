@@ -1,9 +1,10 @@
 import { Plus, Trash2 } from 'lucide-react';
 import type { Dispatch, SetStateAction } from 'react';
+import { stepRow, type StepRow } from '../utils/formRows';
 
 interface StepsEditorProps {
-  steps: string[];
-  setSteps: Dispatch<SetStateAction<string[]>>;
+  steps: StepRow[];
+  setSteps: Dispatch<SetStateAction<StepRow[]>>;
 }
 
 /** The recipe form's numbered direction steps, with add and remove. */
@@ -13,16 +14,16 @@ export function StepsEditor({ steps, setSteps }: StepsEditorProps) {
       <h3>Directions</h3>
       <div className="dynamic-list">
         {steps.map((step, index) => (
-          <div key={index} className="step-edit-row">
+          <div key={step.rowKey} className="step-edit-row">
             <span className="step-edit-num">{index + 1}</span>
             <textarea
               name="step"
               rows={2}
               placeholder={`Step ${index + 1}...`}
-              value={step}
+              value={step.text}
               onChange={(e) =>
                 setSteps((prev) =>
-                  prev.map((s, i) => (i === index ? e.target.value : s))
+                  prev.map((s) => (s.rowKey === step.rowKey ? { ...s, text: e.target.value } : s))
                 )
               }
             />
@@ -32,7 +33,7 @@ export function StepsEditor({ steps, setSteps }: StepsEditorProps) {
               aria-label={`Remove step ${index + 1}`}
               onClick={() =>
                 setSteps((prev) =>
-                  prev.length > 1 ? prev.filter((_, i) => i !== index) : ['']
+                  prev.length > 1 ? prev.filter((s) => s.rowKey !== step.rowKey) : [stepRow()]
                 )
               }
             >
@@ -44,7 +45,7 @@ export function StepsEditor({ steps, setSteps }: StepsEditorProps) {
       <button
         type="button"
         className="btn btn-ghost small"
-        onClick={() => setSteps((prev) => [...prev, ''])}
+        onClick={() => setSteps((prev) => [...prev, stepRow()])}
       >
         <Plus size={15} /> Add step
       </button>

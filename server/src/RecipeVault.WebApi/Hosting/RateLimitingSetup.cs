@@ -3,6 +3,7 @@ using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Options;
+using RecipeVault.WebApi.Auth;
 using RecipeVault.WebApi.Http;
 
 namespace RecipeVault.WebApi.Hosting;
@@ -15,10 +16,21 @@ public sealed class RateLimitOptions
 
     /// <summary>Imports per minute per client address (each can write up to 100 recipes).</summary>
     public int ImportsPerMinute { get; set; } = 10;
+
+    /// <summary>
+    /// Requests per minute per signed-in user, whatever addresses they come from. The same as the
+    /// per-address budget: one person in one browser is held to exactly what they were before, and
+    /// one account spread over many addresses gets no more than that.
+    /// </summary>
+    public int UserPermitsPerMinute { get; set; } = 120;
+
+    /// <summary>Imports per minute per signed-in user, whatever addresses they come from.</summary>
+    public int UserImportsPerMinute { get; set; } = 10;
 }
 
 /// <summary>
-/// Rate limiting per client address, applied before authentication.
+/// Rate limiting per client address, applied before authentication, and per signed-in user,
+/// applied after it.
 ///
 /// On App Service F1 the scarce resource is the daily CPU quota: once it is spent the app is
 /// stopped until the next day. Every request costs some of it, including anonymous ones and ones
@@ -26,6 +38,12 @@ public sealed class RateLimitOptions
 /// expensive step) and covers the whole API, not just a few endpoints. Import gets a tighter
 /// budget of its own because one import can write 100 recipes in a single Cosmos DB batch, and a
 /// few in a row would use up the free tier's throughput and throttle ordinary requests.
+///
+/// A second limiter runs after authentication with the same two budgets per signed-in user (the
+/// <see cref="ClientUser"/> id), so one account spread over many addresses is bounded too. A
+/// request is served only if both its address and its user have budget left. Anonymous requests
+/// have no user and are held to the address budget alone. The user id is only a partition key in
+/// memory; it is never logged.
 ///
 /// Counters live in this process's memory, which is exact on F1 (one instance, always). On a
 /// plan that scales out, each instance would enforce the budgets separately.
@@ -40,7 +58,9 @@ internal static class RateLimitingSetup
     {
         services.AddOptions<RateLimitOptions>()
             .BindConfiguration("RateLimiting")
-            .Validate(o => o.PermitsPerMinute > 0 && o.ImportsPerMinute > 0, "RateLimiting budgets must be positive.")
+            .Validate(
+                o => o.PermitsPerMinute > 0 && o.ImportsPerMinute > 0 && o.UserPermitsPerMinute > 0 && o.UserImportsPerMinute > 0,
+                "RateLimiting budgets must be positive.")
             .ValidateOnStart();
 
         // Behind App Service every connection comes from the platform's front end, so without this
@@ -63,26 +83,16 @@ internal static class RateLimitingSetup
             limiter.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(
                 context => PerClient(context, o => o.PermitsPerMinute));
             limiter.AddPolicy(ImportPolicy, context => PerClient(context, o => o.ImportsPerMinute));
-            limiter.OnRejected = (rejected, cancellationToken) =>
-            {
-                // Tell the caller when to come back, in the API's own { "error": "..." } shape,
-                // so the frontend shows a readable message instead of a bare status code.
-                if (rejected.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
-                {
-                    rejected.HttpContext.Response.Headers.RetryAfter =
-                        ((int)Math.Ceiling(retryAfter.TotalSeconds)).ToString(CultureInfo.InvariantCulture);
-                }
-
-                return new ValueTask(
-                    ApiResults.Error(StatusCodes.Status429TooManyRequests, TooManyRequestsMessage)
-                        .ExecuteAsync(rejected.HttpContext));
-            };
+            limiter.OnRejected = RejectAsync;
         });
 
         return services;
     }
 
-    /// <summary>The forwarded-headers middleware, then the limiter (order matters).</summary>
+    /// <summary>
+    /// The forwarded-headers middleware, then the per-address limiter (order matters). Call before
+    /// authentication.
+    /// </summary>
     public static WebApplication UseRecipeVaultRateLimiting(this WebApplication app)
     {
         app.UseForwardedHeaders();
@@ -90,13 +100,64 @@ internal static class RateLimitingSetup
         return app;
     }
 
+    /// <summary>
+    /// The per-user limiter. Call after authentication, which sets the user it partitions by.
+    /// Its own options instance, so it has its own counters; it must also define
+    /// <see cref="ImportPolicy"/>, because the limiter middleware throws on an endpoint that names
+    /// a policy its options lack.
+    /// </summary>
+    public static WebApplication UseRecipeVaultPerUserRateLimiting(this WebApplication app)
+    {
+        var perUser = new RateLimiterOptions
+        {
+            GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(
+                context => PerUser(context, o => o.UserPermitsPerMinute)),
+            OnRejected = RejectAsync,
+        };
+        perUser.AddPolicy(ImportPolicy, context => PerUser(context, o => o.UserImportsPerMinute));
+        app.UseRateLimiter(perUser);
+        return app;
+    }
+
+    /// <summary>
+    /// The 429 for either limiter: when to come back, in the API's own { "error": "..." } shape,
+    /// so the frontend shows a readable message instead of a bare status code.
+    /// </summary>
+    private static ValueTask RejectAsync(OnRejectedContext rejected, CancellationToken cancellationToken)
+    {
+        if (rejected.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
+        {
+            rejected.HttpContext.Response.Headers.RetryAfter =
+                ((int)Math.Ceiling(retryAfter.TotalSeconds)).ToString(CultureInfo.InvariantCulture);
+        }
+
+        return new ValueTask(
+            ApiResults.Error(StatusCodes.Status429TooManyRequests, TooManyRequestsMessage)
+                .ExecuteAsync(rejected.HttpContext));
+    }
+
     /// <summary>One fixed one-minute window per client address.</summary>
-    private static RateLimitPartition<string> PerClient(HttpContext context, Func<RateLimitOptions, int> budget)
+    private static RateLimitPartition<string> PerClient(HttpContext context, Func<RateLimitOptions, int> budget) =>
+        FixedWindow(context, context.Connection.RemoteIpAddress?.ToString() ?? "unknown", budget);
+
+    /// <summary>
+    /// One fixed one-minute window per signed-in user, keyed by the same id the endpoints use
+    /// (<see cref="ClientUser.From"/>); no limit here for anonymous requests.
+    /// </summary>
+    private static RateLimitPartition<string> PerUser(HttpContext context, Func<RateLimitOptions, int> budget)
+    {
+        var user = ClientUser.From(context.User);
+        return user.IsAuthenticated
+            ? FixedWindow(context, user.UserId, budget)
+            : RateLimitPartition.GetNoLimiter(string.Empty);
+    }
+
+    private static RateLimitPartition<string> FixedWindow(HttpContext context, string key, Func<RateLimitOptions, int> budget)
     {
         var options = context.RequestServices.GetRequiredService<IOptionsMonitor<RateLimitOptions>>().CurrentValue;
         var permits = budget(options);
         return RateLimitPartition.GetFixedWindowLimiter(
-            context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            key,
             _ => new FixedWindowRateLimiterOptions
             {
                 PermitLimit = permits,

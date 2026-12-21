@@ -10,15 +10,15 @@ no test is weakened, skipped or moved out of a blocking check without the owner'
 
 | Suite | Framework | Tests run | Needs | What it covers |
 | --- | --- | --- | --- | --- |
-| `server/tests/RecipeVault.UnitTests` | xUnit | 251 | nothing | Domain rules, the service layer, the local file store, idempotency, failure mapping, architecture rules |
-| `server/tests/RecipeVault.ApiTests` | xUnit, ASP.NET Core test host | 275 | nothing | Every endpoint over HTTP: auth, Entra tokens, conditional requests, idempotency keys, limits, rate limiting, errors, CORS |
-| `server/tests/RecipeVault.CosmosTests` | xUnit | 63 | Cosmos DB emulator (Docker) | The Cosmos DB store against the real emulator: contract, versions, limits, idempotency, sample seeding |
-| `test/*.test.mjs` | Node test runner | 186 | nothing | Web app: API client, retries, timeouts, idempotency keys, conflicts, hooks, components, architecture rules |
+| `server/tests/RecipeVault.UnitTests` | xUnit | 271 | nothing | Domain rules, the service layer, the local file store, idempotency, failure mapping, architecture rules, the Cosmos DB indexing policy covering every query |
+| `server/tests/RecipeVault.ApiTests` | xUnit, ASP.NET Core test host | 286 | nothing | Every endpoint over HTTP: auth, Entra tokens, conditional requests, idempotency keys, limits, rate limiting, errors, CORS |
+| `server/tests/RecipeVault.CosmosTests` | xUnit | 64 | Cosmos DB emulator (Docker) | The Cosmos DB store against the real emulator: contract, versions, limits, idempotency, sample seeding, the cap's count charge |
+| `test/*.test.mjs` | Node test runner | 215 | nothing | Web app: API client, retries, timeouts, idempotency keys, conflicts, hooks, components, architecture rules |
 | `e2e/recipes.spec.ts` | Playwright (Chromium) | 10 | nothing (starts its own API and site) | The real UI against the real API, end to end |
 
-Counts are the tests each suite ran in CI on commit `2d32671` (GitHub Actions run
-50770601922, December 2026). A test with several inputs counts once per input when it runs, so
-`dotnet test --list-tests`, which lists such a test once, shows fewer (223 and 267).
+Counts are the tests each suite ran locally on 2026-12-21, after the low-priority sweep. A test
+with several inputs counts once per input when it runs, so `dotnet test --list-tests`, which lists
+such a test once, shows fewer (243 and 278).
 
 ## Run them
 
@@ -72,6 +72,7 @@ The whole API runs in-process over HTTP, with the real local file store.
 | `CosmosIdempotencyTests` | 11 |
 | `CosmosVersionsAndLimitsTests` | 7 |
 | `SampleSeedingTests` | 13 |
+| `CosmosCountChargeTests` (the cap's count, in RU) | 1 |
 
 Each run creates its own database (`rv-tests-<guid>`) and deletes it afterwards.
 
@@ -117,7 +118,7 @@ Each rule is also run against code that breaks it, to prove the check can fail.
 | Frontend | lint, web tests, type-check, build, and a check that the production bundle has no test path | Yes |
 | API | build (warnings are errors) and the unit and API tests | Yes |
 | Browser E2E | Playwright | Yes (not part of the deploy gates) |
-| Cosmos DB, blocking | 61 emulator tests, in batches on fresh emulators; a batch that failed only from an emulator fault (a dropped connection, or a crash Docker reports) runs once more. First, 23 tests of that retry rule | Yes; gates Deploy API |
+| Cosmos DB, blocking | 62 emulator tests, in batches on fresh emulators; a batch that failed only from an emulator fault (a dropped connection, or a crash Docker reports) runs once more. First, 23 tests of that retry rule | Yes; gates Deploy API |
 | Cosmos DB, large batch | the 2 `EmulatorLargeBatch` tests | No: reports only |
 
 Deploy API and Deploy web both run CI first and deploy only if it passes. The Cosmos DB jobs keep

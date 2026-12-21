@@ -11,12 +11,9 @@ public interface IRecipeRepository
     /// <summary>Which store this is: <see cref="StorageBackends.Cosmos"/> or <see cref="StorageBackends.LocalFile"/>.</summary>
     string Backend { get; }
 
-    /// <summary>The user's recipes, most recently updated first.</summary>
-    Task<IReadOnlyList<Recipe>> ListByUserAsync(string userId, CancellationToken cancellationToken);
-
     /// <summary>
-    /// As <see cref="ListByUserAsync"/>, each with its current version: the same version
-    /// <see cref="GetForUpdateAsync"/> gives for that recipe.
+    /// The user's recipes, most recently updated first, each with its current version: the same
+    /// version <see cref="GetForUpdateAsync"/> gives for that recipe.
     /// </summary>
     Task<IReadOnlyList<VersionedRecipe>> ListVersionedByUserAsync(string userId, CancellationToken cancellationToken);
 

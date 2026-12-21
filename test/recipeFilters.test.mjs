@@ -86,12 +86,61 @@ test('search matches tags, case-insensitively', () => {
   assert.deepEqual(ids(filterAndSortRecipes(recipes, { ...ALL, search: 'VEGAN' })), ['curry']);
 });
 
-test('a "#tag" search is matched literally, "#" included, as today', () => {
-  // The placeholder suggests "#tags", but the filter does not strip the "#": a search for
-  // "#vegan" only matches text that contains "#vegan".
-  assert.deepEqual(ids(filterAndSortRecipes(recipes, { ...ALL, search: '#vegan' })), []);
+test('a "#tag" search keeps only recipes with that tag', () => {
+  // Owner decision 2026-12-21: "#word filters by tag" - #vegan shows only recipes tagged vegan.
+  assert.deepEqual(ids(filterAndSortRecipes(recipes, { ...ALL, search: '#vegan' })), ['curry']);
   const hashTagged = recipe({ id: 'hash', tags: ['#vegan'] });
   assert.deepEqual(ids(filterAndSortRecipes([hashTagged], { ...ALL, search: '#vegan' })), ['hash']);
+});
+
+test('a "#tag" search is case-insensitive and ignores surrounding spaces', () => {
+  assert.deepEqual(ids(filterAndSortRecipes(recipes, { ...ALL, search: '  #VEGAN  ' })), ['curry']);
+  assert.deepEqual(ids(filterAndSortRecipes(recipes, { ...ALL, search: '#sweet' })), ['pancakes']);
+});
+
+test('a "#tag" search matches the whole tag, not a prefix or a substring', () => {
+  assert.deepEqual(ids(filterAndSortRecipes(recipes, { ...ALL, search: '#veg' })), []);
+  assert.deepEqual(ids(filterAndSortRecipes(recipes, { ...ALL, search: '#ki' })), []);
+});
+
+test('a "#tag" search does not match the title, description or ingredients', () => {
+  // "curry", "crunchy" and "apple" all appear in recipes, but never as a tag.
+  assert.deepEqual(ids(filterAndSortRecipes(recipes, { ...ALL, search: '#curry' })), []);
+  assert.deepEqual(ids(filterAndSortRecipes(recipes, { ...ALL, search: '#crunchy' })), []);
+  assert.deepEqual(ids(filterAndSortRecipes(recipes, { ...ALL, search: '#apple' })), []);
+});
+
+test('several "#tags" must all be on the recipe', () => {
+  assert.deepEqual(ids(filterAndSortRecipes(recipes, { ...ALL, search: '#sweet #kids' })), ['pancakes']);
+  assert.deepEqual(ids(filterAndSortRecipes(recipes, { ...ALL, search: '#sweet #vegan' })), []);
+});
+
+test('"#tag" plus text needs both the tag and the text', () => {
+  assert.deepEqual(ids(filterAndSortRecipes(recipes, { ...ALL, search: '#vegan chickpea' })), ['curry']);
+  assert.deepEqual(ids(filterAndSortRecipes(recipes, { ...ALL, search: 'chickpea #vegan' })), ['curry']);
+  assert.deepEqual(ids(filterAndSortRecipes(recipes, { ...ALL, search: '#vegan apple' })), []);
+  assert.deepEqual(ids(filterAndSortRecipes(recipes, { ...ALL, search: '#quick chickpea' })), []);
+});
+
+test('the text left beside a "#tag" is still matched as one phrase', () => {
+  assert.deepEqual(ids(filterAndSortRecipes(recipes, { ...ALL, search: '#vegan chickpea curry' })), ['curry']);
+  assert.deepEqual(ids(filterAndSortRecipes(recipes, { ...ALL, search: '#vegan curry chickpea' })), []);
+});
+
+test('a bare "#" names no tag and is ignored', () => {
+  assert.equal(filterAndSortRecipes(recipes, { ...ALL, search: '#' }).length, 3);
+  assert.equal(filterAndSortRecipes(recipes, { ...ALL, search: '#   ' }).length, 3);
+  assert.deepEqual(ids(filterAndSortRecipes(recipes, { ...ALL, search: '# curry' })), ['curry']);
+});
+
+test('a "#" inside a word is plain text, not a tag', () => {
+  const sharp = recipe({ id: 'sharp', title: 'C#minor cake' });
+  assert.deepEqual(ids(filterAndSortRecipes([sharp, curry], { ...ALL, search: 'c#minor' })), ['sharp']);
+});
+
+test('a "#tag" search combines with category and favorites', () => {
+  assert.deepEqual(ids(filterAndSortRecipes(recipes, { ...ALL, search: '#kids', favoritesOnly: true })), ['pancakes']);
+  assert.deepEqual(ids(filterAndSortRecipes(recipes, { ...ALL, search: '#kids', category: 'Dinner' })), []);
 });
 
 test('a search that matches nothing returns an empty list', () => {

@@ -70,7 +70,6 @@ public abstract class RecipeRepositoryContract
         Assert.Null(await Store.GetByIdAsync(intruder, "r-1", None));
         Assert.Null(await Store.GetForUpdateAsync(intruder, "r-1", None));
         Assert.Empty(await Store.GetManyAsync(intruder, ["r-1"], None));
-        Assert.Empty(await Store.ListByUserAsync(intruder, None));
         Assert.Empty(await Store.ListVersionedByUserAsync(intruder, None));
         Assert.Equal(0, await Store.CountByUserAsync(intruder, None));
         Assert.Equal(
@@ -101,14 +100,13 @@ public abstract class RecipeRepositoryContract
     }
 
     [Fact]
-    public async Task The_list_is_newest_updatedAt_first_with_or_without_versions()
+    public async Task The_list_is_newest_updatedAt_first()
     {
         var user = NewUser("order");
         await Store.UpsertAsync(Make(user, "middle", updatedAt: "2025-02-01T00:00:00.000Z"), None);
         await Store.UpsertAsync(Make(user, "oldest", updatedAt: "2025-01-01T00:00:00.000Z"), None);
         await Store.UpsertAsync(Make(user, "newest", updatedAt: "2025-03-01T00:00:00.000Z"), None);
 
-        Assert.Equal(["newest", "middle", "oldest"], (await Store.ListByUserAsync(user, None)).Select(r => r.Id));
         Assert.Equal(["newest", "middle", "oldest"], (await Store.ListVersionedByUserAsync(user, None)).Select(v => v.Recipe.Id));
     }
 
@@ -187,7 +185,7 @@ public abstract class RecipeRepositoryContract
 
         Assert.Equal(ReplaceStatus.NotFound, outcome.Status);
         Assert.Null(await Store.GetForUpdateAsync(user, "r-1", None));
-        Assert.Empty(await Store.ListByUserAsync(user, None));
+        Assert.Empty((await Store.ListVersionedByUserAsync(user, None)).Recipes());
         Assert.Empty(await Store.GetManyAsync(user, ["r-1"], None));
         Assert.Equal(0, await Store.CountByUserAsync(user, None));
     }
@@ -209,7 +207,13 @@ public abstract class RecipeRepositoryContract
         await AssertMatchesPointReads(user, many, ["sample-2", "b", "a"]);
 
         var listed = await Store.ListVersionedByUserAsync(user, None);
-        Assert.Equal((await Store.ListByUserAsync(user, None)).Select(r => r.Id), listed.Select(v => v.Recipe.Id));
+        // Every recipe written, and newest updatedAt first.
+        Assert.Equal(
+            added.Concat(keyed!).Concat(restored).Select(v => v.Recipe.Id).Order(StringComparer.Ordinal),
+            listed.Select(v => v.Recipe.Id).Order(StringComparer.Ordinal));
+        Assert.Equal(
+            listed.OrderByDescending(v => v.Recipe.UpdatedAt, StringComparer.Ordinal).Select(v => v.Recipe.Id),
+            listed.Select(v => v.Recipe.Id));
         Assert.Equal(5, listed.Count);
         await AssertMatchesPointReads(user, listed, listed.Select(v => v.Recipe.Id).ToList());
     }
@@ -268,7 +272,7 @@ public abstract class RecipeRepositoryContract
         await Store.UpsertAsync(Make(NewUser("other"), "c"), None);
 
         Assert.Equal(2, await Store.CountByUserAsync(user, None));
-        Assert.Equal(2, (await Store.ListByUserAsync(user, None)).Count);
+        Assert.Equal(2, (await Store.ListVersionedByUserAsync(user, None)).Recipes().Count);
     }
 
     /// <summary>
@@ -343,7 +347,7 @@ public abstract class RecipeRepositoryContract
         Assert.Equal(20, await Store.CountByUserAsync(user, None));
         Assert.Equal(
             Enumerable.Range(0, 20).Select(i => $"r-{i}").Order(StringComparer.Ordinal),
-            (await Store.ListByUserAsync(user, None)).Select(r => r.Id).Order(StringComparer.Ordinal));
+            (await Store.ListVersionedByUserAsync(user, None)).Recipes().Select(r => r.Id).Order(StringComparer.Ordinal));
     }
 
     private async Task AssertMatchesPointReads(string userId, IReadOnlyList<VersionedRecipe> recipes, IReadOnlyList<string> expectedIds)

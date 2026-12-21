@@ -30,6 +30,8 @@
   <ItemGroup>
     <!-- The store contract the in-memory fake and the local-file store also run, so all three are held to the same assertions. -->
     <Compile Include="../RecipeVault.UnitTests/RecipeRepositoryContract.cs" Link="RecipeRepositoryContract.cs" />
+    <!-- Reads infra/cosmos-indexing-policy.json, so the test container is indexed exactly as deployed. -->
+    <Compile Include="../RecipeVault.UnitTests/CosmosIndexingPolicyFile.cs" Link="CosmosIndexingPolicyFile.cs" />
   </ItemGroup>
 
 </Project>

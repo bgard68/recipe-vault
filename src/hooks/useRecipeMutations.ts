@@ -12,7 +12,7 @@ import type { Recipe, RecipeInput } from '../types/recipe';
 import {
   CHANGED_ELSEWHERE_MESSAGE,
   DEFAULT_RECIPE_API,
-  DELETED_ELSEWHERE_MESSAGE,
+  removeDeletedElsewhere,
   removeRecipe,
   showLatest,
   type RecipeMutationContext,
@@ -56,9 +56,7 @@ export function useRecipeMutations(options: UseRecipeMutationsOptions) {
       notify(CHANGED_ELSEWHERE_MESSAGE);
     } catch (err) {
       if (isAlreadyGone(err)) {
-        if (!isCurrent()) return;
-        removeRecipe(options, recipe.id);
-        notify(DELETED_ELSEWHERE_MESSAGE);
+        if (isCurrent()) removeDeletedElsewhere(options, recipe.id);
         return;
       }
       reportError('Reload changed recipe', err);
@@ -86,6 +84,11 @@ export function useRecipeMutations(options: UseRecipeMutationsOptions) {
     } catch (err) {
       if (isPreconditionFailed(err)) {
         await reloadChanged(recipe, isCurrent);
+        return;
+      }
+      // A 404: deleted elsewhere, so there is nothing left to favorite or rate.
+      if (isAlreadyGone(err)) {
+        if (isCurrent()) removeDeletedElsewhere(options, recipe.id);
         return;
       }
       reportError(action, err);
@@ -144,7 +147,9 @@ export function useRecipeMutations(options: UseRecipeMutationsOptions) {
     if (!isCurrent()) return;
     versions.set(copy.recipe.id, copy.etag);
     setRecipes((prev) => [copy.recipe, ...prev]);
-    setSelectedRecipe(copy.recipe);
+    // Show the copy only in place of the original: the user may have closed it, opened another
+    // recipe or the form while the copy was being saved, and that must not be covered.
+    setSelectedRecipe((cur) => (cur?.id === recipe.id ? copy.recipe : cur));
     notify('Recipe duplicated');
   };
 
@@ -171,10 +176,7 @@ export function useRecipeMutations(options: UseRecipeMutationsOptions) {
           etag = (await api.getRecipe(recipe.id, storageMode)).etag;
         } catch (readErr) {
           if (!isAlreadyGone(readErr)) throw readErr;
-          if (isCurrent()) {
-            removeRecipe(options, recipe.id);
-            notify(DELETED_ELSEWHERE_MESSAGE);
-          }
+          if (isCurrent()) removeDeletedElsewhere(options, recipe.id);
           return false;
         }
       }
@@ -191,6 +193,12 @@ export function useRecipeMutations(options: UseRecipeMutationsOptions) {
       removeRecipe(options, recipe.id);
       notify('Recipe deleted');
     } catch (err) {
+      // A 404 from either DELETE: deleted elsewhere. Gone, as the user wanted, so no error, but
+      // not by this click (deleteRecipe already counts a 404 on its own resend as success).
+      if (isAlreadyGone(err)) {
+        if (isCurrent()) removeDeletedElsewhere(options, recipe.id);
+        return;
+      }
       reportError('Delete recipe', err);
       notify(errorMessage(err, 'Could not delete recipe'));
     }

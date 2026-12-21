@@ -60,11 +60,17 @@ function fakeApi(script = {}) {
   };
 }
 
-function setup({ api, initial = [recipe()], versions = new RecipeVersions(), confirm = () => true } = {}) {
+function setup({
+  api,
+  initial = [recipe()],
+  versions = new RecipeVersions(),
+  confirm = () => true,
+  initialSelected = null,
+} = {}) {
   const toasts = [];
   const { result } = renderHook(() => {
     const [recipes, setRecipes] = useState(initial);
-    const [selected, setSelectedRecipe] = useState(null);
+    const [selected, setSelectedRecipe] = useState(initialSelected);
     const mutations = useRecipeMutations({
       storageMode: 'api',
       captureSession: () => () => true,
@@ -277,4 +283,62 @@ test('duplicate records the copy\'s version', async () => {
   const { result, versions } = setup({ api });
   await act(() => result.current.mutations.handleDuplicate(recipe()));
   await waitFor(() => assert.equal(versions.get('copy'), '"c1"'));
+});
+
+test('404 on a rating: the recipe was deleted elsewhere, so it is removed and the user told so', async () => {
+  const { api } = fakeApi({ updateRecipe: [new ApiError('Recipe not found.', 404)] });
+  const { result, toasts } = setup({ api, initialSelected: recipe() });
+  await act(() => result.current.mutations.handleRate(recipe(), 5));
+  assert.equal(result.current.recipes.length, 0);
+  assert.equal(result.current.selected, null);
+  assert.deepEqual(toasts, [DELETED_ELSEWHERE_MESSAGE]);
+});
+
+test('404 on a favorite toggle behaves the same way', async () => {
+  const { api } = fakeApi({ updateRecipe: [new ApiError('Recipe not found.', 404)] });
+  const { result, toasts } = setup({ api });
+  await act(() => result.current.mutations.handleToggleFavorite(recipe()));
+  assert.equal(result.current.recipes.length, 0);
+  assert.deepEqual(toasts, [DELETED_ELSEWHERE_MESSAGE]);
+});
+
+test('delete answered 404 (deleted elsewhere): removed and told so, never "Recipe deleted" or an error', async () => {
+  const { api } = fakeApi({ deleteRecipe: [new ApiError('Recipe not found.', 404)] });
+  const { result, toasts } = setup({ api, initialSelected: recipe() });
+  await act(() => result.current.mutations.handleDelete(recipe()));
+  assert.equal(result.current.recipes.length, 0);
+  assert.equal(result.current.selected, null);
+  assert.deepEqual(toasts, [DELETED_ELSEWHERE_MESSAGE]);
+});
+
+test('delete "yes" after a 412 whose resend is answered 404: removed and told it was deleted elsewhere', async () => {
+  const { api } = fakeApi({ deleteRecipe: [conflict('"v9"'), new ApiError('Recipe not found.', 404)] });
+  const { result, toasts } = setup({ api });
+  await act(() => result.current.mutations.handleDelete(recipe()));
+  assert.equal(result.current.recipes.length, 0);
+  assert.deepEqual(toasts, [DELETED_ELSEWHERE_MESSAGE]);
+});
+
+test('a finished duplicate replaces the shown recipe only if it is still the original', async () => {
+  const { api } = fakeApi({ createRecipe: [{ recipe: recipe({ id: 'copy' }), etag: '"c1"' }] });
+  const { result } = setup({ api, initialSelected: recipe() });
+  await act(() => result.current.mutations.handleDuplicate(recipe()));
+  assert.equal(result.current.selected?.id, 'copy');
+});
+
+test('a finished duplicate does not cover another recipe opened meanwhile, but is added and announced', async () => {
+  const other = recipe({ id: 'r2', title: 'Stew' });
+  const { api } = fakeApi({ createRecipe: [{ recipe: recipe({ id: 'copy' }), etag: '"c1"' }] });
+  const { result, toasts } = setup({ api, initial: [recipe(), other], initialSelected: other });
+  await act(() => result.current.mutations.handleDuplicate(recipe()));
+  assert.equal(result.current.selected?.id, 'r2');
+  assert.deepEqual(result.current.recipes.map((r) => r.id), ['copy', 'r1', 'r2']);
+  assert.deepEqual(toasts, ['Recipe duplicated']);
+});
+
+test('a finished duplicate does not reopen a detail dialog the user closed meanwhile', async () => {
+  const { api } = fakeApi({ createRecipe: [{ recipe: recipe({ id: 'copy' }), etag: '"c1"' }] });
+  const { result } = setup({ api });
+  await act(() => result.current.mutations.handleDuplicate(recipe()));
+  assert.equal(result.current.selected, null);
 });

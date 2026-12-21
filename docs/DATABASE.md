@@ -89,7 +89,7 @@ Defined in `server/src/RecipeVault.Domain/Recipes/Recipe.cs`; rules in `RecipeRu
 | `ingredients` | Ingredient[] | no | Up to 200; a line with no item is dropped |
 | `steps` | string[] | no | Up to 100, each up to 2,000 characters; blanks dropped |
 | `notes` | string | no | Up to 102,400 characters |
-| `imageUrl`, `sourceUrl` | string | no | Absolute `http`/`https` only, up to 2,048 characters; blank clears the link |
+| `imageUrl`, `sourceUrl` | string | no | Absolute `https` only, up to 2,048 characters; blank clears the link. An `http` link saved before this rule is kept while it is resent unchanged, and still displays |
 | `createdAt`, `updatedAt` | string | server-set | ISO-8601 UTC with milliseconds |
 
 **Ingredient:** `id`, `amount`, `unit`, `item`; only `item` is required, each up to 300
@@ -133,8 +133,23 @@ write if the recipe changed, and the API answers 412. Imports, restores and samp
 
 ## Indexing
 
-Consistent, automatic, every path included except `/steps/*` and `/notes/?`, which are long
-text that is never filtered on. Excluding them keeps write costs down.
+Consistent and automatic, with only the paths the API's queries filter or sort on included:
+`/userId/?`, `/docType/?` and `/updatedAt/?`, plus `id`, which Cosmos always indexes (it refuses
+a policy that lists a system property). Everything else (`/*`) is excluded, so
+the long text fields (`steps`, `notes`, `ingredients`) cost nothing to index on every write.
+
+The policy is one file, [`infra/cosmos-indexing-policy.json`](../infra/cosmos-indexing-policy.json):
+`infra/main.bicep` deploys it, and the Cosmos DB emulator tests create their container from it.
+`CosmosIndexingPolicyTests` (unit tests, no emulator) fails if a query in
+`server/src/RecipeVault.Infrastructure/Cosmos` filters or sorts on a path the policy leaves out
+(an `ORDER BY` on a path that is not indexed fails, and a filter on one cannot use the index),
+so a new query on a new field needs its path added to the policy first.
+
+**Changing the policy re-indexes the container.** Cosmos DB applies a new indexing policy to
+existing data in the background after the deployment that changes it, using spare throughput.
+Until that finishes, a query on a path that is being added may not see every document.
+*Behaviour of the re-index is from Microsoft's documentation as remembered, not tested here -
+confirm before relying on it.*
 
 ## Limits
 

@@ -77,7 +77,7 @@ public sealed class CosmosIdempotencyTests(CosmosEmulatorFixture fixture)
         Assert.True(repeat.Replayed);
         Assert.Equal(expectedId, repeat.Result.Value!.Id);
         Assert.Equal(first.Result.Version, repeat.Result.Version);
-        Assert.Single(await fixture.Repository().ListByUserAsync(userId, None));
+        Assert.Single((await fixture.Repository().ListVersionedByUserAsync(userId, None)).Recipes());
     }
 
     [Fact]
@@ -88,7 +88,7 @@ public sealed class CosmosIdempotencyTests(CosmosEmulatorFixture fixture)
 
         var outcomes = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => service.CreateAsync(userId, Key, Soup, None)));
 
-        Assert.Single(await fixture.Repository().ListByUserAsync(userId, None));
+        Assert.Single((await fixture.Repository().ListVersionedByUserAsync(userId, None)).Recipes());
         Assert.All(outcomes, o => Assert.Contains(o.Result.Status, new[] { RecipeResultStatus.Ok, RecipeResultStatus.Conflict }));
         Assert.Contains(outcomes, o => o.Result.Status == RecipeResultStatus.Ok && !o.Replayed);
     }
@@ -144,7 +144,7 @@ public sealed class CosmosIdempotencyTests(CosmosEmulatorFixture fixture)
         Assert.Equal(RecipeResultStatus.Conflict, during.Result.Status);
         Assert.True(after.Replayed);
         Assert.Equal(derivedId, after.Result.Value!.Id);
-        Assert.Single(await fixture.Repository().ListByUserAsync(userId, None));
+        Assert.Single((await fixture.Repository().ListVersionedByUserAsync(userId, None)).Recipes());
         var record = (await fixture.IdempotencyStore().GetAsync(userId, IdempotencyKey.RecordId(userId, IdempotentOperation.Create, Key), None))!;
         Assert.Equal(IdempotencyRecord.Completed, record.Record.Status);
     }
@@ -161,7 +161,7 @@ public sealed class CosmosIdempotencyTests(CosmosEmulatorFixture fixture)
 
         Assert.True(repeat.Replayed);
         Assert.Equal(first.Result.Value!.Select(r => r.Id), repeat.Result.Value!.Select(r => r.Id));
-        Assert.Equal(2, (await fixture.Repository().ListByUserAsync(userId, None)).Count);
+        Assert.Equal(2, (await fixture.Repository().ListVersionedByUserAsync(userId, None)).Recipes().Count);
     }
 
     [Fact]
@@ -179,7 +179,7 @@ public sealed class CosmosIdempotencyTests(CosmosEmulatorFixture fixture)
         var saved = Assert.Single(first!);
         Assert.Equal((await repository.GetForUpdateAsync(userId, "r-1", None))!.Version, saved.Version);
         Assert.Null(conflicting);
-        Assert.Equal(["r-1"], (await repository.ListByUserAsync(userId, None)).Select(r => r.Id));
+        Assert.Equal(["r-1"], (await repository.ListVersionedByUserAsync(userId, None)).Recipes().Select(r => r.Id));
     }
 
     [Fact]
@@ -205,7 +205,7 @@ public sealed class CosmosIdempotencyTests(CosmosEmulatorFixture fixture)
         await Service().CreateAsync(userId, Key, Soup, None);
         var recordId = IdempotencyKey.RecordId(userId, IdempotentOperation.Create, Key);
 
-        var listed = await repository.ListByUserAsync(userId, None);
+        var listed = (await repository.ListVersionedByUserAsync(userId, None)).Recipes();
 
         Assert.Single(listed);
         Assert.DoesNotContain(listed, r => r.Id.StartsWith(IdempotencyKey.RecordIdPrefix, StringComparison.Ordinal));

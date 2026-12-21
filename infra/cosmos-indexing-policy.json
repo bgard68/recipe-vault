@@ -1,0 +1,12 @@
+{
+  "indexingMode": "consistent",
+  "automatic": true,
+  "includedPaths": [
+    { "path": "/userId/?" },
+    { "path": "/docType/?" },
+    { "path": "/updatedAt/?" }
+  ],
+  "excludedPaths": [
+    { "path": "/*" }
+  ]
+}

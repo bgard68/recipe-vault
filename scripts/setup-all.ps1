@@ -40,7 +40,9 @@
     the subscription needs free (F1) App Service quota there.
 
 .PARAMETER EnableMonitoring
-    Also deploy Application Insights (billed past the free allowance).
+    Also deploy Application Insights, a /api/health availability test and outage alerts.
+    Off by default to keep the app at $0: they are billed (see docs/setup.md, Cost).
+    Passed to provision-azure.ps1.
 
 .PARAMETER AlertEmail
     With -EnableMonitoring, the address the outage alerts email (optional). Passed to

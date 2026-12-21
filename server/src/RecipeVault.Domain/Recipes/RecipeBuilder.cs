@@ -6,7 +6,7 @@ namespace RecipeVault.Domain.Recipes;
 /// Turns caller input into a valid <see cref="Recipe"/>: a new one, or the existing recipe given to
 /// <see cref="Build"/> with the sent fields applied. Lenient where the original API was lenient (unknown category or
 /// difficulty falls back, numbers are clamped, tags are cleaned) and strict where it was strict
-/// (links must be http(s), the title must not end up empty).
+/// (new links must be https, the title must not end up empty).
 /// </summary>
 public static class RecipeBuilder
 {

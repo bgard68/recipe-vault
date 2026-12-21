@@ -4,8 +4,7 @@ import { errorMessage, isAlreadyGone, isPreconditionFailed, reportError } from '
 import type { Recipe, RecipeInput } from '../types/recipe';
 import {
   DEFAULT_RECIPE_API,
-  DELETED_ELSEWHERE_MESSAGE,
-  removeRecipe,
+  removeDeletedElsewhere,
   showLatest,
   type RecipeMutationContext,
 } from './recipeMutationContext';
@@ -113,10 +112,9 @@ export function useRecipeSave(ctx: RecipeMutationContext) {
 
   /** The recipe in conflict turned out deleted elsewhere: drop it, the dialog and the form. */
   const closeAsDeleted = (c: SaveConflict) => {
-    removeRecipe(ctx, c.recipe.id);
+    removeDeletedElsewhere(ctx, c.recipe.id);
     setConflict(null);
     c.closeForm();
-    notify(DELETED_ELSEWHERE_MESSAGE);
   };
 
   // The two resolutions run from clicks in the conflict dialog, so like the other click

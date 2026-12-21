@@ -26,9 +26,6 @@ public sealed class CosmosRecipeRepository(Container container, TimeProvider clo
 
     public string Backend => StorageBackends.Cosmos;
 
-    public async Task<IReadOnlyList<Recipe>> ListByUserAsync(string userId, CancellationToken cancellationToken) =>
-        (await ListVersionedByUserAsync(userId, cancellationToken)).Recipes();
-
     public async Task<IReadOnlyList<VersionedRecipe>> ListVersionedByUserAsync(string userId, CancellationToken cancellationToken)
     {
         // Recipes have no docType; the samples marker and key records do, so they are never listed as recipes.

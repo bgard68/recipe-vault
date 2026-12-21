@@ -3,16 +3,17 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import {
   RECIPE_CATEGORIES,
   RECIPE_DIFFICULTIES,
-  type Ingredient,
   type Recipe,
   type RecipeCategory,
   type RecipeDifficulty,
   type RecipeInput,
 } from '../types/recipe';
 import { useDialogFocus } from '../hooks/useDialogFocus';
-import { buildRecipeInput } from '../utils/buildRecipeInput';
-import { emptyIngredient } from '../utils/emptyIngredient';
+import { useUnsavedChanges } from '../hooks/useUnsavedChanges';
+import { buildRecipeInput, type RecipeFormFields } from '../utils/buildRecipeInput';
 import { formSaveErrorMessage, reportError } from '../utils/errors';
+import { httpLinkError } from '../utils/format';
+import { stepTexts, toIngredientRows, toStepRows } from '../utils/formRows';
 import { IngredientEditor } from './IngredientEditor';
 import { StepsEditor } from './StepsEditor';
 
@@ -44,18 +45,32 @@ export function RecipeFormModal({
   const [imageUrl, setImageUrl] = useState(initial?.imageUrl ?? '');
   const [sourceUrl, setSourceUrl] = useState(initial?.sourceUrl ?? '');
   const [notes, setNotes] = useState(initial?.notes ?? '');
-  const [ingredients, setIngredients] = useState<Ingredient[]>(
-    initial?.ingredients.length ? initial.ingredients : [emptyIngredient()]
-  );
-  const [steps, setSteps] = useState<string[]>(
-    initial?.steps.length ? initial.steps : ['']
-  );
+  const [ingredients, setIngredients] = useState(() => toIngredientRows(initial?.ingredients ?? []));
+  const [steps, setSteps] = useState(() => toStepRows(initial?.steps ?? []));
   const [error, setError] = useState('');
+
+  const fields: RecipeFormFields = {
+    title,
+    description,
+    category,
+    difficulty,
+    prepTime,
+    cookTime,
+    servings,
+    rating,
+    favorite,
+    tagsInput,
+    imageUrl,
+    sourceUrl,
+    notes,
+    ingredients,
+    steps: stepTexts(steps),
+  };
 
   // Every way out of the form goes through here. While a save is in flight the form stays
   // open, so a failed save can still show its error and a late success cannot close a form
-  // opened after it. Typed changes are only thrown away after the user confirms.
-  const [dirty, setDirty] = useState(false);
+  // opened after it. Changes are only thrown away after the user confirms.
+  const dirty = useUnsavedChanges(fields);
   const requestClose = useCallback(() => {
     if (saving) return;
     if (dirty && !window.confirm('Discard your changes to this recipe?')) return;
@@ -83,28 +98,17 @@ export function RecipeFormModal({
       setError('Please enter a recipe title.');
       return;
     }
+    const linkError =
+      httpLinkError('Photo URL', imageUrl, initial?.imageUrl) ??
+      httpLinkError('Source URL', sourceUrl, initial?.sourceUrl);
+    if (linkError) {
+      setError(linkError);
+      return;
+    }
     setError('');
 
     try {
-      await onSubmit(
-        buildRecipeInput({
-          title,
-          description,
-          category,
-          difficulty,
-          prepTime,
-          cookTime,
-          servings,
-          rating,
-          favorite,
-          tagsInput,
-          imageUrl,
-          sourceUrl,
-          notes,
-          ingredients,
-          steps,
-        })
-      );
+      await onSubmit(buildRecipeInput(fields));
     } catch (err) {
       reportError('Save recipe', err);
       // A new recipe still being saved (409) keeps the form open with a "press Save again"
@@ -131,7 +135,6 @@ export function RecipeFormModal({
         className="modal-panel modal-large"
         tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
-        onChange={() => setDirty(true)}
         onSubmit={(e) => void handleSubmit(e)}
       >
         <div className="modal-header">

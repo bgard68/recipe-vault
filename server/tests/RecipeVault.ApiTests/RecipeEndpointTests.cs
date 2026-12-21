@@ -179,6 +179,55 @@ public sealed class RecipeEndpointTests : IDisposable
         await AssertError(await SendJsonAsync(HttpMethod.Post, "/api/recipes", json), HttpStatusCode.BadRequest, message);
     }
 
+    [Theory]
+    [InlineData("imageUrl")]
+    [InlineData("sourceUrl")]
+    public async Task Create_with_an_http_link_is_400(string field)
+    {
+        var json = JsonSerializer.Serialize(new Dictionary<string, string> { ["title"] = "T", [field] = "http://example.com/x" });
+        await AssertError(await SendJsonAsync(HttpMethod.Post, "/api/recipes", json), HttpStatusCode.BadRequest, $"{field} must be an https URL.");
+        Assert.Empty(_api.Repository.All);
+    }
+
+    [Fact]
+    public async Task Update_keeps_a_stored_http_link_resent_unchanged_but_refuses_a_new_one()
+    {
+        _api.Repository.Add(InMemoryRecipeRepository.Sample(Me, "r-1") with
+        {
+            ImageUrl = "http://example.com/old.png",
+            SourceUrl = "http://example.com/recipe",
+        });
+
+        // The web form resends every field: the stored http links must not block the save.
+        var updated = await JsonOf(
+            await SendJsonAsync(
+                HttpMethod.Put,
+                "/api/recipes/r-1",
+                """{ "title": "Toast v2", "imageUrl": "http://example.com/old.png", "sourceUrl": "http://example.com/recipe" }"""),
+            HttpStatusCode.OK);
+        Assert.Equal("Toast v2", updated.GetProperty("title").GetString());
+        Assert.Equal("http://example.com/old.png", updated.GetProperty("imageUrl").GetString());
+        Assert.Equal("http://example.com/recipe", updated.GetProperty("sourceUrl").GetString());
+
+        await AssertError(
+            await SendJsonAsync(HttpMethod.Put, "/api/recipes/r-1", """{ "sourceUrl": "http://example.com/other" }"""),
+            HttpStatusCode.BadRequest,
+            "sourceUrl must be an https URL.");
+        Assert.Equal("http://example.com/recipe", _api.Repository.All.Single().SourceUrl);
+    }
+
+    [Fact]
+    public async Task Import_with_an_http_link_is_400_and_names_the_entry()
+    {
+        var json = """[{"title":"Good"},{"title":"Bad","imageUrl":"http://example.com/a.png"}]""";
+
+        await AssertError(
+            await SendJsonAsync(HttpMethod.Post, "/api/recipes/import", json),
+            HttpStatusCode.BadRequest,
+            "Recipe 2: imageUrl must be an https URL.");
+        Assert.Empty(_api.Repository.All);
+    }
+
     [Fact]
     public async Task Create_with_an_over_long_link_is_400()
     {

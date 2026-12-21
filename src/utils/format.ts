@@ -99,6 +99,31 @@ export function makeId(prefix = 'id'): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
 }
 
+/**
+ * The form's message for an http link, or undefined. New links must be https (the API refuses
+ * http with "<field> must be an https URL."), but a link stored before that rule is resent
+ * unchanged on every save and stays allowed, as on the server (RecipeLink.TryNormalize). Any
+ * other bad value is left to the API to report.
+ */
+export function httpLinkError(label: string, value: string, stored?: string): string | undefined {
+  const trimmed = value.trim();
+  if (!trimmed || trimmed === stored) return undefined;
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch (err) {
+    // new URL throws TypeError for a string that is not an absolute URL: not an http link, so
+    // not this check's business; the API refuses it with its own message. Anything else is a
+    // bug and is rethrown.
+    if (!(err instanceof TypeError)) throw err;
+    return undefined;
+  }
+  if (parsed.protocol !== 'http:' || parsed.href === stored) return undefined;
+  return `${label} must start with https:// - http links are not accepted.`;
+}
+
+/** An http(s) link to render, or undefined. http stays allowed here: links saved before the
+ * https-only rule must still open. */
 export function safeExternalUrl(url?: string): string | undefined {
   if (!url) return undefined;
   try {

@@ -7,17 +7,50 @@ export interface RecipeFilters {
   sortBy: SortOption;
 }
 
+/** A search split into its "#tag" words and the free text left once they are taken out. */
+interface ParsedSearch {
+  /** Tags the recipe must all carry, lower-cased, without the '#'. */
+  tags: string[];
+  /** The rest of the search, lower-cased and trimmed; matched as one phrase. */
+  text: string;
+}
+
+/**
+ * Splits a search into "#tag" words and free text. A word is a "#tag" when it starts with '#';
+ * a bare '#' names no tag and is dropped. The free text keeps its own spacing, so a search
+ * without any "#" is matched exactly as it was before tags were understood.
+ */
+function parseSearch(search: string): ParsedSearch {
+  const tags: string[] = [];
+  const text = search
+    .toLowerCase()
+    .replace(/(^|\s)#(\S*)/g, (_match, lead: string, tag: string) => {
+      if (tag) tags.push(tag);
+      return lead;
+    })
+    .trim();
+  return { tags, text };
+}
+
 /**
  * The recipes that match the filters, in the chosen order. The search matches the title,
- * description, tags and ingredient names, case-insensitively. Returns a new array; the input
- * is not modified.
+ * description, tags and ingredient names, case-insensitively. A "#word" in the search keeps
+ * only recipes with a tag equal to that word (case-insensitive, whole tag, not a prefix, so
+ * "#veg" does not pull in "vegan" and "vegetarian" alike); several "#words" must all match, and
+ * any other text must match as well. Returns a new array; the input is not modified.
  */
 export function filterAndSortRecipes(recipes: Recipe[], filters: RecipeFilters): Recipe[] {
   const { search, category, favoritesOnly, sortBy } = filters;
-  const q = search.trim().toLowerCase();
+  const { tags: wantedTags, text: q } = parseSearch(search);
   const list = recipes.filter((r) => {
     if (category !== 'All' && r.category !== category) return false;
     if (favoritesOnly && !r.favorite) return false;
+    if (wantedTags.length > 0) {
+      // Tags are stored as typed, and neither the form nor the API strips a leading '#', so a
+      // tag saved as "#vegan" must match "#vegan" just as a tag saved as "vegan" does.
+      const own = r.tags.map((t) => t.trim().toLowerCase().replace(/^#/, ''));
+      if (!wantedTags.every((t) => own.includes(t))) return false;
+    }
     if (!q) return true;
     return (
       r.title.toLowerCase().includes(q) ||

@@ -138,23 +138,14 @@ resource cosmosContainer 'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/con
       // deleted, by Cosmos DB itself in the background, using spare provisioned throughput at no
       // extra charge.
       defaultTtl: -1
-      indexingPolicy: {
-        indexingMode: 'consistent'
-        automatic: true
-        includedPaths: [
-          {
-            path: '/*'
-          }
-        ]
-        excludedPaths: [
-          {
-            path: '/steps/*'
-          }
-          {
-            path: '/notes/?'
-          }
-        ]
-      }
+      // Only the paths the API's queries filter or sort on are indexed (userId, docType,
+      // updatedAt; id and _ts are always indexed by Cosmos DB, which refuses a policy that lists
+      // them); everything else (/*) is excluded, so writes cost fewer RU. The policy lives in one
+      // file that the Cosmos DB emulator tests also create their container from, and a unit test
+      // (CosmosIndexingPolicyTests) fails if a query in server/src filters or sorts on a path it
+      // leaves out. Changing it should make Cosmos DB re-index the container in the background on
+      // the next deployment (from memory, not tested here; see docs/DATABASE.md).
+      indexingPolicy: loadJsonContent('cosmos-indexing-policy.json')
     }
   }
 }
@@ -200,7 +191,9 @@ resource staticWebApp 'Microsoft.Web/staticSites@2023-12-01' = {
 // because the web app's settings need this module's connection string while part 2 needs the
 // web app; a single module would be a dependency cycle. See modules/monitoring.bicep.
 module monitoring 'modules/monitoring.bicep' = if (enableMonitoring) {
-  name: 'monitoring'
+  // Named after the parent deployment, so two deployments running at once do not collide on one
+  // nested-deployment name and each keeps its own history entry.
+  name: '${deployment().name}-monitoring'
   params: {
     location: location
     logAnalyticsName: logAnalyticsName
@@ -328,7 +321,7 @@ resource cosmosRoleAssignment 'Microsoft.DocumentDB/databaseAccounts/sqlRoleAssi
 // an availability test on GET /api/health, and alerts for it failing and for API 5xx errors,
 // emailed through an action group only when alertEmail is given. See modules/alerts.bicep.
 module alerts 'modules/alerts.bicep' = if (enableMonitoring) {
-  name: 'alerts'
+  name: '${deployment().name}-alerts' // per parent deployment, as the monitoring module
   // Runs after the monitoring module without an explicit dependsOn: it uses the web app, whose
   // settings already wait for that module's connection string.
   params: {

@@ -13,9 +13,6 @@ public sealed class CosmosFailureTranslatingRecipeRepository(IRecipeRepository i
 {
     public string Backend => inner.Backend;
 
-    public Task<IReadOnlyList<Recipe>> ListByUserAsync(string userId, CancellationToken cancellationToken) =>
-        CosmosStoreFailures.GuardAsync(() => inner.ListByUserAsync(userId, cancellationToken));
-
     public Task<IReadOnlyList<VersionedRecipe>> ListVersionedByUserAsync(string userId, CancellationToken cancellationToken) =>
         CosmosStoreFailures.GuardAsync(() => inner.ListVersionedByUserAsync(userId, cancellationToken));
 
