@@ -27,7 +27,9 @@ export interface RecipeFormFields {
 /**
  * The recipe input the form sends, built from its raw fields: text is trimmed, blank
  * ingredients and steps are dropped, tags are split on commas, lower-cased and de-duplicated,
- * numbers are clamped (times to 0 or more, servings to 1 or more), and blank URLs are omitted.
+ * numbers are clamped (times to 0 or more, servings to 1 or more), and blank URLs are sent as
+ * '' - the API's "clear this link". An omitted field means "not sent" and the API keeps the old
+ * link, so a user who emptied the field would see it come back.
  */
 export function buildRecipeInput(fields: RecipeFormFields): RecipeInput {
   const cleanIngredients = fields.ingredients
@@ -63,7 +65,7 @@ export function buildRecipeInput(fields: RecipeFormFields): RecipeInput {
     ingredients: cleanIngredients,
     steps: cleanSteps,
     notes: fields.notes.trim(),
-    imageUrl: fields.imageUrl.trim() || undefined,
-    sourceUrl: fields.sourceUrl.trim() || undefined,
+    imageUrl: fields.imageUrl.trim(),
+    sourceUrl: fields.sourceUrl.trim(),
   };
 }

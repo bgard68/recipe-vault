@@ -23,7 +23,7 @@ const fields = (overrides = {}) => ({
   ...overrides,
 });
 
-test('text fields are trimmed and blank URLs are omitted', () => {
+test('text fields are trimmed and a blank URL is sent as empty, which clears it', () => {
   const input = buildRecipeInput(
     fields({
       title: '  Tomato Soup ',
@@ -36,7 +36,9 @@ test('text fields are trimmed and blank URLs are omitted', () => {
   assert.equal(input.title, 'Tomato Soup');
   assert.equal(input.description, 'rich');
   assert.equal(input.notes, 'serve hot');
-  assert.equal(input.imageUrl, undefined);
+  // '' (not undefined): JSON drops an undefined field, and the API keeps a field it was not sent.
+  assert.equal(input.imageUrl, '');
+  assert.ok(Object.hasOwn(JSON.parse(JSON.stringify(input)), 'imageUrl'), 'the cleared link must reach the API');
   assert.equal(input.sourceUrl, 'https://example.com/soup');
 });
 

@@ -102,6 +102,43 @@ test('an edited recipe keeps its changes after a reload', async ({ page, api }) 
   expect(saved).toMatchObject({ title: 'E2E Garlic Toast', tags: ['e2e', 'garlic'] });
 });
 
+test('emptying the photo and source links removes them', async ({ page, api }) => {
+  const res = await api.post('/api/recipes', {
+    data: {
+      ...recipeBody('E2E Linked Soup', ['e2e']),
+      imageUrl: 'https://example.com/soup.jpg',
+      sourceUrl: 'https://example.com/soup',
+    },
+  });
+  expect(res.status(), await res.text()).toBe(201);
+  const { id } = (await res.json()) as { id: string };
+  await signIn(page);
+
+  const dialog = await openRecipe(page, 'E2E Linked Soup');
+  await dialog.getByRole('button', { name: 'Edit Recipe', exact: true }).click();
+  const form = page.getByRole('dialog', { name: 'Edit Recipe' });
+  await expect(form.getByLabel('Photo URL (optional)')).toHaveValue('https://example.com/soup.jpg');
+  await expect(form.getByLabel('Source URL (optional)')).toHaveValue('https://example.com/soup');
+  await form.getByLabel('Photo URL (optional)').fill('');
+  await form.getByLabel('Source URL (optional)').fill('');
+  const saved = nextRecipeUpdate(page);
+  await form.getByRole('button', { name: 'Save Changes' }).click();
+  await saved;
+  await expect(form).toBeHidden();
+
+  const stored = (await listRecipes(api)).find((r) => r.id === id);
+  expect(stored?.title).toBe('E2E Linked Soup');
+  expect(stored?.imageUrl ?? null).toBeNull();
+  expect(stored?.sourceUrl ?? null).toBeNull();
+
+  // And the page shows the cleared links after a reload, not the old ones.
+  await page.reload();
+  const reopened = await openRecipe(page, 'E2E Linked Soup');
+  await reopened.getByRole('button', { name: 'Edit Recipe', exact: true }).click();
+  await expect(form.getByLabel('Photo URL (optional)')).toHaveValue('');
+  await expect(form.getByLabel('Source URL (optional)')).toHaveValue('');
+});
+
 test('favoriting and rating a recipe are saved', async ({ page, api }) => {
   const title = 'E2E Lentil Soup';
   const { id } = await createThroughApi(api, title);

@@ -20,6 +20,8 @@ interface ApiRecipe {
   favorite: boolean;
   rating: number;
   tags: string[];
+  imageUrl?: string | null;
+  sourceUrl?: string | null;
 }
 
 /** The recipes the API holds for the signed-in (local dev) user, straight from the API. */
