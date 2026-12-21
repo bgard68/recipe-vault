@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import { newIdempotencyKey } from '../api/idempotencyKey';
 import {
   errorMessage,
@@ -44,6 +44,9 @@ export function useRecipeMutations(options: UseRecipeMutationsOptions) {
   // own first change, and reported as "changed elsewhere".
   const quickUpdatesInFlight = useRef(new Set<string>());
   const duplicatesInFlight = useRef(new Set<string>());
+  // How many copies are being saved, as state so a render sees it: "Delete all my recipes"
+  // waits for them (useDeleteAllData), and the ref above changes without re-rendering.
+  const [duplicatingCount, setDuplicatingCount] = useState(0);
 
   /**
    * After a 412, shows the recipe as stored now and says so: the quick change is not re-applied
@@ -109,6 +112,7 @@ export function useRecipeMutations(options: UseRecipeMutationsOptions) {
     // A second click while the copy is being saved would create a second copy.
     if (duplicatesInFlight.current.has(recipe.id)) return;
     duplicatesInFlight.current.add(recipe.id);
+    setDuplicatingCount((n) => n + 1);
     try {
       await duplicateRecipe(recipe);
     } catch (err) {
@@ -117,6 +121,7 @@ export function useRecipeMutations(options: UseRecipeMutationsOptions) {
       notify(isKeyedSaveStillRunning(err) ? STILL_SAVING_MESSAGE : errorMessage(err, 'Could not duplicate recipe'));
     } finally {
       duplicatesInFlight.current.delete(recipe.id);
+      setDuplicatingCount((n) => n - 1);
     }
   };
 
@@ -208,5 +213,5 @@ export function useRecipeMutations(options: UseRecipeMutationsOptions) {
     }
   };
 
-  return { ...save, handleToggleFavorite, handleRate, handleDuplicate, handleDelete };
+  return { ...save, duplicating: duplicatingCount > 0, handleToggleFavorite, handleRate, handleDuplicate, handleDelete };
 }

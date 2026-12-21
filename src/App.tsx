@@ -36,10 +36,6 @@ export function App() {
   const recipeContext = { storageMode, captureSession, notify: showToast, setRecipes, setSelectedRecipe, versions };
   const mutations = useRecipeMutations(recipeContext);
   const restore = useRestoreSamples(recipeContext);
-  const deleteAll = useDeleteAllData({
-    ...recipeContext,
-    reloadRecipes: () => session && void fetchUserRecipes(session.storage),
-  });
   const importExport = useImportExport({
     recipes,
     storageMode,
@@ -47,6 +43,17 @@ export function App() {
     notify: showToast,
     setRecipes,
     versions,
+  });
+  const deleteAll = useDeleteAllData({
+    ...recipeContext,
+    reloadRecipes: () => session && void fetchUserRecipes(session.storage),
+    // A write that lands after the delete would bring its recipe back, so the delete waits.
+    writesInFlight:
+      mutations.saving ||
+      mutations.resolving ||
+      mutations.duplicating ||
+      importExport.importing ||
+      restore.restoringSamples,
   });
 
   const { showForm, editingRecipe, openForm, closeForm } = useRecipeForm(mutations.startEditing);

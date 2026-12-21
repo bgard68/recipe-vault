@@ -140,6 +140,15 @@ internal sealed class TestApi : IDisposable
             null,
             StoreSetup.RealLocalFile);
 
+    /// <summary>As <see cref="LocalDev"/>, with <paramref name="services"/> applied after the test doubles.</summary>
+    public static TestApi LocalDevWith(Action<IServiceCollection> services) =>
+        new(
+            Environments.Development,
+            new Dictionary<string, string?> { ["LocalDevAuth:Enabled"] = "true" },
+            null,
+            null,
+            services);
+
     public static TestApi Create(string environment, params (string Key, string? Value)[] settings) =>
         new(environment, settings.ToDictionary(s => s.Key, s => s.Value), null, null, null);
 

@@ -10,17 +10,17 @@ no test is weakened, skipped or moved out of a blocking check without the owner'
 
 | Suite | Framework | Tests run | Needs | What it covers |
 | --- | --- | --- | --- | --- |
-| `server/tests/RecipeVault.UnitTests` | xUnit | 351 | nothing | Domain rules, the service layer, the local file store, idempotency, failure mapping, architecture rules, the Cosmos DB indexing policy covering every query |
-| `server/tests/RecipeVault.ApiTests` | xUnit, ASP.NET Core test host | 359 | nothing | Every endpoint over HTTP: auth, Entra tokens, conditional requests, idempotency keys, limits, rate limiting, errors, CORS |
+| `server/tests/RecipeVault.UnitTests` | xUnit | 352 | nothing | Domain rules, the service layer, the local file store, idempotency, failure mapping, architecture rules, the Cosmos DB indexing policy covering every query |
+| `server/tests/RecipeVault.ApiTests` | xUnit, ASP.NET Core test host | 360 | nothing | Every endpoint over HTTP: auth, Entra tokens, conditional requests, idempotency keys, limits, rate limiting, errors, CORS |
 | `server/tests/RecipeVault.CosmosTests` | xUnit | 101 | Cosmos DB emulator (Docker) | The Cosmos DB store against the real emulator: contract, versions, limits, idempotency, sample seeding, the cap's count charge, paging, deleting all of a user's data |
-| `test/*.test.mjs` | Node test runner | 267 | nothing | Web app: API client, retries, timeouts, idempotency keys, conflicts, hooks, components, architecture rules |
+| `test/*.test.mjs` | Node test runner | 272 | nothing | Web app: API client, retries, timeouts, idempotency keys, conflicts, hooks, components, architecture rules |
 | `e2e/recipes.spec.ts` | Playwright (Chromium) | 10 | nothing (starts its own API and site) | The real UI against the real API, end to end |
 | `scripts/test_deploy_targets.py` | Python unittest | 12 | Python | Which part of the app a push deploys (`scripts/deploy-targets.py`) |
 | `scripts/test_deploy_guard.py` | Python unittest | 16 | Python, git | That a deploy never replaces newer code that already succeeded (`scripts/deploy-guard.py`) |
 
 Counts are the tests each suite ran locally on 2026-12-21, after the full-list sweep. A test
 with several inputs counts once per input when it runs, so `dotnet test --list-tests`, which lists
-such a test once, shows fewer (323 and 351).
+such a test once, shows fewer (324 and 352).
 
 ## Run them
 
@@ -136,6 +136,9 @@ of them do not block is in [setup](setup.md#why-the-emulator-tests-are-run-this-
 
 `cosmos-soak.yml` (started by hand) runs the Cosmos DB tests 20 times at once to measure how
 often the emulator fails.
+
+`actionlint.yml` runs only when a workflow file changes: actionlint 1.7.12 (pinned by digest),
+with the shellcheck and pyflakes in its image checking every `run:` step. Any finding fails it.
 
 ## What is not covered, and why
 

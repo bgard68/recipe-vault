@@ -20,6 +20,11 @@ interface UseDeleteAllDataOptions {
    * failed delete may have stopped part-way, so the list is reloaded to show what is left.
    */
   reloadRecipes: () => void;
+  /**
+   * True while a recipe write is still in flight (a form save, a conflict resolved
+   * with "keep mine", a duplicate, an import or a samples restore). The delete waits for it.
+   */
+  writesInFlight: boolean;
   /** Replaceable for tests; production deletes through the API client. */
   deleteAll?: typeof deleteAllMyData;
 }
@@ -45,6 +50,7 @@ export function useDeleteAllData({
   setSelectedRecipe,
   versions,
   reloadRecipes,
+  writesInFlight,
   deleteAll = deleteAllMyData,
 }: UseDeleteAllDataOptions) {
   const [showDeleteAll, setShowDeleteAll] = useState(false);
@@ -71,13 +77,17 @@ export function useDeleteAllData({
   // shown in the dialog, which stays open so the user can retry. The typed confirmation is
   // checked here too, not only by the disabled button, so no other caller can skip it.
   //
-  // Not handled: a create, duplicate or import still in flight when the delete succeeds adds its
-  // recipe to the emptied list when it resolves. The client cannot tell whether that write
-  // landed before the server's delete (so the recipe is gone) or after it (so it exists), and
-  // dropping it could hide a recipe that exists. Changing or deleting a recipe that is gone gets
-  // a 404, which removes it from the list and says it was deleted elsewhere.
+  // A create, duplicate, import or samples restore still in flight could land on the server after
+  // the delete and bring its recipe back, so the delete is not sent while the app is still
+  // waiting on any such write (writesInFlight): the button is disabled with a note, and this
+  // returns early as well, so no other caller can skip the wait. The write is waited for, never
+  // aborted: an aborted fetch can still land on the server. This narrows the race but cannot close
+  // it: a write the app gave up on (a timeout, or a 409 "still saving") is no longer waited for
+  // and can still land after the delete; its recipe then shows up on the next load. Favorite and
+  // rating changes are not waited for: they only change a recipe, and one that is gone gets a
+  // 404, which removes it from the list and says it was deleted elsewhere.
   const handleDeleteAll = async (typed: string) => {
-    if (typed !== DELETE_ALL_CONFIRMATION || inFlight.current) return;
+    if (typed !== DELETE_ALL_CONFIRMATION || inFlight.current || writesInFlight) return;
     inFlight.current = true;
     let isCurrent = () => false;
     try {
@@ -106,5 +116,13 @@ export function useDeleteAllData({
     }
   };
 
-  return { showDeleteAll, deletingAll, deleteAllError, openDeleteAll, closeDeleteAll, handleDeleteAll };
+  return {
+    showDeleteAll,
+    deletingAll,
+    deleteAllError,
+    waitingForWrites: writesInFlight,
+    openDeleteAll,
+    closeDeleteAll,
+    handleDeleteAll,
+  };
 }

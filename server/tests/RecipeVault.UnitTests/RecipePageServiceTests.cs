@@ -33,6 +33,22 @@ public sealed class RecipePageServiceTests
     }
 
     [Fact]
+    public async Task A_store_token_too_long_to_hand_out_carries_its_length_the_cap_and_the_limit_but_not_the_token()
+    {
+        var token = "TOKENTEXT" + new string('A', RecipePageToken.MaxLength);
+        var service = Service(token);
+
+        var error = await Assert.ThrowsAsync<RecipeStoreException>(
+            () => service.ListPageAsync("user-a", RecipeQuery.None, 37, null, CancellationToken.None));
+
+        var tooLong = Assert.IsType<RecipePageTokenTooLongException>(error.InnerException);
+        Assert.Equal(token.Length, tooLong.TokenLength);
+        Assert.Equal(RecipePageToken.MaxLength, tooLong.MaxLength);
+        Assert.Equal(37, tooLong.Limit);
+        Assert.DoesNotContain("TOKENTEXT", tooLong.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task A_store_token_that_fits_is_handed_out_wrapped()
     {
         var page = await Service("12").ListPageAsync("user-a", RecipeQuery.None, 10, null, CancellationToken.None);

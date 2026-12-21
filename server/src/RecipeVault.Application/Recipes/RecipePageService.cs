@@ -1,4 +1,3 @@
-using System.Globalization;
 using RecipeVault.Domain.Recipes;
 
 namespace RecipeVault.Application.Recipes;
@@ -66,15 +65,14 @@ public sealed class RecipePageService(
             // rest of the list, and there is no shorter way to say where the next page starts, so
             // the page is refused as the store being unavailable (503) rather than answered with
             // an unexpected 500 or a list that silently ends early. Not expected: the longest
-            // token measured is about an eighth of the cap (RecipePageToken.MaxLength).
+            // token measured is about an eighth of the cap (RecipePageToken.MaxLength). The inner
+            // exception carries the sizes only, which the web layer logs; never the token.
             next = RecipePageToken.TryWrap(page.NextToken, userId, query)
                 ?? throw new RecipeStoreException(
                     RecipeStoreFailureKind.Unavailable,
                     retryAfter: null,
                     activityId: null,
-                    new InvalidOperationException(string.Create(
-                        CultureInfo.InvariantCulture,
-                        $"The store issued a continuation token of {page.NextToken.Length} characters, too long to hand to a client (RecipePageToken.MaxLength is {RecipePageToken.MaxLength}).")));
+                    new RecipePageTokenTooLongException(page.NextToken.Length, RecipePageToken.MaxLength, limit));
         }
 
         return RecipeResult<PagedRecipes>.Ok(new PagedRecipes(page.Recipes, next));

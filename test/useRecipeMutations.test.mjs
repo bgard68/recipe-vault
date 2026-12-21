@@ -353,3 +353,36 @@ test('a finished duplicate does not reopen a detail dialog the user closed meanw
   await act(() => result.current.mutations.handleDuplicate(recipe()));
   assert.equal(result.current.selected, null);
 });
+
+// "Delete all my recipes" waits on this flag, so it must be render-visible state, true for the
+// whole request and false again however the duplicate ends.
+for (const [outcome, result] of [
+  ['succeeds', { recipe: recipe({ id: 'copy' }), etag: '"c1"' }],
+  ['fails', new ApiError('Storage is unavailable.', 500)],
+]) {
+  test(`duplicating is true while a duplicate is in flight, and false once it ${outcome}`, async () => {
+    let finish;
+    const gate = new Promise((resolve) => (finish = resolve));
+    const { api } = fakeApi({
+      createRecipe: [() => gate.then(() => (result instanceof Error ? Promise.reject(result) : result))],
+    });
+    const errors = [];
+    const originalError = console.error;
+    console.error = (...args) => errors.push(args);
+    try {
+      const { result: hook } = setup({ api });
+      assert.equal(hook.current.mutations.duplicating, false);
+      let pending;
+      act(() => {
+        pending = hook.current.mutations.handleDuplicate(recipe());
+      });
+      await waitFor(() => assert.equal(hook.current.mutations.duplicating, true));
+      finish();
+      await act(() => pending);
+      assert.equal(hook.current.mutations.duplicating, false);
+    } finally {
+      console.error = originalError;
+    }
+    assert.equal(errors.length, result instanceof Error ? 1 : 0, 'only a failure is logged');
+  });
+}

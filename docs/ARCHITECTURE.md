@@ -108,10 +108,14 @@ read on every load). "Delete all my recipes" (Account, then type `DELETE`) sends
 the 90-second wake-up budget; in browser-only preview it empties that user's local list. The
 server deletes one recipe at a time and can stop part-way (a 429 or a timeout), so a failed
 delete reloads the list to show what is left, and the success message gives a count only when
-one uninterrupted request did the whole run. A create, duplicate or import still in flight when
-the delete succeeds can put its recipe back in the emptied list; the client cannot tell whether
-it was saved before or after the delete, so it is shown, and a 404 on changing or deleting it
-removes it.
+one uninterrupted request did the whole run. The delete is not sent while the app is still
+waiting on a create, edit, duplicate, import or sample restore: the dialog's button waits
+("Waiting for saves to finish") until they settle, so their recipes are deleted too. It waits
+rather than cancelling, because a cancelled request may already have reached the server. This
+narrows the race but cannot close it: a write the app gave up on (a timeout, or a 409 "still
+saving") is no longer waited for and can still land after the delete, and its recipe then shows
+up on the next load. A favorite or rating change is not waited for; if its recipe is gone, the
+usual 404 handling removes it.
 
 ## API
 

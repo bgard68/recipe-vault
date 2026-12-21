@@ -56,10 +56,11 @@ export function useImportExport({
     // alongside it. The Import button is also disabled while this runs.
     if (!file || importInFlight.current) return;
     importInFlight.current = true;
-    setImporting(true);
-    const isCurrent = captureSession();
-
+    // Set inside the try, so its finally always clears it: `importing` also holds back "delete
+    // all my data", and a flag left set would block that for the rest of the session.
     try {
+      setImporting(true);
+      const isCurrent = captureSession();
       const text = await file.text();
       const parsed = JSON.parse(text);
       const list = Array.isArray(parsed)

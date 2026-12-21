@@ -14,7 +14,7 @@ import { createElement as h, useState } from 'react';
 import { RecipeVersions } from '../src/api/recipeVersions.ts';
 import { CONFIRM_DELETE_ALL_HEADER, CONFIRM_DELETE_ALL_VALUE, deleteAllMyDataRequest } from '../src/api/recipeRequests.ts';
 import { deleteAllMyData, loadRecipes, replaceApiDependenciesForTests } from '../src/api/recipesApi.ts';
-import { DeleteAllDataDialog } from '../src/components/DeleteAllDataDialog.tsx';
+import { DeleteAllDataDialog, WAITING_FOR_WRITES_MESSAGE } from '../src/components/DeleteAllDataDialog.tsx';
 import { deletedMessage, useDeleteAllData } from '../src/hooks/useDeleteAllData.ts';
 import { API_WAKE_BUDGET_MS } from '../src/api/apiWakeup.ts';
 
@@ -238,4 +238,85 @@ test('browser-preview mode empties the local list, and the samples do not come b
   const result = await deleteAllMyData('browser-local');
   assert.equal(result.deletedCount, before.recipes.length);
   assert.deepEqual((await loadRecipes('browser-local')).recipes, []);
+});
+
+// Waiting for writes in flight: a create, duplicate, import or restore that lands after the
+// delete would bring its recipe back, so the delete is not sent until they settle.
+
+/**
+ * The dialog wired to useDeleteAllData, with writesInFlight controlled by the test as App.tsx
+ * controls it from the other hooks. "Delete directly" calls the hook's entry point with the
+ * typed confirmation, skipping the dialog's disabled button, as any other caller could.
+ */
+function GatedHarness({ writesInFlight }) {
+  const [recipes, setRecipes] = useState([{ id: 'a' }]);
+  const [, setSelectedRecipe] = useState(null);
+  const [toast, setToast] = useState(null);
+  const [versions] = useState(() => new RecipeVersions());
+  const deleteAll = useDeleteAllData({
+    storageMode: 'cosmos',
+    captureSession: () => () => true,
+    notify: setToast,
+    setRecipes,
+    setSelectedRecipe,
+    versions,
+    reloadRecipes: () => undefined,
+    writesInFlight,
+  });
+  return h(
+    'div',
+    null,
+    h('button', { type: 'button', onClick: deleteAll.openDeleteAll }, 'Open delete all'),
+    h('button', { type: 'button', onClick: () => void deleteAll.handleDeleteAll('DELETE') }, 'Delete directly'),
+    h('p', { 'data-testid': 'recipe-count' }, String(recipes.length)),
+    h(DeleteAllDataDialog, { state: deleteAll }),
+    toast && h('div', { 'data-testid': 'toast' }, toast)
+  );
+}
+
+test('delete is refused while a write is in flight, even by a caller that skips the dialog', async () => {
+  const requests = fakeServer(() => jsonResponse(200, { deletedCount: 1 }));
+  render(h(GatedHarness, { writesInFlight: true }));
+  fireEvent.click(screen.getByRole('button', { name: 'Delete directly' }));
+  // Give a sent request every chance to show up before checking that none was sent.
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(requests.length, 0, 'no DELETE was sent');
+  assert.equal(screen.getByTestId('recipe-count').textContent, '1');
+  assert.equal(screen.queryByTestId('toast'), null);
+});
+
+test('delete is sent once the writes in flight have settled', async () => {
+  const requests = fakeServer(() => jsonResponse(200, { deletedCount: 1 }));
+  const { rerender } = render(h(GatedHarness, { writesInFlight: true }));
+  fireEvent.click(screen.getByRole('button', { name: 'Delete directly' }));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(requests.length, 0);
+
+  rerender(h(GatedHarness, { writesInFlight: false }));
+  fireEvent.click(screen.getByRole('button', { name: 'Delete directly' }));
+  await waitFor(() => assert.equal(screen.getByTestId('toast').textContent, 'Deleted 1 recipe'));
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].init.method, 'DELETE');
+  assert.equal(screen.getByTestId('recipe-count').textContent, '0');
+});
+
+test('while a write is in flight the dialog\'s delete button is disabled and says it is waiting', async () => {
+  const requests = fakeServer(() => jsonResponse(200, { deletedCount: 1 }));
+  const { rerender } = render(h(GatedHarness, { writesInFlight: true }));
+  fireEvent.click(screen.getByRole('button', { name: 'Open delete all' }));
+  typeConfirmation('DELETE');
+  assert.equal(confirmButton().disabled, true, 'disabled although DELETE is typed');
+  assert.equal(screen.getByRole('status').textContent, WAITING_FOR_WRITES_MESSAGE);
+  assert.match(WAITING_FOR_WRITES_MESSAGE, /^Waiting for saves to finish/);
+  // Submitting the form (Enter in the text box) is refused too.
+  fireEvent.submit(screen.getByRole('textbox').closest('form'));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(requests.length, 0);
+
+  rerender(h(GatedHarness, { writesInFlight: false }));
+  assert.equal(screen.queryByText(WAITING_FOR_WRITES_MESSAGE), null, 'the note goes once the writes settle');
+  assert.equal(confirmButton().disabled, false);
+  fireEvent.click(confirmButton());
+  await waitFor(() => assert.equal(screen.getByTestId('toast').textContent, 'Deleted 1 recipe'));
+  assert.equal(requests.length, 1);
 });

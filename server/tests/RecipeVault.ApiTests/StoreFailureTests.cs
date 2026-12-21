@@ -1,6 +1,9 @@
 using System.Net;
 using Microsoft.Azure.Cosmos;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
+using RecipeVault.Application.Recipes;
 using RecipeVault.Infrastructure.Cosmos;
 using RecipeVault.WebApi.Http;
 using Xunit;
@@ -72,6 +75,42 @@ public sealed class StoreFailureTests
         Assert.StartsWith("application/json", response.Content.Headers.ContentType?.ToString());
         Assert.Equal(UnavailableBody, await response.Content.ReadAsStringAsync());
         AssertLoggedAsWarningOnly(api, "503");
+    }
+
+    /// <summary>A page reader whose every page ends with the given store token.</summary>
+    private sealed class FixedTokenPages(string nextToken) : IRecipePageReader
+    {
+        public Task<RecipePage?> ReadPageAsync(string userId, RecipeQuery query, int limit, string? storeToken, CancellationToken cancellationToken) =>
+            Task.FromResult<RecipePage?>(new RecipePage([], nextToken));
+    }
+
+    [Fact]
+    public async Task A_store_token_too_long_to_hand_out_is_a_503_whose_warning_has_the_length_but_not_the_token()
+    {
+        var token = "TOKENTEXT" + new string('A', RecipePageToken.MaxLength);
+        using var api = TestApi.LocalDevWith(s =>
+        {
+            s.RemoveAll<IRecipePageReader>();
+            s.AddSingleton<IRecipePageReader>(new FixedTokenPages(token));
+        });
+
+        var response = await api.Client.GetAsync("/api/recipes?limit=7");
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        Assert.Equal(UnavailableBody, await response.Content.ReadAsStringAsync());
+        Assert.Empty(api.ErrorLogs());
+        var warning = Assert.Single(
+            api.Logs.GetSnapshot(),
+            r => r.Level == LogLevel.Warning && !r.Message.Contains("sign-in bypass", StringComparison.Ordinal));
+        Assert.Null(warning.Exception);
+        Assert.Contains(token.Length.ToString(System.Globalization.CultureInfo.InvariantCulture), warning.Message, StringComparison.Ordinal);
+        Assert.Equal(token.Length.ToString(System.Globalization.CultureInfo.InvariantCulture), warning.GetStructuredStateValue("TokenLength"));
+        Assert.Equal(RecipePageToken.MaxLength.ToString(System.Globalization.CultureInfo.InvariantCulture), warning.GetStructuredStateValue("MaxLength"));
+        Assert.Equal("7", warning.GetStructuredStateValue("Limit"));
+        Assert.DoesNotContain("TOKENTEXT", warning.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(
+            warning.StructuredState ?? [],
+            pair => pair.Value?.Contains("TOKENTEXT", StringComparison.Ordinal) == true);
     }
 
     [Theory]

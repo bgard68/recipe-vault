@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Diagnostics;
+using RecipeVault.Application.Recipes;
 
 namespace RecipeVault.WebApi.Http;
 
@@ -32,16 +33,34 @@ internal static class GlobalExceptionHandler
         // itself, with 499, no body and a Debug log (pinned by StoreFailureTests).
 
         // Throttled or unavailable store: the store's state, not a bug, so a warning and the real
-        // status. The exception itself is not logged: its text can quote request content.
+        // status. The exception itself is not logged: its text can quote request content. A
+        // continuation token too long to hand out adds its sizes (ints only, never the token).
         if (StoreFailure.From(exception) is { } failure)
         {
-            logger.LogWarning(
-                "Recipe store returned {StatusCode} in {Method} {Path} (trace {TraceId}, activity {ActivityId})",
-                failure.StatusCode,
-                LogSafe.Text(context.Request.Method),
-                LogSafe.Text(context.Request.Path.Value),
-                context.TraceIdentifier,
-                LogSafe.Text(failure.ActivityId));
+            if (exception?.InnerException is RecipePageTokenTooLongException tooLong)
+            {
+                logger.LogWarning(
+                    "Recipe store returned {StatusCode} in {Method} {Path} (trace {TraceId}, activity {ActivityId}): continuation token of {TokenLength} characters is over the {MaxLength}-character cap (page limit {Limit})",
+                    failure.StatusCode,
+                    LogSafe.Text(context.Request.Method),
+                    LogSafe.Text(context.Request.Path.Value),
+                    context.TraceIdentifier,
+                    LogSafe.Text(failure.ActivityId),
+                    tooLong.TokenLength,
+                    tooLong.MaxLength,
+                    tooLong.Limit);
+            }
+            else
+            {
+                logger.LogWarning(
+                    "Recipe store returned {StatusCode} in {Method} {Path} (trace {TraceId}, activity {ActivityId})",
+                    failure.StatusCode,
+                    LogSafe.Text(context.Request.Method),
+                    LogSafe.Text(context.Request.Path.Value),
+                    context.TraceIdentifier,
+                    LogSafe.Text(failure.ActivityId));
+            }
+
             context.Response.StatusCode = failure.StatusCode;
             context.Response.Headers.CacheControl = "no-store";
             if (failure.StatusCode == StatusCodes.Status429TooManyRequests)

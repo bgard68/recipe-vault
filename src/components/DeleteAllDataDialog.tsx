@@ -3,8 +3,13 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { DELETE_ALL_CONFIRMATION, type DeleteAllDataState } from '../hooks/useDeleteAllData';
 import { INITIAL_FOCUS_ATTRIBUTE, useDialogFocus } from '../hooks/useDialogFocus';
 
+/** Shown, with the delete button disabled, while a save, duplicate, import or restore runs. */
+export const WAITING_FOR_WRITES_MESSAGE = 'Waiting for saves to finish…';
+
 interface DeleteAllDataModalProps {
   busy: boolean;
+  /** A recipe write is still in flight: the delete waits for it (see useDeleteAllData). */
+  waitingForWrites?: boolean;
   errorMessage: string | null;
   onConfirm: (typed: string) => void;
   onClose: () => void;
@@ -19,6 +24,7 @@ export function DeleteAllDataDialog({ state }: { state: DeleteAllDataState }) {
   return (
     <DeleteAllDataModal
       busy={state.deletingAll}
+      waitingForWrites={state.waitingForWrites}
       errorMessage={state.deleteAllError}
       onConfirm={(typed) => void state.handleDeleteAll(typed)}
       onClose={state.closeDeleteAll}
@@ -26,7 +32,13 @@ export function DeleteAllDataDialog({ state }: { state: DeleteAllDataState }) {
   );
 }
 
-export function DeleteAllDataModal({ busy, errorMessage, onConfirm, onClose }: DeleteAllDataModalProps) {
+export function DeleteAllDataModal({
+  busy,
+  waitingForWrites = false,
+  errorMessage,
+  onConfirm,
+  onClose,
+}: DeleteAllDataModalProps) {
   const [typed, setTyped] = useState('');
   const panelRef = useRef<HTMLDivElement>(null);
   useDialogFocus(panelRef);
@@ -42,7 +54,7 @@ export function DeleteAllDataModal({ busy, errorMessage, onConfirm, onClose }: D
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (confirmed && !busy) onConfirm(typed);
+    if (confirmed && !busy && !waitingForWrites) onConfirm(typed);
   };
 
   return (
@@ -97,11 +109,17 @@ export function DeleteAllDataModal({ busy, errorMessage, onConfirm, onClose }: D
             />
           </label>
 
+          {waitingForWrites && (
+            <p className="muted-copy" role="status">
+              {WAITING_FOR_WRITES_MESSAGE}
+            </p>
+          )}
+
           <div className="modal-actions">
             <button type="button" className="btn btn-secondary" onClick={onClose} disabled={busy}>
               Cancel
             </button>
-            <button type="submit" className="btn btn-danger-outline" disabled={!confirmed || busy}>
+            <button type="submit" className="btn btn-danger-outline" disabled={!confirmed || busy || waitingForWrites}>
               <Trash2 size={16} />
               {busy ? 'Deleting…' : 'Delete all my recipes'}
             </button>

@@ -1,0 +1,46 @@
+name: Workflow lint
+
+# Checks every workflow file with actionlint: expression and type errors, unknown inputs and
+# permissions, bad `needs` and job outputs, and, through the shellcheck and pyflakes bundled in
+# its image, the shell in every `run:` step. Deploys nothing and signs in to nothing.
+#
+# Only when a workflow can change: .github/workflows/** (this file included). CodeQL scans the
+# workflows for security problems, not for these mistakes, so without this a broken expression
+# or shell step is found only when the workflow runs.
+#
+# The image is the official rhysd/actionlint 1.7.12, pinned by its index digest so an unchanged
+# workflow always gets the same result. Any finding fails the job; fix it, never silence it.
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/**'
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: actionlint-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Lint the workflows (actionlint)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Nothing here pushes; the job token has no use after the clone.
+          persist-credentials: false
+
+      - name: Run actionlint 1.7.12
+        run: |
+          docker run --rm -v "$PWD:/repo" -w /repo \
+            rhysd/actionlint@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 \
+            -no-color
