@@ -134,9 +134,9 @@ resource cosmosContainer 'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/con
         kind: 'Hash'
       }
       // -1 turns time-to-live on without expiring anything by default: recipes never expire.
-      // Only documents that set their own `ttl` (the 24-hour idempotency-key records planned
-      // for stage 2) are deleted, by Cosmos DB itself in the background, using spare
-      // provisioned throughput at no extra charge.
+      // Only documents that set their own `ttl` (the 24-hour idempotency-key records) are
+      // deleted, by Cosmos DB itself in the background, using spare provisioned throughput at no
+      // extra charge.
       defaultTtl: -1
       indexingPolicy: {
         indexingMode: 'consistent'

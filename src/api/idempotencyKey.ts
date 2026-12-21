@@ -1,10 +1,10 @@
 // Idempotency keys for POSTs that create data (a new recipe, a duplicate, an import). One key is
 // made when the user's action starts and sent, unchanged, with every attempt of that action:
-// retries inside fetchWithRetry and the resend after a 401 token refresh. The server stores the
-// first response under the key and replays it for a repeat, so a retried create saves once. A
-// new click is a new action and gets a new key, except that the recipe form reuses its key while
-// the submitted input is unchanged (see keyForSubmission). Browser-only mode sends no request
-// and makes no key.
+// retries inside fetchWithRetry and the resend after a 401 token refresh. The server records the
+// key and, for a repeat, returns the recipes it saved as they are now, so a retried create saves
+// once. A new click is a new action and gets a new key, except that the recipe form reuses its
+// key while the submitted input is unchanged (see keyForSubmission). Browser-only mode sends no
+// request and makes no key.
 
 /** The keys the API accepts: 16 to 64 letters, digits, '-' or '_'. */
 export const IDEMPOTENCY_KEY_PATTERN = /^[A-Za-z0-9_-]{16,64}$/;
