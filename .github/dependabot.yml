@@ -19,6 +19,11 @@ updates:
       # TypeScript 7 bump would fail lint. Remove this once typescript-eslint supports 7.
       - dependency-name: "typescript"
         versions: [">=7"]
+      # @types/node describes the Node the code runs on. CI and the web deploy run Node 26
+      # (node-version in ci.yml and deploy-web.yml), so types for a newer major would let code
+      # use APIs that do not exist at run time. Move both together.
+      - dependency-name: "@types/node"
+        versions: [">=27"]
     groups:
       # react, react-dom and their @types version-lock across packages, so a split pull
       # request cannot install. Groups match in order, so this comes before the catch-alls.
