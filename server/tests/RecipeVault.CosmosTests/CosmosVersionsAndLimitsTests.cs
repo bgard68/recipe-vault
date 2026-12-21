@@ -151,7 +151,12 @@ public sealed class CosmosVersionsAndLimitsTests(CosmosEmulatorFixture fixture)
     public async Task Cosmos_itself_refuses_that_batch()
     {
         var userId = TestRecipes.NewUserId("too-large-raw");
-        var batch = fixture.Container.CreateTransactionalBatch(new Microsoft.Azure.Cosmos.PartitionKey(userId));
+
+        // Its own client, disposed at the end: a connection the emulator cuts mid-upload must not
+        // be reused by the next test (see CosmosEmulatorFixture.OwnClient).
+        var (client, container) = fixture.OwnClient();
+        using var ownClient = client;
+        var batch = container.CreateTransactionalBatch(new Microsoft.Azure.Cosmos.PartitionKey(userId));
         foreach (var recipe in Enumerable.Range(1, 100).Select(i => TestRecipes.Make(userId, $"r-{i}") with { Notes = new string('é', 5000) }))
         {
             batch.CreateItem(recipe);

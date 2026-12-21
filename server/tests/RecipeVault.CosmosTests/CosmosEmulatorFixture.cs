@@ -74,6 +74,19 @@ public sealed class CosmosEmulatorFixture : IAsyncLifetime
         return new(client.GetContainer(DatabaseId, ContainerId), TimeProvider.System);
     }
 
+    /// <summary>
+    /// This run's container through a client of its own, for a test whose requests can leave a
+    /// connection broken: the caller disposes the client, so no other test reuses that connection.
+    /// The emulator sometimes cuts the connection of an oversized batch mid-upload; on GitHub the
+    /// next batch through the same client then failed at once with "response ended prematurely"
+    /// or "broken pipe" (11 of 20 runs of the Cosmos DB soak, 2026-12-21).
+    /// </summary>
+    public (CosmosClient Client, Container Container) OwnClient()
+    {
+        var client = new CosmosClient(_endpoint!.AbsoluteUri, _key!, ClientOptions(_endpoint.Host));
+        return (client, client.GetContainer(DatabaseId, ContainerId));
+    }
+
     public async Task InitializeAsync()
     {
         var key = Environment.GetEnvironmentVariable(KeyVariable);
