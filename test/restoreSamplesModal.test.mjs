@@ -1,19 +1,18 @@
-// RestoreSamplesModal in a DOM: each restore mode sends its own mode, and a double click on a
-// restore button sends one request, not two.
+// RestoreSamplesModal in a DOM: each restore mode sends its own mode, a double click on a
+// restore button sends one request, not two, and a failure is shown in the open dialog.
 //
-// The end-to-end tests render the modal wired to the real useRestoreSamples hook exactly as
-// App.tsx wires them (busy = restoringSamples, onRestore = handleRestoreSamples), with the real
-// restoreSampleRecipes API call; only the token source and fetch underneath are replaced, through
-// the recipesApi test seam. Rendering App itself would pull in MSAL sign-in, which is not what
-// these tests are about.
+// The end-to-end tests render RestoreSamplesDialog, the same component App.tsx renders to wire the
+// modal to the real useRestoreSamples hook, with the real restoreSampleRecipes API call; only the
+// token source and fetch underneath are replaced, through the recipesApi test seam. Rendering App
+// itself would pull in MSAL sign-in, which is not what these tests are about.
 import './support/dom.mjs';
 import assert from 'node:assert/strict';
-import { after, afterEach, test } from 'node:test';
+import { afterEach, test } from 'node:test';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createElement as h, useState } from 'react';
 import { RecipeVersions } from '../src/api/recipeVersions.ts';
 import { replaceApiDependenciesForTests } from '../src/api/recipesApi.ts';
-import { RestoreSamplesModal } from '../src/components/RestoreSamplesModal.tsx';
+import { RestoreSamplesDialog, RestoreSamplesModal } from '../src/components/RestoreSamplesModal.tsx';
 import { useRestoreSamples } from '../src/hooks/useRestoreSamples.ts';
 
 let restoreApi = () => undefined;
@@ -23,12 +22,6 @@ afterEach(() => {
   restoreApi();
   restoreApi = () => undefined;
 });
-
-// restoreSampleRecipes gives its one attempt a 90 s AbortSignal.timeout that is never cleared (by
-// design, see fetchWithRetry.ts). Under happy-dom that timer is a referenced happy-dom timer, so
-// it kept this file's process alive for 90 s after the last test. abort() cancels happy-dom's
-// pending timers once every test here is done.
-after(() => window.happyDOM.abort());
 
 const SAMPLE = {
   id: 'seed-soup',
@@ -70,7 +63,10 @@ function fakeServer(respond) {
   return requests;
 }
 
-/** The modal wired to useRestoreSamples as App.tsx does, with a toast for the outcome. */
+/**
+ * The modal wired to useRestoreSamples by RestoreSamplesDialog, the component App.tsx renders,
+ * with a toast for the outcome.
+ */
 function Harness() {
   const [recipes, setRecipes] = useState([]);
   const [, setSelectedRecipe] = useState(null);
@@ -89,13 +85,7 @@ function Harness() {
     null,
     h('button', { type: 'button', onClick: () => restore.setShowRestoreSamples(true) }, 'Open restore'),
     h('p', { 'data-testid': 'recipe-count' }, String(recipes.length)),
-    restore.showRestoreSamples &&
-      h(RestoreSamplesModal, {
-        busy: restore.restoringSamples,
-        errorMessage: restore.restoreError,
-        onRestore: (mode) => void restore.handleRestoreSamples(mode),
-        onClose: restore.closeRestoreSamples,
-      }),
+    h(RestoreSamplesDialog, { restore }),
     toast && h('div', { role: 'status' }, toast)
   );
 }
@@ -185,3 +175,19 @@ for (const buttonName of ['Add back missing samples', 'Reset samples to original
     assert.equal(requests.length, 1);
   });
 }
+
+test('wired as in App, a failed restore shows its error in the dialog, which stays open', async (t) => {
+  // useRestoreSamples logs the failure with console.error; keep it out of the test output.
+  t.mock.method(console, 'error', () => undefined);
+  fakeServer(() => Promise.resolve(new Response(JSON.stringify({ error: 'Bad request' }), { status: 400 })));
+  render(h(Harness));
+  fireEvent.click(screen.getByRole('button', { name: 'Open restore' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Add back missing samples' }));
+
+  await waitFor(() => assert.equal(screen.queryByRole('alert') !== null, true));
+  assert.equal(dialogIsOpen(), true);
+  assert.equal(screen.getByRole('button', { name: 'Add back missing samples' }).disabled, false);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  assert.equal(dialogIsOpen(), false);
+});

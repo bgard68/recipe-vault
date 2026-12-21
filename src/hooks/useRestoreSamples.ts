@@ -1,4 +1,4 @@
-import { useCallback, useState, type Dispatch, type SetStateAction } from 'react';
+import { useCallback, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { restoreSampleRecipes } from '../api/recipesApi';
 import type { RecipeVersions } from '../api/recipeVersions';
 import { canonicalSampleId, type SampleRestoreMode } from '../api/sampleRestore';
@@ -15,6 +15,9 @@ interface UseRestoreSamplesOptions {
   versions: RecipeVersions;
 }
 
+/** What useRestoreSamples returns; RestoreSamplesDialog renders the dialog from it. */
+export type RestoreSamplesState = ReturnType<typeof useRestoreSamples>;
+
 /** The restore-sample-recipes dialog: whether it is open, the request, and its error. */
 export function useRestoreSamples({
   storageMode,
@@ -27,6 +30,10 @@ export function useRestoreSamples({
   const [showRestoreSamples, setShowRestoreSamples] = useState(false);
   const [restoringSamples, setRestoringSamples] = useState(false);
   const [restoreError, setRestoreError] = useState<string | null>(null);
+  // One restore at a time. The dialog's buttons are disabled while busy, but that state reaches
+  // the DOM only after a render; a ref is set at once, so a second call in the same tick (a
+  // double click, or any caller that is not the dialog) sends nothing, as useRecipeMutations does.
+  const restoreInFlight = useRef(false);
 
   const closeRestoreSamples = useCallback(() => {
     setShowRestoreSamples(false);
@@ -36,10 +43,15 @@ export function useRestoreSamples({
   // Runs from a click, so like the recipe handlers it is the UI boundary: every error is logged
   // with reportError and shown in the dialog, which stays open so the user can retry.
   const handleRestoreSamples = async (mode: SampleRestoreMode) => {
-    const isCurrent = captureSession();
-    setRestoringSamples(true);
-    setRestoreError(null);
+    if (restoreInFlight.current) return;
+    restoreInFlight.current = true;
+    // Everything after the guard is set runs inside the try, so the finally always clears it:
+    // if captureSession threw before the try, the guard would stay set and no restore could
+    // ever run again.
     try {
+      const isCurrent = captureSession();
+      setRestoringSamples(true);
+      setRestoreError(null);
       const result = await restoreSampleRecipes(mode, storageMode);
       if (!isCurrent()) return;
       versions.recordEach(result.recipes, result.etags);
@@ -63,6 +75,7 @@ export function useRestoreSamples({
       reportError('Restore sample recipes', err);
       setRestoreError(errorMessage(err, 'Could not restore the sample recipes'));
     } finally {
+      restoreInFlight.current = false;
       setRestoringSamples(false);
     }
   };

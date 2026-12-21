@@ -121,6 +121,42 @@ test("the caller's own abort still wins over the attempt timer and is not retrie
   assert.equal(calls.length, 1);
 });
 
+// The test above aborts long before the attempt timer, so it passes whatever the catch checks
+// first. Here both fire in the same tick, the caller's abort first, so by the time the attempt's
+// rejection is handled the caller's signal and the timer are both aborted. Checking the timer
+// first would turn the caller's abort into a RequestTimeoutError (unkeyed POST) or a retry wait
+// (GET).
+for (const method of ['GET', 'POST']) {
+  test(`${method}: when the caller's abort and the attempt timer fire together, the abort wins`, async (t) => {
+    // useVirtualTime, with the stand-in recorded so the test can see that the timer fired.
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+    const timers = [];
+    t.mock.method(AbortSignal, 'timeout', (ms) => {
+      const signal = fakeTimeoutSignal(ms);
+      timers.push(signal);
+      return signal;
+    });
+    const controller = new AbortController();
+    // Scheduled before the request starts, so at the shared deadline it runs before the timer.
+    setTimeout(() => controller.abort(), 20);
+    const waits = [];
+    const sleep = async (ms) => {
+      waits.push(ms);
+    };
+    const { fetch, calls } = scripted(['hang']);
+    const pending = fetchWithRetry('/x', { method }, { signal: controller.signal, attemptTimeoutMs: 20 }, { fetch, sleep });
+
+    await assert.rejects(settle(t, pending, 20), (err) => {
+      assert.equal(err, controller.signal.reason, "the caller's own abort reason is thrown");
+      return true;
+    });
+    assert.equal(timers.length, 1);
+    assert.equal(timers[0].aborted, true, 'the attempt timer fired too');
+    assert.equal(calls.length, 1);
+    assert.deepEqual(waits, [], 'no retry wait is started after the caller aborted');
+  });
+}
+
 test('authenticated API calls get the per-attempt limit by default: a hung save ends in an error', async (t) => {
   useVirtualTime(t);
   const { fetch, calls } = scripted(['hang']);

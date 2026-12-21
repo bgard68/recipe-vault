@@ -2,12 +2,29 @@ import { RotateCcw, X } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import type { SampleRestoreMode } from '../api/sampleRestore';
 import { useDialogFocus } from '../hooks/useDialogFocus';
+import type { RestoreSamplesState } from '../hooks/useRestoreSamples';
 
 interface RestoreSamplesModalProps {
   busy: boolean;
   errorMessage: string | null;
   onRestore: (mode: SampleRestoreMode) => void;
   onClose: () => void;
+}
+
+/**
+ * The modal wired to useRestoreSamples: shown while the dialog is open, busy while a restore is
+ * in flight. App renders this, and so do the tests, so the wiring they check is App's own.
+ */
+export function RestoreSamplesDialog({ restore }: { restore: RestoreSamplesState }) {
+  if (!restore.showRestoreSamples) return null;
+  return (
+    <RestoreSamplesModal
+      busy={restore.restoringSamples}
+      errorMessage={restore.restoreError}
+      onRestore={(mode) => void restore.handleRestoreSamples(mode)}
+      onClose={restore.closeRestoreSamples}
+    />
+  );
 }
 
 export function RestoreSamplesModal({ busy, errorMessage, onRestore, onClose }: RestoreSamplesModalProps) {

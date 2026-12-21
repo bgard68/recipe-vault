@@ -6,7 +6,7 @@ import { RecipeDetailModal } from './components/RecipeDetailModal';
 import { RecipeFormModal } from './components/RecipeFormModal';
 import { RecipeGrid } from './components/RecipeGrid';
 import { RecipeToolbar } from './components/RecipeToolbar';
-import { RestoreSamplesModal } from './components/RestoreSamplesModal';
+import { RestoreSamplesDialog } from './components/RestoreSamplesModal';
 import { SaveConflictDialog } from './components/SaveConflictDialog';
 import { SecurityModal } from './components/SecurityModal';
 import { useImportExport } from './hooks/useImportExport';
@@ -177,14 +177,7 @@ export function App() {
         />
       )}
 
-      {restore.showRestoreSamples && (
-        <RestoreSamplesModal
-          busy={restore.restoringSamples}
-          errorMessage={restore.restoreError}
-          onRestore={(mode) => void restore.handleRestoreSamples(mode)}
-          onClose={restore.closeRestoreSamples}
-        />
-      )}
+      <RestoreSamplesDialog restore={restore} />
 
       {toast && (
         <div className="toast no-print" role="status">
