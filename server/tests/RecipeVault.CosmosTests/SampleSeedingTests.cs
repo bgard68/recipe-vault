@@ -4,6 +4,7 @@ using Microsoft.Azure.Cosmos;
 using Microsoft.Extensions.Time.Testing;
 using RecipeVault.Application.Recipes;
 using RecipeVault.Domain.Recipes;
+using RecipeVault.Infrastructure.Cosmos;
 using RecipeVault.Infrastructure.Samples;
 using Xunit;
 
@@ -91,6 +92,83 @@ public sealed class SampleSeedingTests(CosmosEmulatorFixture fixture)
 
         Assert.Single(results, seeded => seeded);
         Assert.Equal(CatalogIds(userId), Ids(await repository.ListByUserAsync(userId, None)));
+    }
+
+    [Fact]
+    public async Task A_seed_that_timed_out_without_saving_is_retried_once_and_seeds()
+    {
+        var handler = new FailFirstRequestsHandler(FailFirstRequestsHandler.IsBatch, HttpStatusCode.RequestTimeout, failures: 1);
+        var repository = fixture.RepositoryWith(handler);
+        var userId = TestRecipes.NewUserId("timeout-unsaved");
+
+        var seeded = await repository.SeedSamplesOnceAsync(userId, _catalog.ForUser(userId), None);
+
+        Assert.True(seeded);
+        Assert.Equal(2, handler.Matched);
+        Assert.Equal(CatalogIds(userId), Ids(await fixture.Repository().ListByUserAsync(userId, None)));
+    }
+
+    [Fact]
+    public async Task A_seed_that_timed_out_after_saving_is_not_saved_twice()
+    {
+        var handler = new FailFirstRequestsHandler(FailFirstRequestsHandler.IsBatch, HttpStatusCode.RequestTimeout, failures: 1, sendFirst: true);
+        var repository = fixture.RepositoryWith(handler);
+        var userId = TestRecipes.NewUserId("timeout-saved");
+
+        var seeded = await repository.SeedSamplesOnceAsync(userId, _catalog.ForUser(userId), None);
+
+        // The first batch committed, so the retry finds the marker and sends no second batch.
+        Assert.False(seeded);
+        Assert.Equal(1, handler.Matched);
+        Assert.Equal(CatalogIds(userId), Ids(await fixture.Repository().ListByUserAsync(userId, None)));
+        Assert.Equal(HttpStatusCode.OK, await MarkerStatusAsync(userId));
+    }
+
+    [Fact]
+    public async Task A_408_on_the_marker_read_is_thrown_and_retried_the_same_way()
+    {
+        // The marker read answers 408, which EnsureSuccessStatusCode throws as a CosmosException:
+        // the retry's other path, besides a batch's 408 status.
+        var handler = new FailFirstRequestsHandler(FailFirstRequestsHandler.IsMarkerRead, HttpStatusCode.RequestTimeout, failures: 1);
+        var repository = fixture.RepositoryWith(handler);
+        var userId = TestRecipes.NewUserId("timeout-read");
+
+        var seeded = await repository.SeedSamplesOnceAsync(userId, _catalog.ForUser(userId), None);
+
+        Assert.True(seeded);
+        Assert.Equal(2, handler.Matched);
+        Assert.Equal(CatalogIds(userId), Ids(await fixture.Repository().ListByUserAsync(userId, None)));
+    }
+
+    [Fact]
+    public async Task A_second_408_reaches_the_caller_and_nothing_is_saved()
+    {
+        var handler = new FailFirstRequestsHandler(FailFirstRequestsHandler.IsBatch, HttpStatusCode.RequestTimeout, failures: 2);
+        var repository = fixture.RepositoryWith(handler);
+        var userId = TestRecipes.NewUserId("timeout-twice");
+
+        var failure = await Assert.ThrowsAsync<CosmosBatchException>(
+            () => repository.SeedSamplesOnceAsync(userId, _catalog.ForUser(userId), None));
+
+        Assert.Equal(HttpStatusCode.RequestTimeout, failure.StatusCode);
+        Assert.Equal(2, handler.Matched);
+        Assert.Empty(await fixture.Repository().ListByUserAsync(userId, None));
+        Assert.Equal(HttpStatusCode.NotFound, await MarkerStatusAsync(userId));
+    }
+
+    [Fact]
+    public async Task Other_batch_failures_are_not_retried()
+    {
+        var handler = new FailFirstRequestsHandler(FailFirstRequestsHandler.IsBatch, HttpStatusCode.ServiceUnavailable, failures: 1);
+        var repository = fixture.RepositoryWith(handler);
+        var userId = TestRecipes.NewUserId("unavailable");
+
+        var failure = await Assert.ThrowsAsync<CosmosBatchException>(
+            () => repository.SeedSamplesOnceAsync(userId, _catalog.ForUser(userId), None));
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, failure.StatusCode);
+        Assert.Equal(1, handler.Matched);
+        Assert.Empty(await fixture.Repository().ListByUserAsync(userId, None));
     }
 
     [Fact]
@@ -189,6 +267,12 @@ public sealed class SampleSeedingTests(CosmosEmulatorFixture fixture)
 
         versions.Sort(StringComparer.Ordinal);
         return versions;
+    }
+
+    private async Task<HttpStatusCode> MarkerStatusAsync(string userId)
+    {
+        using var response = await fixture.Container.ReadItemStreamAsync(TestRecipes.MarkerId, new PartitionKey(userId));
+        return response.StatusCode;
     }
 
     private async Task<string> MarkerETagAsync(string userId)

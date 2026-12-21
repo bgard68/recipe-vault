@@ -251,6 +251,44 @@ public sealed class CosmosRecipeRepository(Container container, TimeProvider clo
         RequireSampleBatch(userId, samples);
         var partition = new PartitionKey(userId);
 
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                return await SeedAttemptAsync(userId, samples, partition, cancellationToken);
+            }
+            catch (Exception ex) when (attempt < SeedAttempts && IsRequestTimeout(ex))
+            {
+                // A 408 means Cosmos DB did not answer in time, not that the batch failed: it may
+                // or may not have committed. Running the whole attempt once more is safe either way.
+                // If it committed, the attempt finds the marker and returns false (already seeded);
+                // if it did not, the attempt seeds now. Only one retry, and only for 408: every
+                // other failure, and a second 408, still reaches the caller.
+                continue;
+            }
+        }
+    }
+
+    /// <summary>One try at a first 408, then the 408 goes to the caller (see SeedSamplesOnceAsync).</summary>
+    private const int SeedAttempts = 2;
+
+    /// <summary>
+    /// A 408 from any step of an attempt: the batch's own status (<see cref="CosmosBatchException"/>),
+    /// or a read or query the SDK throws for (<see cref="CosmosException"/>).
+    /// </summary>
+    private static bool IsRequestTimeout(Exception ex) => ex switch
+    {
+        CosmosBatchException batch => batch.StatusCode == HttpStatusCode.RequestTimeout,
+        CosmosException cosmos => cosmos.StatusCode == HttpStatusCode.RequestTimeout,
+        _ => false,
+    };
+
+    /// <summary>
+    /// Reads the marker and, if it is missing, writes it together with the missing samples in one
+    /// all-or-nothing batch. Safe to run again after any outcome: the marker makes it once-only.
+    /// </summary>
+    private async Task<bool> SeedAttemptAsync(string userId, IReadOnlyList<Recipe> samples, PartitionKey partition, CancellationToken cancellationToken)
+    {
         // A point read (1 RU) on every list; after the first list it is the only extra cost.
         using (var marker = await container.ReadItemStreamAsync(SamplesMarker.MarkerId, partition, cancellationToken: cancellationToken))
         {
