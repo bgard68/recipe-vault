@@ -104,8 +104,10 @@ jobs:
       # steps below check out and build; the fixture waits for it.
       # azure-cosmos-emulator:latest as of 2026-12-19, pinned by digest so the emulator cannot change
       # under the tests. The tests strip a header this version rejects (StripSerializationFormatsHandler).
-      # One partition: the tests use one container, and with 3 the emulator itself answered 408
-      # "Request timed out" to plain writes on a busy runner (two runs on 2026-12-20).
+      # One partition, since the tests use one container. The emulator itself sometimes answers
+      # 408 "Request timed out" to a write mid-run; fewer partitions may reduce that, but it is
+      # not proven (two such failures with 3 on 2026-12-20, then one in five runs with 1). The
+      # diagnostics step at the end records the runner and emulator state when the tests fail.
       - name: Start the Cosmos DB emulator
         run: |
           AZURE_COSMOS_EMULATOR_KEY="$COSMOS_EMULATOR_KEY" docker run --detach --name cosmos-emulator \
@@ -139,6 +141,15 @@ jobs:
       - name: Test (Cosmos DB emulator)
         run: dotnet test server/tests/RecipeVault.CosmosTests -c Release --no-build --filter "Category=CosmosEmulator"
 
-      - name: Emulator log (on failure)
+      # Evidence for a failure: the emulator's log first (so nothing after it can suppress it),
+      # then whether it was killed for memory, the runner's CPUs and memory, and one snapshot of
+      # the emulator's use after the run (CPU will be idle by then; memory against its limit is
+      # the useful number). Runs only when an earlier step failed, so a passing run costs nothing.
+      - name: Emulator log and runner state (on failure)
         if: failure()
-        run: docker logs --tail 100 cosmos-emulator
+        run: |
+          docker logs --tail 400 cosmos-emulator
+          docker inspect --format 'status={{.State.Status}} oomKilled={{.State.OOMKilled}} exitCode={{.State.ExitCode}}' cosmos-emulator
+          echo "runner CPUs: $(nproc)"
+          free -m
+          docker stats --no-stream cosmos-emulator
