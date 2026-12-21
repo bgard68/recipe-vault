@@ -7,7 +7,9 @@ import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
   {
-    ignores: ['dist/**', 'node_modules/**', 'server/**'],
+    // .claude/worktrees holds other agents' checkouts of this repo, each with its own
+    // node_modules: linting them crashed `npm run lint` and is not this checkout's code.
+    ignores: ['dist/**', 'node_modules/**', 'server/**', '.claude/worktrees/**'],
   },
   {
     files: ['src/**/*.{ts,tsx}'],
