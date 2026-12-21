@@ -86,6 +86,26 @@ Steps 2 and 4 open a sign-in to the new tenant.
 - **Monitoring and alerts (off by default, to keep the app at $0):** `-EnableMonitoring` deploys Application Insights, an availability test that calls `GET /api/health` every 15 minutes from one location, and alert rules for that test failing and for more than 5 server errors (HTTP 5xx) in 15 minutes. Add `-AlertEmail <address>` to have the alerts emailed; without it they show only in the Azure portal. The address is passed to the deployment through an environment variable and never written to a file in the repository. Without `-EnableMonitoring` an outage is not alerted. For the cost, see [Cost](#cost).
 - **Sign-in window does not appear:** `-UseDeviceCode`. See [The sign-in window never appears](#the-sign-in-window-never-appears).
 
+### What setup stores, and where
+
+Nothing setup produces goes into a tracked file. This guide and the scripts use placeholders
+such as `<sub-domain>`, `<tenant-id>` and `<client-id>` only; the real values are discovered at
+run time.
+
+| Value | Sensitive? | Where it goes |
+| --- | --- | --- |
+| Tenant id, client id, authority, API scope | No: public identifiers, visible in the browser | The git-ignored `.env` (the script refuses to write it unless git ignores it), GitHub repository variables, and the API's app settings |
+| API web app name and URL | No | GitHub repository variables |
+| Azure client, tenant and subscription ids for deploys | No: identifiers, but kept as secrets because the workflows read them from there | Secrets on the `production` environment |
+| Static Web Apps deployment token | **Yes**: the only real secret | A `production` environment secret, piped from `az` to `gh` and never written to disk or printed |
+| Alert email address | Personal | An environment variable for the deployment only; never a file |
+| Tenant admin password | **Yes** | Nowhere: you type it into Microsoft's sign-in page |
+
+There is no client secret, certificate, Cosmos DB key or connection string to store: sign-in uses
+PKCE, the API reaches Cosmos DB with its managed identity, and deploys sign in to Azure with
+GitHub OIDC. Never paste a real tenant id, client id, domain or email into an issue, a commit or
+these docs.
+
 ## First-time tenant admin
 
 Do this once, after the tenant exists and **before** `setup-entra.ps1` runs (step 2). The script's sign-in times out after about 120 seconds of inactivity, which is not enough time to set up an account from scratch.
@@ -247,7 +267,8 @@ In the repository's settings, turn on:
 
 ### The workflows
 
-- `.github/workflows/ci.yml` lints and builds the frontend and builds and tests the .NET API. Its `cosmos` job runs the Cosmos DB tests against the emulator, with a fresh random key each run and no stored secret (see [Run the Cosmos DB tests](#run-the-cosmos-db-tests)). Deploy API waits for it; Deploy web does not run it.
+- `.github/workflows/ci.yml` lints, tests and builds the frontend, runs the browser end-to-end tests, and builds and tests the .NET API. Its `cosmos` job runs the Cosmos DB tests against the emulator, with a fresh random key each run and no stored secret (see [Run the Cosmos DB tests](#run-the-cosmos-db-tests)). Deploy API waits for it; Deploy web does not run it. CI skips pushes and pull requests that change only Markdown, `docs/`, `LICENSE` or `.gitignore`.
+- `.github/workflows/codeql.yml` and `.github/workflows/secret-scan.yml` scan the code and the history; the secret scan runs on every push, docs included. `.github/workflows/dependency-review.yml` checks new dependencies on pull requests.
 - `.github/workflows/cosmos-soak.yml`, started by hand, runs the Cosmos DB tests 20 times at once to measure how reliable the emulator is. It deploys nothing.
 - `.github/workflows/deploy-web.yml` builds the SPA and uploads only `dist/` to the Static Web App (`skip_api_build: true`).
 - `.github/workflows/deploy-api.yml` signs in to Azure with **OIDC (no stored Azure credential)**, publishes the API, deploys it to the web app, then checks `/api/health`.

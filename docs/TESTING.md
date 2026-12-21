@@ -1,0 +1,140 @@
+# Testing
+
+[Back to the main README](../README.md)
+
+**785 tests** across five suites, run in CI on every change to code, tests or workflows.
+Tests are the specification: a failing test means the code is wrong until shown otherwise, and
+no test is weakened, skipped or moved out of a blocking check without the owner's approval.
+
+## Suites
+
+| Suite | Framework | Tests run | Needs | What it covers |
+| --- | --- | --- | --- | --- |
+| `server/tests/RecipeVault.UnitTests` | xUnit | 251 | nothing | Domain rules, the service layer, the local file store, idempotency, failure mapping, architecture rules |
+| `server/tests/RecipeVault.ApiTests` | xUnit, ASP.NET Core test host | 275 | nothing | Every endpoint over HTTP: auth, Entra tokens, conditional requests, idempotency keys, limits, rate limiting, errors, CORS |
+| `server/tests/RecipeVault.CosmosTests` | xUnit | 63 | Cosmos DB emulator (Docker) | The Cosmos DB store against the real emulator: contract, versions, limits, idempotency, sample seeding |
+| `test/*.test.mjs` | Node test runner | 186 | nothing | Web app: API client, retries, timeouts, idempotency keys, conflicts, hooks, components, architecture rules |
+| `e2e/recipes.spec.ts` | Playwright (Chromium) | 10 | nothing (starts its own API and site) | The real UI against the real API, end to end |
+
+Counts are the tests each suite ran in CI on commit `2d32671` (GitHub Actions run
+50770601922, December 2026). A test with several inputs counts once per input when it runs, so
+`dotnet test --list-tests`, which lists such a test once, shows fewer (223 and 267).
+
+## Run them
+
+| What | Command |
+| --- | --- |
+| API unit and HTTP tests | `npm run api:test` (same as `dotnet test server/RecipeVault.slnx`) |
+| Web tests | `npm test` |
+| Lint (zero warnings) | `npm run lint` |
+| Type-check | `npm run typecheck` |
+| End to end | `npx playwright install chromium` once, then `npm run test:e2e` |
+| Cosmos DB tests | see [setup](setup.md#run-the-cosmos-db-tests) |
+
+The Cosmos DB tests are not in `server/RecipeVault.slnx`, so the normal run needs no emulator.
+Without the emulator they **fail** with instructions; they never skip, so a missing emulator can
+never read as a pass.
+
+## What each layer proves
+
+### Unit tests (`RecipeVault.UnitTests`)
+
+| Area | Classes |
+| --- | --- |
+| Domain rules | `RecipeBuilderTests`, `RecipeLinkTests`, `RecipeTextLimitsTests` |
+| Limits | `RecipeLimitTests`, `RecipeBatchLimitTests` |
+| Service | `RecipeServiceTests`, `RecipeServiceConditionalTests`, `RecipeServiceConcurrencyTests`, `RecipeServiceSampleTests` |
+| Idempotency | `IdempotencyKeyTests`, `IdempotentRecipeServiceTests`, `LocalFileIdempotencyTests` |
+| Store contract | `InMemoryRecipeRepositoryContractTests`, `LocalFileRecipeRepositoryContractTests` |
+| Local file store | `LocalFileRecipeRepositoryTests`, `LocalFileVersionsAndCountTests` |
+| Cosmos DB failure mapping (no emulator) | `CosmosStoreFailuresTests`, `CosmosBatchExceptionTests`, `CosmosClientOptionsFactoryTests` |
+| Architecture | `LayerDependencyTests`, `EmptyCatchArchitectureTests` |
+
+### API tests (`RecipeVault.ApiTests`)
+
+The whole API runs in-process over HTTP, with the real local file store.
+
+| Area | Classes |
+| --- | --- |
+| Sign-in | `AuthBypassTests`, `AuthorizationTests`, `EntraJwtTests` |
+| Endpoints | `RecipeEndpointTests`, `SampleRecipeEndpointTests`, `LocalFileStoreEndpointTests` |
+| Concurrency | `ConditionalRequestTests`, `ETagsInListTests` |
+| Idempotency | `IdempotencyKeyTests` |
+| Limits and input | `RecipeLimitEndpointTests`, `BodyLimitTests`, `NonFiniteNumberTests` |
+| Resilience | `StoreFailureTests`, `RateLimitingTests`, `ErrorHandlingAndCorsTests` |
+
+### Cosmos DB tests (`RecipeVault.CosmosTests`)
+
+| Class | Cases |
+| --- | --- |
+| `CosmosRecipeRepositoryContractTests` (the same contract as the other stores) | 17 |
+| `CosmosRecipeRepositoryTests` | 15 |
+| `CosmosIdempotencyTests` | 11 |
+| `CosmosVersionsAndLimitsTests` | 7 |
+| `SampleSeedingTests` | 13 |
+
+Each run creates its own database (`rv-tests-<guid>`) and deletes it afterwards.
+
+### Web tests (`test/`)
+
+API client and resilience (`retryPolicy`, `requestTimeout`, `apiWakeup`, `idempotency`,
+`concurrency`, `errors`, `tokenExpiry`), hooks (`useRecipes`, `useRecipeMutations`,
+`useRestoreSamples`, `useDialogFocus`), components (`recipeFormModal`, `saveConflictDialog`,
+`restoreSamplesModal`, `openForm`), pure logic (`buildRecipeInput`, `recipeFilters`,
+`recipeSanitize`, `format`), and guards (`sampleRecipes` keeps the web copy of the samples equal
+to the API's; `checkProductionBuild` keeps test-only paths out of the production bundle;
+`startApiGuard` stops the end-to-end API starter deleting any folder but its own temp folder).
+
+### End to end (`e2e/`)
+
+Playwright drives Chromium against the real API (local file store, in a temp folder) and the
+real Vite site. The ten journeys: samples shown; create, edit and delete, each surviving a
+reload; clearing the photo and source links; favourite and rating saved; search by title and by
+tag; importing a JSON file; restoring a deleted sample; and a save from a stale page not
+overwriting a newer edit.
+
+## Architecture tests
+
+These fail the build when the structure drifts:
+
+- **Server layers** (`LayerDependencyTests`): Domain depends on nothing; Application only on
+  Domain; Infrastructure not on ASP.NET Core or the web project; the web project not on the
+  Cosmos DB SDK.
+- **No silent catch** (`EmptyCatchArchitectureTests`): no empty `catch` in server code without a
+  comment saying why.
+- **Web layers** (`test/architecture.test.mjs`): `src/api`, `src/utils`, `src/types` and
+  `src/data` have no UI code, and hooks do not import components.
+- **No HTML or code injection sinks** in the web app: no `innerHTML`, `outerHTML`,
+  `insertAdjacentHTML`, `dangerouslySetInnerHTML`, `document.write`, `eval`, `new Function` or
+  string timers.
+
+Each rule is also run against code that breaks it, to prove the check can fail.
+
+## In CI
+
+| Job | Runs | Blocks |
+| --- | --- | --- |
+| Frontend | lint, web tests, type-check, build, and a check that the production bundle has no test path | Yes |
+| API | build (warnings are errors) and the unit and API tests | Yes |
+| Browser E2E | Playwright | Yes (not part of the deploy gates) |
+| Cosmos DB, blocking | 61 emulator tests, in batches on fresh emulators | Yes; gates Deploy API |
+| Cosmos DB, large batch | the 2 `EmulatorLargeBatch` tests | No: reports only |
+
+Deploy API and Deploy web both run CI first and deploy only if it passes. The Cosmos DB jobs keep
+every batch's logs as an artifact for 90 days. Why the emulator tests run in batches and why two
+of them do not block is in [setup](setup.md#why-the-emulator-tests-are-run-this-way) and
+[LESSONS-LEARNED.md](LESSONS-LEARNED.md#ci-and-testing).
+
+`cosmos-soak.yml` (started by hand) runs the Cosmos DB tests 20 times at once to measure how
+often the emulator fails.
+
+## What is not covered, and why
+
+- **The live Cosmos DB service.** Tests run against Microsoft's emulator, which has failures the
+  service does not. The two large-batch tests are checked against the emulator in a non-blocking
+  job, and the same rules are checked without it.
+- **Real Entra sign-in.** API tests sign their own tokens with a test key and check every
+  validation rule; the end-to-end tests use the local sign-in bypass. Signing in through
+  Microsoft is checked by hand after setup.
+- **Browsers other than Chromium.**
+- **Code coverage** is not measured or gated.

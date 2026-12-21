@@ -1,65 +1,185 @@
 # RecipeVault
 
-A personal recipe web app designed with a **zero-secret, keyless Azure architecture** — **no passwords, no API keys, no connection strings, and no tokens** are stored in plaintext in docs, `.env`, `appsettings*.json`, Bicep templates, app settings, or browser storage.
+A personal recipe book: React on Azure Static Web Apps, an ASP.NET Core API on App Service and
+Azure Cosmos DB, all on free tiers, with a **zero-secret, keyless architecture** — no passwords,
+API keys, connection strings or tokens stored in plaintext in docs, `.env`, `appsettings*.json`,
+Bicep templates, app settings or browser storage.
 
-## Zero-Secret Security Architecture
+[![CI](https://github.com/bgard68/recipe-vault/actions/workflows/ci.yml/badge.svg)](https://github.com/bgard68/recipe-vault/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/bgard68/recipe-vault/actions/workflows/codeql.yml/badge.svg)](https://github.com/bgard68/recipe-vault/actions/workflows/codeql.yml)
+
+## Features
+
+- Create, edit, search, tag, rate and favourite recipes, with ingredients, steps, notes, a photo
+  link and a source link.
+- Import and export recipes as JSON; every account starts with sample recipes, which can be
+  restored or reset.
+- Sign-up and sign-in through Microsoft Entra External ID; tokens are kept only in memory.
+- Safe under retries and races: idempotent creates and imports, and a "changed elsewhere" dialog
+  instead of silently overwriting another tab's edit.
+- Waits for a sleeping free-tier API and says so, instead of failing.
+
+## Tech stack
+
+| Layer | Technology |
+| --- | --- |
+| Web app | React 19, TypeScript 6, Vite 8, MSAL 5 (`@azure/msal-browser`) |
+| API | ASP.NET Core on .NET 11, Clean Architecture |
+| Database | Azure Cosmos DB for NoSQL (free tier), Cosmos DB .NET SDK |
+| Sign-in | Microsoft Entra External ID |
+| Hosting | Azure Static Web Apps Free, Azure App Service F1 |
+| Infrastructure | Bicep, PowerShell setup scripts |
+| Tests | xUnit, Node test runner, Playwright, Cosmos DB emulator |
+| CI/CD | GitHub Actions with OIDC, CodeQL, gitleaks, Dependabot |
+
+## Architecture
+
+```mermaid
+flowchart LR
+    U[Browser: React SPA] -- "sign-in pop-up" --> E[Entra External ID]
+    U -- "Bearer token" --> A[ASP.NET Core API<br/>App Service F1]
+    A -- "managed identity, no keys" --> C[(Cosmos DB<br/>Recipes, /userId)]
+    S[Static Web Apps] -- "serves" --> U
+```
+
+Why each part was chosen, and how the app handles idempotency, races, cancellation and a
+compromised account: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Zero-secret security architecture
 
 | Layer | Service | How secrets are eliminated |
 | --- | --- | --- |
-| **User Login & Token Rotation** | **Microsoft Entra External ID** (50,000 MAU/mo free) | Handles sign-up, email passcode/password/social login, MFA, and auto-rotated RS256 JWKS signing keys. Zero passwords exist in your app or DB. |
-| **Browser Token Handling** | **MSAL (`@azure/msal-browser`)** | Uses `cacheLocation: 'memoryStorage'` — tokens live **strictly in RAM** and are never written to `localStorage` or `sessionStorage`. |
-| **Frontend Hosting** | **Azure Static Web Apps (Free)** | Static assets + SSL only; holds only public OAuth identifiers (no client secret). |
-| **API Runtime** | **ASP.NET Core (.NET 11) on Azure App Service, Linux F1 (Free)** | Uses a **System-Assigned Managed Identity** (`DefaultAzureCredential`). Validates Entra RS256 JWTs with the framework's JWT bearer handler, which fetches, caches and rotates the signing keys. |
-| **Database** | **Azure Cosmos DB for NoSQL (Free Tier)** | `disableLocalAuth: true` **disables primary/secondary keys at the platform level**. Access is granted solely via Cosmos DB RBAC (**Built-in Data Contributor**) to the web app's Managed Identity, through the Cosmos SDK (no EF Core, no Dapper: it is a document store). One container: `Recipes` (`/userId`). |
-| **Monitoring (optional, off by default)** | **Application Insights + Log Analytics, availability test, alerts** | Deployed only with `enableMonitoring=true` (`provision-azure.ps1 -EnableMonitoring`), because it is billed; off, the app stays at \$0 but outages are not alerted. The workspace has a 0.15 GB/day ingestion cap; a standard availability test calls `GET /api/health` every 15 minutes from one location, and alert rules fire on it failing and on API 5xx errors, emailing the address given with `provision-azure.ps1 -AlertEmail` (never committed). Local (instrumentation-key) ingestion is disabled and the web app sends telemetry with its Managed Identity. When off, App Service's free log stream (`az webapp log tail`) and metrics remain. |
+| **User login and token rotation** | **Microsoft Entra External ID** (50,000 MAU/month free) | Handles sign-up, email passcode/password/social login, MFA, and auto-rotated RS256 signing keys. No password exists in the app or the database. |
+| **Browser token handling** | **MSAL (`@azure/msal-browser`)** | `cacheLocation: 'memoryStorage'`: tokens live **only in memory**, never in `localStorage` or `sessionStorage`. |
+| **Frontend hosting** | **Azure Static Web Apps (Free)** | Static assets and TLS only; holds only public OAuth identifiers (no client secret). |
+| **API runtime** | **ASP.NET Core (.NET 11) on Azure App Service, Linux F1 (Free)** | A **system-assigned managed identity** (`DefaultAzureCredential`). Validates Entra RS256 tokens with the framework's JWT bearer handler, which fetches, caches and rotates the signing keys. |
+| **Database** | **Azure Cosmos DB for NoSQL (free tier)** | `disableLocalAuth: true` **disables the account keys at the platform level**. Access is only through Cosmos DB RBAC (**Built-in Data Contributor**) for the API's managed identity. One container: `Recipes` (`/userId`). |
+| **Deploys** | **GitHub Actions** | Sign in to Azure with **OIDC**, so no Azure credential is stored. The one deploy token is a secret on the `production` environment, behind a required reviewer. |
+| **Monitoring (optional, off by default)** | **Application Insights, Log Analytics, availability test, alerts** | Deployed only with `enableMonitoring=true` (`provision-azure.ps1 -EnableMonitoring`), because it is billed. Local (instrumentation-key) ingestion is disabled; the API sends telemetry with its managed identity. Off, the app stays at \$0, and App Service's free log stream (`az webapp log tail`) and metrics remain. |
 
-> **Honest Free Tier cost note:** Static Web Apps Free, Entra External ID (≤50k MAU), Cosmos DB Free Tier (1,000 RU/s & 25 GB) and App Service F1 are **\$0/mo**. Monitoring is off by default, which keeps it at \$0 (and means outages are not alerted). Turned on, the availability test (~96 runs a day, ~2,900 a month) and the two alert rules come to roughly **\$3-4/month** - *approximate, from memory: check current Azure pricing* - which is more than the \$1.00 budget alert below; Log Analytics is free only up to its monthly allowance (the daily cap is meant to stay within it). F1 has a daily CPU quota and unloads the app when idle (`.github/workflows/keep-warm.yml` pings it). Set a **\$1.00 Budget Alert** in Azure Cost Management.
+> **Cost:** Static Web Apps Free, Entra External ID (up to 50k MAU), Cosmos DB free tier (1,000
+> RU/s and 25 GB) and App Service F1 are **\$0/month**. Monitoring is off by default to keep it
+> that way, which means outages are not alerted. Turned on, it costs roughly **\$3-4/month**
+> (*approximate, from memory: check current Azure pricing*). Set a **\$1.00 budget alert** in
+> Azure Cost Management. Details: [docs/setup.md](docs/setup.md#cost).
 
-## Zero Plaintext Secrets Checklist
-- **`.env.example` / `.env`** — Only **public** OAuth identifiers and public URLs (`VITE_ENTRA_CLIENT_ID`, `VITE_ENTRA_AUTHORITY`, `VITE_ENTRA_KNOWN_AUTHORITY`, `VITE_API_BASE_URL`). Never put secrets in `VITE_*` variables.
-- **`server/src/RecipeVault.WebApi/appsettings*.json`** — Contain **no keys or connection strings** (`Cosmos:Endpoint` is a public URL; local Cosmos dev authenticates via your `az login` identity using `DefaultAzureCredential`). `appsettings.Development.json` is git-ignored.
-- **`infra/main.bicep`** — Contains **no `listKeys()` calls** and **no secret parameters**, and enforces `disableLocalAuth: true` on Cosmos DB and Application Insights.
-- **Browser storage** — Tokens are **never** stored in `localStorage` or `sessionStorage` (`memoryStorage` only). The redirect sign-in keeps only its short-lived state (state, nonce, PKCE verifier) in `sessionStorage` and a cookie for the round trip to Microsoft, and MSAL clears both afterwards.
+### Zero plaintext secrets checklist
 
-## Local Quick Start (no Azure setup required)
-```powershell
-cd C:\dev\recipe-vault
-npm install
-npm run build
-npm run dev
+- **`.env.example` / `.env`**: only **public** OAuth identifiers and public URLs
+  (`VITE_ENTRA_CLIENT_ID`, `VITE_ENTRA_AUTHORITY`, `VITE_ENTRA_KNOWN_AUTHORITY`,
+  `VITE_ENTRA_API_SCOPE`, `VITE_API_BASE_URL`). Never put a secret in a `VITE_*` variable: it is
+  inlined into the public bundle. `.env` is git-ignored.
+- **`server/src/RecipeVault.WebApi/appsettings*.json`**: **no keys or connection strings**
+  (`Cosmos:Endpoint` is a public URL; local Cosmos DB access uses your `az login` identity through
+  `DefaultAzureCredential`). `appsettings.Development.json` is git-ignored.
+- **`infra/main.bicep`**: **no `listKeys()` calls** and **no secret parameters**; enforces
+  `disableLocalAuth: true` on Cosmos DB and Application Insights.
+- **Browser storage**: tokens are **never** stored in `localStorage` or `sessionStorage`.
+- **The repository**: gitleaks scans every push and pull request.
+
+## Quick start
+
+No Azure needed. Without Entra settings the app opens in **local preview mode** (sample recipes,
+no credentials).
+
+| Task | Command |
+| --- | --- |
+| Install | `npm install` |
+| Run the web app | `npm run dev` |
+| Run the local API (.NET 11 SDK) | `npm run api:start` (listens on `http://localhost:7071`) |
+| Build | `npm run build` |
+| Lint | `npm run lint` |
+| Web tests | `npm test` |
+| API tests | `npm run api:test` |
+| End-to-end tests | `npm run test:e2e` (run `npx playwright install chromium` once first) |
+
+**Local API setup:** copy `server/src/RecipeVault.WebApi/appsettings.Development.example.json` to
+`appsettings.Development.json` (git-ignored). Leave `Cosmos:Endpoint` blank to use a local JSON
+file, or set it to your Cosmos DB URL and run `az login`. Then run `npm run api:start` and, in a
+second terminal, `npm run dev`; the Vite dev server sends `/api` to the local API.
+
+The local sign-in bypass works only when `LocalDevAuth:Enabled` is `true` (as in the example
+file) **and** the environment is `Development` **and** the API is not on an Azure host
+(`WEBSITE_SITE_NAME` unset).
+
+## Repository layout
+
 ```
-Without Entra configured, the app opens a **Local Preview Mode** (sample recipes only, no credentials or tokens).
+recipe-vault/
+├── src/                     React SPA: api/, hooks/, components/, utils/, types/, data/
+├── public/                  Static assets
+├── index.html, redirect.html  Vite entry points (redirect.html is the page MSAL's sign-in pop-up returns to)
+├── server/
+│   ├── src/
+│   │   ├── RecipeVault.Domain          Recipe, rules and limits
+│   │   ├── RecipeVault.Application     Service, idempotency, store interfaces
+│   │   ├── RecipeVault.Infrastructure  Cosmos DB and local file stores, samples
+│   │   └── RecipeVault.WebApi          Endpoints, sign-in, rate limiting
+│   └── tests/
+│       ├── RecipeVault.UnitTests
+│       ├── RecipeVault.ApiTests
+│       └── RecipeVault.CosmosTests     Needs the Cosmos DB emulator
+├── test/                    Web tests (Node test runner)
+├── e2e/                     Playwright end-to-end tests
+├── infra/                   Bicep: Azure resources and the External ID tenant
+├── scripts/                 Setup and provisioning scripts, the Cosmos DB test batch runner
+├── docs/                    Documentation
+└── .github/workflows/       CI, deploys, CodeQL, secret scan, soak, keep-warm
+```
 
-### Run the local API (keyless, .NET 11 SDK)
-1. Copy `server/src/RecipeVault.WebApi/appsettings.Development.example.json` to `appsettings.Development.json` in the same folder (git-ignored).
-   - Leave `Cosmos:Endpoint` blank to use a local JSON file store.
-   - Or set `Cosmos:Endpoint` to your Cosmos URL and run `az login` so `DefaultAzureCredential` authenticates without any key.
-2. Start it (listens on `http://localhost:7071`, where the Vite dev proxy sends `/api`):
-   ```powershell
-   npm run api:start
-   ```
-   Run the API tests with `npm run api:test`.
-3. In a second terminal:
-   ```powershell
-   npm run dev
-   ```
+## Testing
 
-The local dev sign-in bypass works only when `LocalDevAuth:Enabled` is `true` (as in `appsettings.Development.example.json`) **and** the environment is `Development` **and** the API is not running on an Azure host (`WEBSITE_SITE_NAME` unset).
+Five suites: API unit tests, API tests over HTTP, Cosmos DB emulator tests, web tests and
+Playwright end-to-end tests. Architecture tests enforce the server's layers, the web app's layers, no silent
+`catch`, and no HTML-injection sinks. Counts, commands and CI gates:
+[docs/TESTING.md](docs/TESTING.md).
 
-## Deploy to Azure (Keyless Bicep)
+## Deploy to Azure
 
-One script sets up everything, on free tiers, in a single resource group (`rg-recipevaultapp` in `centralus` by default):
+One script sets up everything, on free tiers, in a single resource group (`rg-recipevaultapp`
+in `centralus` by default):
 
 ```powershell
 ./scripts/setup-all.ps1 -TenantSubdomain <sub-domain>
 ```
 
-It creates the Entra External ID tenant, sets up sign-in, deploys the Azure resources and configures the GitHub deploy workflows, without storing a credential anywhere. Read **[docs/setup.md](docs/setup.md)** first: it covers the prerequisites, the one-time tenant admin account, the deploy workflows, troubleshooting, the manual equivalent of each step, and cost.
+It creates the Entra External ID tenant, sets up sign-in, deploys the Azure resources and
+configures the GitHub deploy workflows, without storing a credential anywhere. Read
+**[docs/setup.md](docs/setup.md)** first: prerequisites, the one-time tenant admin, what setup
+stores and where, the deploy workflows, troubleshooting, the manual steps, cost and tear-down.
 
-## Compromise Recovery
-- **Revoke a user across all devices:** In **Microsoft Entra External ID → Users → Revoke sessions** (or Microsoft Graph `POST /users/{id}/revokeSignInSessions`). Recipes stay untouched in Cosmos DB under `/userId`.
-- **Signing key rotation:** Automatic via Microsoft Entra External ID's JWKS endpoint; the API's JWT bearer handler refreshes its keys when an unseen `kid` arrives.
-- **No Cosmos keys exist to leak or rotate**, because `disableLocalAuth` is enabled, and there is no storage account.
+A push to `main` deploys only what changed: API code runs Deploy API, web code runs Deploy web,
+and documentation runs neither. Each deploy runs CI first and waits for approval.
+
+## Documentation
+
+| Doc | Covers |
+| --- | --- |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Parts, why this stack, layers, API, idempotency, concurrency, cancellation, security, compromised accounts |
+| [docs/DATABASE.md](docs/DATABASE.md) | Cosmos DB container, documents and fields, limits, indexing, local file store, recovery |
+| [docs/TESTING.md](docs/TESTING.md) | Every suite, counts, how to run them, CI gates, what is not covered |
+| [docs/setup.md](docs/setup.md) | Azure and Entra setup, workflows, Cosmos DB emulator tests, cost, tear-down |
+| [docs/LESSONS-LEARNED.md](docs/LESSONS-LEARNED.md) | What went wrong, how it was found and fixed, and what prevents it now |
+| [SECURITY.md](SECURITY.md) | Reporting a vulnerability |
+
+## Compromise recovery
+
+- **Revoke a user on every device:** Microsoft Entra External ID > Users > Revoke sessions (or
+  Microsoft Graph `POST /users/{id}/revokeSignInSessions`). An access token already issued works
+  until it expires. Recipes stay in Cosmos DB under the user's `/userId`. Full steps:
+  [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#when-an-account-is-compromised).
+- **Signing key rotation:** automatic, through Entra's published keys; the API fetches a new key
+  when it sees an unknown `kid`.
+- **No Cosmos DB keys exist** to leak or rotate, because `disableLocalAuth` is on, and there is no
+  storage account.
+- **Data:** continuous backup restores to any point in the last 7 days; a delete lock protects
+  the database.
+
+## Lessons learned
+
+What went wrong — from a forged identity header to an emulator that drops large uploads
+— each with how it was found, the fix, and what now prevents it:
+[docs/LESSONS-LEARNED.md](docs/LESSONS-LEARNED.md).
 
 ## License
 
