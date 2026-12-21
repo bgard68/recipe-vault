@@ -21,6 +21,7 @@ import { useSession } from './hooks/useSession';
 import { useTheme } from './hooks/useTheme';
 import { useToast } from './hooks/useToast';
 import type { Recipe } from './types/recipe';
+import { anyWriteInFlight } from './utils/writesInFlight';
 
 export function App() {
   const { toast, showToast } = useToast();
@@ -48,12 +49,13 @@ export function App() {
     ...recipeContext,
     reloadRecipes: () => session && void fetchUserRecipes(session.storage),
     // A write that lands after the delete would bring its recipe back, so the delete waits.
-    writesInFlight:
-      mutations.saving ||
-      mutations.resolving ||
-      mutations.duplicating ||
-      importExport.importing ||
-      restore.restoringSamples,
+    writesInFlight: anyWriteInFlight({
+      saving: mutations.saving,
+      resolving: mutations.resolving,
+      duplicating: mutations.duplicating,
+      importing: importExport.importing,
+      restoringSamples: restore.restoringSamples,
+    }),
   });
 
   const { showForm, editingRecipe, openForm, closeForm } = useRecipeForm(mutations.startEditing);

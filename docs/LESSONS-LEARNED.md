@@ -94,8 +94,9 @@ guessing.
 - **Fix:** the web app keeps checking for up to 90 seconds and tells the user the service is
   waking up (`d4803d3`; `src/api/apiWakeup.ts`).
 - **Prevention:** the `apiWakeup` tests. `keep-warm.yml` is scheduled to ping the API every 15
-  minutes, but it is disabled in GitHub, and GitHub's best-effort schedule ran it hours apart,
-  longer than F1's idle unload, so it does not prevent cold starts (see
+  minutes (re-enabled 21 December 2026, mainly as an outage alert), but GitHub's best-effort
+  schedule has run it hours apart, longer than F1's idle unload, so it does not prevent cold
+  starts (see
   [setup](setup.md#the-workflows)).
 
 ### 7. Hosting moved from Functions to App Service F1
