@@ -244,6 +244,16 @@ guessing.
   unchanged.
 - **Prevention:** the same rules are checked without the emulator by blocking tests
   (`RecipeLimitTests`, `RecipeLimitEndpointTests`, `RecipeBatchLimitTests`).
+- **It reached the blocking check too:** on a comment-only commit (`724630a`, Actions run
+  50777668541), `Concurrent_writes_are_all_kept` failed with the same "response ended
+  prematurely"; it passed on `main`'s runs before and after (`2d32671`, `15522e1`). A pull
+  request run that started 25 seconds later (50777740731) failed the same test with the
+  emulator's `RequestTimeout (408)` instead, which the retry below does not cover. With the
+  owner's approval, on the
+  senior reviewers' recommendation, a blocking batch whose every failure is that error now runs
+  once more on a fresh emulator. The decision is read from the `.trx`, not the console, and its
+  rule has its own tests. Any other failure still fails at once; each retry is a warning, and
+  both attempts' logs are kept.
 
 ### 20. A log file name made the test run skip every test
 

@@ -1,0 +1,135 @@
+"""Tests for trx-only-connection-errors.py: the rule that decides whether CI may retry a Cosmos DB
+test batch. Only a batch whose every failure is the emulator's dropped connection may be retried;
+each case below that must NOT retry is a way a real failure could otherwise be hidden.
+
+Run: python3 scripts/test_trx_only_connection_errors.py   (CI's cosmos job runs it)
+"""
+
+import importlib.util
+import os
+import sys
+import tempfile
+import unittest
+
+# Loading the module below would otherwise leave a scripts/__pycache__ folder in the checkout.
+sys.dont_write_bytecode = True
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+_spec = importlib.util.spec_from_file_location("trx_check", os.path.join(HERE, "trx-only-connection-errors.py"))
+trx_check = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(trx_check)
+
+DROPPED = (
+    "System.Net.Http.HttpRequestException : An error occurred while sending the request.\n"
+    "---- System.Net.Http.HttpIOException : The response ended prematurely. (ResponseEnded)"
+)
+ASSERTION = "Assert.Equal() Failure: Values differ\nExpected: 3\nActual:   2"
+
+
+def result(name, outcome, message=None):
+    error = ""
+    if message is not None:
+        error = f"<Output><ErrorInfo><Message>{message}</Message><StackTrace>at X</StackTrace></ErrorInfo></Output>"
+    return f'<UnitTestResult testName="{name}" outcome="{outcome}">{error}</UnitTestResult>'
+
+
+def trx(results, failed=None, error=0, timeout=0, aborted=0):
+    if failed is None:
+        failed = sum(1 for r in results if 'outcome="Failed"' in r)
+    return (
+        '<?xml version="1.0" encoding="utf-8"?>'
+        '<TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">'
+        f"<Results>{''.join(results)}</Results>"
+        '<ResultSummary outcome="Failed">'
+        f'<Counters total="{len(results)}" failed="{failed}" error="{error}" timeout="{timeout}" aborted="{aborted}" />'
+        "</ResultSummary></TestRun>"
+    )
+
+
+class RetryRule(unittest.TestCase):
+    def check(self, content):
+        with tempfile.NamedTemporaryFile("w", suffix=".trx", delete=False, encoding="utf-8") as handle:
+            handle.write(content)
+            path = handle.name
+        try:
+            return trx_check.verdict(path)
+        finally:
+            os.remove(path)
+
+    def assert_retry(self, content):
+        retry, reason = self.check(content)
+        self.assertTrue(retry, reason)
+
+    def assert_no_retry(self, content, because):
+        retry, reason = self.check(content)
+        self.assertFalse(retry, reason)
+        self.assertIn(because, reason)
+
+    # The one case that retries.
+    def test_only_dropped_connections_retries(self):
+        self.assert_retry(trx([result("A", "Passed"), result("B", "Failed", DROPPED), result("C", "Failed", DROPPED)]))
+
+    # Everything else does not.
+    def test_an_assertion_failure_does_not_retry(self):
+        self.assert_no_retry(trx([result("A", "Failed", ASSERTION)]), "failed with something else")
+
+    def test_one_real_failure_among_dropped_connections_does_not_retry(self):
+        self.assert_no_retry(
+            trx([result("A", "Failed", DROPPED), result("B", "Failed", ASSERTION)]), "B failed with something else"
+        )
+
+    def test_a_half_matching_message_does_not_retry(self):
+        message = "System.Net.Http.HttpIOException : Received an invalid status line"
+        self.assert_no_retry(trx([result("A", "Failed", message)]), "failed with something else")
+
+    def test_a_failure_with_no_message_does_not_retry(self):
+        self.assert_no_retry(trx([result("A", "Failed")]), "failed with something else")
+
+    def test_a_timeout_outcome_does_not_retry(self):
+        self.assert_no_retry(trx([result("A", "Failed", DROPPED), result("B", "Timeout")]), "outcome 'Timeout'")
+
+    def test_an_aborted_run_does_not_retry(self):
+        self.assert_no_retry(trx([result("A", "Failed", DROPPED)], aborted=1), "aborted=1")
+
+    def test_a_summary_error_does_not_retry(self):
+        self.assert_no_retry(trx([result("A", "Failed", DROPPED)], error=1), "error=1")
+
+    def test_a_failed_count_that_disagrees_does_not_retry(self):
+        self.assert_no_retry(trx([result("A", "Failed", DROPPED)], failed=2), "failed=2")
+
+    def test_nothing_failed_does_not_retry(self):
+        self.assert_no_retry(trx([result("A", "Passed")]), "no test failed")
+
+    def test_no_results_does_not_retry(self):
+        self.assert_no_retry(trx([]), "no test results")
+
+    def test_a_truncated_file_does_not_retry(self):
+        self.assert_no_retry(trx([result("A", "Failed", DROPPED)])[:-40], "cannot read")
+
+    def test_a_missing_file_does_not_retry(self):
+        retry, reason = trx_check.verdict(os.path.join(tempfile.gettempdir(), "no-such-file-for-trx-test.trx"))
+        self.assertFalse(retry, reason)
+        self.assertIn("cannot read", reason)
+
+    # The reason goes into a GitHub ::warning:: line, so it must stay on one line.
+    def test_a_line_break_in_a_test_name_cannot_start_a_workflow_command(self):
+        name = "A&#10;::error::injected&#13;B&#x2028;C&#x85;D"
+        retry, reason = self.check(trx([result(name, "Failed", DROPPED)]))
+        self.assertTrue(retry, reason)
+        printed = trx_check.one_line(reason)
+        self.assertEqual(printed.splitlines(), [printed])
+        self.assertNotIn("\n", printed)
+        self.assertNotIn("\r", printed)
+        self.assertIn("A ::error::injected B C D", printed)
+
+    def test_one_line_keeps_ordinary_text(self):
+        self.assertEqual(trx_check.one_line("Concurrent_writes_are_all_kept (ResponseEnded)"),
+                         "Concurrent_writes_are_all_kept (ResponseEnded)")
+
+    def test_the_wrong_xml_namespace_does_not_retry(self):
+        content = trx([result("A", "Failed", DROPPED)]).replace("TeamTest/2010", "TeamTest/other")
+        self.assert_no_retry(content, "no test results")
+
+
+if __name__ == "__main__":
+    unittest.main()

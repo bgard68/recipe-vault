@@ -6,10 +6,10 @@ name: CI
 on:
   # Not for changes that nothing here builds or tests: docs, the licence, .gitignore, the Bicep
   # templates, the PowerShell setup scripts, local-only config, and the other workflows (CodeQL
-  # scans those, and a deploy workflow runs this one itself when it runs). The .sh script and
-  # this file are not skipped: the cosmos job runs the one, and the other is the gate. A push
-  # that touches any other file still runs every job. The deploys call this workflow directly
-  # (workflow_call), so their gate is unaffected.
+  # scans those, and a deploy workflow runs this one itself when it runs). The .sh script, the
+  # .py retry rule and its test, and this file are not skipped: the cosmos job runs the scripts,
+  # and this file is the gate. A push that touches any other file still runs every job. The
+  # deploys call this workflow directly (workflow_call), so their gate is unaffected.
   push:
     branches: [main]
     paths-ignore:
@@ -204,11 +204,15 @@ jobs:
             exclude: EmulatorLargeBatch!=true
             only: ''
             non-blocking: false
+            # One retry of a batch that failed only on the emulator's dropped connection (see the
+            # script). Owner's choice, 2026-12-21, on the senior reviewers' recommendation.
+            retry: '1'
             logs: cosmos-test-logs
           - name: large batch, non-blocking
             exclude: ''
             only: EmulatorLargeBatch=true
             non-blocking: true
+            retry: ''
             logs: cosmos-test-logs-large-batch
     env:
       COSMOS_EMULATOR_ENDPOINT: https://localhost:8081
@@ -241,16 +245,23 @@ jobs:
       - name: Build (warnings as errors)
         run: dotnet build server/tests/RecipeVault.CosmosTests --no-restore -c Release -warnaserror
 
+      # The rule that decides when a batch may be retried (scripts/trx-only-connection-errors.py),
+      # tested before it is trusted: only dropped connections retry, every other failure does not.
+      - name: Test the retry rule
+        run: python3 -I scripts/test_trx_only_connection_errors.py
+
       # Every emulator test, in batches, each batch against a freshly started emulator: one long
       # run crashes the emulator itself (see the script). The script starts the emulator (pinned
       # by digest there) with the key generated above, prints its log and state for any failed
-      # batch, and fails if any batch fails or a named batch runs no tests.
+      # batch, and fails if any batch fails or a named batch runs no tests. In the blocking check,
+      # a batch whose only failures are the emulator's dropped connection runs once more first.
       - name: Test (Cosmos DB emulator, in batches)
         run: bash scripts/cosmos-tests-in-batches.sh
         env:
           COSMOS_TEST_LOG_DIR: cosmos-test-logs
           COSMOS_TEST_EXCLUDE: ${{ matrix.suite.exclude }}
           COSMOS_TEST_ONLY: ${{ matrix.suite.only }}
+          COSMOS_RETRY_CONNECTION_ERRORS: ${{ matrix.suite.retry }}
 
       # Every batch's test log (each test in order, with result and time), .trx and emulator log,
       # kept for every run, passed or failed, so a failure can always be traced afterwards.

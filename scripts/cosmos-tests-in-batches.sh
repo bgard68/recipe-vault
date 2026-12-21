@@ -22,6 +22,15 @@
 # marked EmulatorLargeBatch; see EmulatorLargeBatch.cs). COSMOS_TEST_ONLY, a clause such as
 # "EmulatorLargeBatch=true", instead runs just those tests as one batch, which must run at least one.
 #
+# Retry: with COSMOS_RETRY_CONNECTION_ERRORS=1 (CI's blocking check sets it; nothing else does),
+# a named batch that failed is run once more, on a fresh emulator, ONLY when every failed test
+# failed with the emulator's dropped connection (HttpIOException, ResponseEnded), read from the
+# batch's .trx by scripts/trx-only-connection-errors.py. Any other failure fails at once, and a
+# retry that fails fails the run. Every test still runs with every assertion; the retry runs the
+# whole batch again and must pass all of it. Each retry prints a warning (and a line in the job
+# summary) and keeps both attempts' logs, the second as <n>-<batch>-retry.*, so how often it
+# happens stays visible. The soak workflow does not set it: it measures the emulator as it is.
+#
 # Logs are kept, never deleted: each run writes cosmos-test-logs/<UTC time>/ (gitignored; CI uploads
 # it). Per batch: <n>-<batch>.log, the test output listing every test in the order it ran with its
 # result and time; <n>-<batch>.trx, the same with each test's start and end time; and
@@ -39,6 +48,8 @@ LOG_DIR="${COSMOS_TEST_LOG_DIR:-cosmos-test-logs/$(date -u +%Y%m%d-%H%M%S)}"
 mkdir -p "$LOG_DIR"
 LOG_DIR="$(cd "$LOG_DIR" && pwd)"
 batch_number=0
+# The script's own stdout, for warnings printed from inside a function whose stdout is captured.
+exec 3>&1
 
 # azure-cosmos-emulator:latest as of 2026-12-19, pinned by digest so the emulator cannot change
 # under the tests. The tests strip a header this version rejects (StripSerializationFormatsHandler).
@@ -78,11 +89,16 @@ emulator_evidence() {
   free -m 2>/dev/null || echo "(free not available)"
 }
 
+# The log file name for a batch: letters and digits only, since the trx logger rejects a file
+# name with "=" in it, and then no test runs. $3 is a suffix such as "-retry".
+batch_base() {
+  echo "$1-${2//[^A-Za-z0-9]/+}${3:-}"
+}
+
 # Runs one filter against a fresh emulator; prints "<total> <exit code>". Keeps all its logs.
 run_batch() {
-  local number="$1" name="$2" filter="$3" base status total
-  # Letters and digits only: the trx logger rejects a file name with "=" in it, and then no test runs.
-  base="$number-${name//[^A-Za-z0-9]/+}"
+  local number="$1" name="$2" filter="$3" suffix="${4:-}" base status total
+  base="$(batch_base "$number" "$name" "$suffix")"
   echo "==> Batch: $name (logs: $LOG_DIR/$base.*)" >&2
   start_emulator
   # The fixture waits up to about 3 minutes for the emulator to accept requests.
@@ -105,6 +121,41 @@ run_batch() {
   # The container may already be gone; removing it is cleanup only, so a failure is not an error.
   docker rm --force "$CONTAINER" >/dev/null 2>&1 || true
   echo "${total:-0} $status"
+}
+
+# python3 on GitHub's runners; on Windows python3 can be a Store stub that only prints a message.
+python_command() {
+  local candidate
+  for candidate in python3 python; do
+    if "$candidate" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 8) else 1)' >/dev/null 2>&1; then
+      echo "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+
+# run_batch, plus the one retry described at the top. Prints "<total> <exit code>" of the attempt
+# that counts: the retry's, when there was one.
+run_batch_with_retry() {
+  local number="$1" name="$2" filter="$3" total status trx python reason
+  read -r total status < <(run_batch "$number" "$name" "$filter")
+  if [ "$status" -ne 0 ] && [ "$total" -gt 0 ] && [ "${COSMOS_RETRY_CONNECTION_ERRORS:-}" = 1 ]; then
+    trx="$LOG_DIR/$(batch_base "$number" "$name").trx"
+    if ! python="$(python_command)"; then
+      echo "::error::Batch '$name' failed and Python 3.8+ is not available to check whether a retry is allowed; not retrying." >&3
+    elif reason="$("$python" -I "$(dirname "$0")/trx-only-connection-errors.py" "$trx")"; then
+      echo "::warning::Batch '$name' failed only on the emulator's dropped connection ($reason). Running it once more on a fresh emulator; the first attempt's logs are kept." >&3
+      if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+        echo "- Retried Cosmos DB batch \`$name\` once: $reason" >>"$GITHUB_STEP_SUMMARY"
+      fi
+      read -r total status < <(run_batch "$number" "$name" "$filter" "-retry")
+      echo "    $name (retry): $total tests, exit $status" >&3
+    else
+      echo "    $name: not retried ($reason)" >&3
+    fi
+  fi
+  echo "$total $status"
 }
 
 failed=0
@@ -132,7 +183,7 @@ for batch in "${BATCHES[@]}"; do
     rest="$rest&FullyQualifiedName!~$NAMESPACE.$class."
   done
   batch_number=$((batch_number + 1))
-  read -r total status < <(run_batch "$batch_number" "$batch" "Category=CosmosEmulator$exclude&($filter)")
+  read -r total status < <(run_batch_with_retry "$batch_number" "$batch" "Category=CosmosEmulator$exclude&($filter)")
   echo "    $batch: $total tests, exit $status"
   if [ "$total" -eq 0 ]; then
     echo "::error::Batch '$batch' ran no tests; was a test class renamed?"
@@ -144,7 +195,7 @@ done
 
 # Every emulator test not in a named batch. Usually none: then nothing runs and nothing fails.
 batch_number=$((batch_number + 1))
-read -r total status < <(run_batch "$batch_number" "the rest" "$rest")
+read -r total status < <(run_batch_with_retry "$batch_number" "the rest" "$rest")
 echo "    the rest: $total tests, exit $status"
 [ "$status" -eq 0 ] || failed=1
 sum=$((sum + total))
