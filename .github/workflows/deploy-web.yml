@@ -12,6 +12,9 @@ name: Deploy web
 # re-run of an older run), so older code never replaces newer code (scripts/deploy-guard.py).
 on:
   workflow_call:
+    secrets:
+      AZURE_STATIC_WEB_APPS_API_TOKEN:
+        required: true
 
 permissions:
   contents: read

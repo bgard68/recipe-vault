@@ -247,7 +247,7 @@ Leave `repositoryUrl` empty: the workflows deploy the site with its deployment t
 - `AZURE_STATIC_WEB_APPS_API_TOKEN`
 - `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` for an identity with a GitHub federated credential and deploy rights on the web app
 
-Both deploy jobs run under `environment: production`, so they read these without any workflow change. The Static Web Apps deployment token is the one real secret; the script passes it from `az` straight into `gh secret set` and never writes it to disk or prints it. The ids are identifiers, stored as secrets only because the workflows read them from there.
+Both deploy jobs run under `environment: production`, so they read these without any workflow change. A new deploy secret must also be declared in the deploy workflow that uses it (under `workflow_call`) and passed by name in `ci.yml`. The Static Web Apps deployment token is the one real secret; the script passes it from `az` straight into `gh secret set` and never writes it to disk or prints it. The ids are identifiers, stored as secrets only because the workflows read them from there.
 
 **Why the Static Web Apps token is still a stored secret.** The deploy action (`Azure/static-web-apps-deploy`) has no input for an Azure sign-in token, so it cannot use the OIDC deploy identity that the API deploy signs in as. Its only token-free mode, `github_id_token`, works only for a Static Web App linked to the GitHub repository with the "GitHub" deployment authorization policy, which needs a GitHub token on the Azure side (see the `repositoryUrl` note above); the input is not in the pinned version of the action either. Checked 2026-12-21 against the action's `action.yml`: https://github.com/Azure/static-web-apps-deploy/blob/v1/action.yml.
 
