@@ -12,6 +12,7 @@ pass the same contract tests. For why Cosmos DB was chosen, see
 | Item | Value | Where |
 | --- | --- | --- |
 | Account | Cosmos DB for NoSQL, free tier, keys disabled (`disableLocalAuth: true`) | `infra/main.bicep` |
+| Throughput cap | 1,000 RU/s across the whole account (`totalThroughputLimit`), the free tier's allowance | `infra/main.bicep` |
 | Database | `RecipeVaultDb`, 400 RU/s shared throughput | `infra/main.bicep`, `CosmosOptions.cs` |
 | Container | `Recipes` | same |
 | Partition key | `/userId` (one logical partition per user) | `infra/main.bicep` |

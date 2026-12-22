@@ -95,6 +95,8 @@ With continuous backup the restore is **self-service**: no support request. It a
      role assignment (next section);
    - the restored account has **no delete lock**;
    - check the restored database's throughput (`RecipeVaultDb` is provisioned at 400 RU/s).
+   - Whether the account's 1,000 RU/s throughput cap (`totalThroughputLimit`) carries over is
+     *unverified*: check `capacity` with `az cosmosdb show`.
    - Whether `disableLocalAuth` carries over to the restored account is *unverified*: check
      `az cosmosdb show --name "$source-restored" --resource-group $rg --query disableLocalAuth`.
 5. **The restored account is not free tier.** A subscription can have only one free-tier

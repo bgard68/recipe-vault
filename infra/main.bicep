@@ -66,6 +66,11 @@ resource cosmosAccount 'Microsoft.DocumentDB/databaseAccounts@2024-05-15' = {
   properties: {
     databaseAccountOfferType: 'Standard'
     enableFreeTier: true
+    // Cosmos DB refuses to provision more than this across the whole account, so throughput
+    // cannot go past the free tier's 1,000 RU/s and start billing. It does not cap storage.
+    capacity: {
+      totalThroughputLimit: 1000
+    }
     disableLocalAuth: true
     // Both match the live account (read with `az cosmosdb show`), so a redeploy changes
     // neither. Without them the template sends the defaults and turns failover off.
