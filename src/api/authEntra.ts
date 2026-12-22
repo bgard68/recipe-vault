@@ -10,7 +10,8 @@ import {
 } from '@azure/msal-browser';
 import type { AuthSessionState, StorageMode } from '../types/recipe';
 import { probeUntilAvailable, type BackendProbe } from './authBackendProbe';
-import { getCurrentSession, setCurrentSession } from './authSessionStore';
+import { SessionChangedError } from '../utils/errors';
+import { captureApiSession, getCurrentSession, setCurrentSession, updateCurrentSession } from './authSessionStore';
 import { sentTokenExpiry } from './tokenExpiry';
 
 const ENTRA_CLIENT_ID = (import.meta.env.VITE_ENTRA_CLIENT_ID as string | undefined)?.trim() ?? '';
@@ -161,7 +162,7 @@ function buildSessionFromResult(
 /** Keeps the session's token expiry current after MSAL hands out a new token. */
 function recordTokenResult(account: AccountInfo, result: AuthenticationResult): string {
   const session = getCurrentSession();
-  if (session) setCurrentSession(buildSessionFromResult(account, result, session.storage));
+  if (session) updateCurrentSession(buildSessionFromResult(account, result, session.storage));
   return ENTRA_API_SCOPE ? result.accessToken : result.idToken;
 }
 
@@ -234,14 +235,15 @@ export async function signInWithEntra(onWaiting?: () => void): Promise<AuthSessi
 export async function getApiBearerToken(forceRefresh = false): Promise<string | null> {
   if (!isEntraFrontendConfigured || !activeAccount) return null;
 
-  // The account this request is for: the user can sign out, and somebody else sign in, during
-  // any of the waits below.
+  // The account and session this request is for: the user can sign out, and somebody else sign
+  // in, during any of the waits below.
   const requestAccount = activeAccount;
+  const isSessionCurrent = captureApiSession();
   const pca = await getMsal();
-  const renewed = await acquireToken(pca, requestAccount, forceRefresh);
+  const renewed = await acquireToken(pca, requestAccount, forceRefresh, isSessionCurrent);
   if (!renewed) return null;
 
-  assertStillSignedIn(requestAccount);
+  assertStillSignedIn(isSessionCurrent);
   // MSAL returns whichever account the user picked in the pop-up, not necessarily the one asked
   // for. Another account's token must not be used or recorded: the request, and every later one,
   // would act on that account's recipes. Thrown, not null, so the request is never sent and the
@@ -255,19 +257,21 @@ export async function getApiBearerToken(forceRefresh = false): Promise<string | 
 }
 
 /**
- * Throws when `account` is no longer the one signed in: its token must not be used for, or
- * recorded in, whatever session there is now.
+ * Throws when the session a token was asked for has ended: the token must not be used for, or
+ * recorded in, whatever session there is now. Says that the work was stopped, which is true of a
+ * token; authenticatedFetch replaces the error when an earlier attempt of its request may have
+ * been saved.
  */
-function assertStillSignedIn(account: AccountInfo): void {
-  if (activeAccount?.homeAccountId === account.homeAccountId) return;
-  throw new Error('You signed out before this finished, so it was stopped. Sign in and try again.');
+function assertStillSignedIn(isSessionCurrent: () => boolean): void {
+  if (!isSessionCurrent()) throw new SessionChangedError(false);
 }
 
 /** A token result for the account, silently or else through a pop-up; null when MSAL gave none. */
 async function acquireToken(
   pca: MsalClient,
   account: AccountInfo,
-  forceRefresh: boolean
+  forceRefresh: boolean,
+  isSessionCurrent: () => boolean
 ): Promise<AuthenticationResult | null> {
   try {
     return await pca.acquireTokenSilent({ account, scopes: getRequestScopes(), forceRefresh });
@@ -281,7 +285,7 @@ async function acquireToken(
     if (!(err instanceof InteractionRequiredAuthError)) return null;
   }
   // Nobody wants a pop-up for an account that signed out meanwhile.
-  assertStillSignedIn(account);
+  assertStillSignedIn(isSessionCurrent);
   try {
     return await pca.acquireTokenPopup({ account, scopes: getRequestScopes() });
   } catch (popupErr) {
@@ -301,11 +305,15 @@ export async function refreshEntraSession(): Promise<AuthSessionState | null> {
   return getCurrentSession();
 }
 
-/** Signs the account out of Microsoft with a pop-up. The local session is already cleared. */
+/**
+ * Signs the account out of Microsoft with a pop-up. signOut (authApi.ts) has already ended the
+ * local session; it is ended here too, so the account is never dropped with its session left open.
+ */
 export async function signOutOfEntra(): Promise<void> {
   const pca = await getMsal();
   const account = activeAccount ?? pca.getAllAccounts()[0] ?? undefined;
   activeAccount = null;
+  setCurrentSession(null);
   // A pop-up, like sign-in: MSAL 5 refuses logoutRedirect with memoryStorage. The pop-up
   // returns to the redirect bridge, which closes it.
   await pca.logoutPopup({

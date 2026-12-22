@@ -71,14 +71,15 @@ export function useRecipeMutations(options: UseRecipeMutationsOptions) {
         return;
       }
       reportError('Reload changed recipe', err);
-      notify(errorMessage(err, 'This recipe was changed elsewhere and could not be reloaded.'));
+      if (isCurrent()) notify(errorMessage(err, 'This recipe was changed elsewhere and could not be reloaded.'));
     }
   };
 
   // These handlers run from click events, so a rejected promise would otherwise vanish as an
   // unhandled rejection and the user would never learn that the change was not saved. They are
   // the UI boundary, so they catch everything: nothing is swallowed, every error is logged with
-  // reportError and its message shown in a toast.
+  // reportError and its message shown in a toast. Once the session has changed it is only logged,
+  // and no follow-up request is sent: both would reach the next person signed in.
   const quickUpdate = async (recipe: Recipe, patch: Partial<RecipeInput>, action: string, fallback: string) => {
     // One quick update per recipe at a time, favorite and rating together: each click sends a
     // value from the same snapshot, so a quick second click would repeat the first instead of
@@ -94,7 +95,7 @@ export function useRecipeMutations(options: UseRecipeMutationsOptions) {
       if (!isCurrent()) return;
       showLatest(options, saved);
     } catch (err) {
-      if (isPreconditionFailed(err)) {
+      if (isPreconditionFailed(err) && isCurrent()) {
         await reloadChanged(recipe, isCurrent);
         return;
       }
@@ -104,7 +105,7 @@ export function useRecipeMutations(options: UseRecipeMutationsOptions) {
         return;
       }
       reportError(action, err);
-      notify(errorMessage(err, fallback));
+      if (isCurrent()) notify(errorMessage(err, fallback));
     } finally {
       inFlight.delete(recipe.id);
       setQuickUpdatingIds(new Set(inFlight));
@@ -122,10 +123,12 @@ export function useRecipeMutations(options: UseRecipeMutationsOptions) {
     if (duplicatesInFlight.current.has(recipe.id)) return;
     duplicatesInFlight.current.add(recipe.id);
     setDuplicatingCount((n) => n + 1);
+    const isCurrent = captureSession();
     try {
-      await duplicateRecipe(recipe);
+      await duplicateRecipe(recipe, isCurrent);
     } catch (err) {
       reportError('Duplicate recipe', err);
+      if (!isCurrent()) return;
       // A 409 means the copy is still being saved, not that it failed.
       notify(isKeyedSaveStillRunning(err) ? STILL_SAVING_MESSAGE : errorMessage(err, 'Could not duplicate recipe'));
     } finally {
@@ -134,8 +137,7 @@ export function useRecipeMutations(options: UseRecipeMutationsOptions) {
     }
   };
 
-  const duplicateRecipe = async (recipe: Recipe) => {
-    const isCurrent = captureSession();
+  const duplicateRecipe = async (recipe: Recipe, isCurrent: () => boolean) => {
     // A copy is a new recipe, and the API refuses an http link on one: a link stored before the
     // https-only rule is left out instead of failing the whole copy, and the user is told.
     const { recipe: input, dropped } = withoutHttpLinks<RecipeInput>({
@@ -181,7 +183,9 @@ export function useRecipeMutations(options: UseRecipeMutationsOptions) {
       await api.deleteRecipe(recipe.id, storageMode, versions.get(recipe.id));
       return true;
     } catch (err) {
-      if (!isPreconditionFailed(err)) throw err;
+      // After a session change the question, and the second DELETE, would be the next person's:
+      // sample recipes have the same id in every account.
+      if (!isPreconditionFailed(err) || !isCurrent()) throw err;
       if (!confirm(DELETE_CHANGED_PROMPT)) {
         await reloadChanged(recipe, isCurrent);
         return false;
@@ -197,6 +201,7 @@ export function useRecipeMutations(options: UseRecipeMutationsOptions) {
           if (isCurrent()) removeDeletedElsewhere(options, recipe.id);
           return false;
         }
+        if (!isCurrent()) return false;
       }
       await api.deleteRecipe(recipe.id, storageMode, etag ?? undefined);
       return true;
@@ -218,7 +223,7 @@ export function useRecipeMutations(options: UseRecipeMutationsOptions) {
         return;
       }
       reportError('Delete recipe', err);
-      notify(errorMessage(err, 'Could not delete recipe'));
+      if (isCurrent()) notify(errorMessage(err, 'Could not delete recipe'));
     }
   };
 

@@ -2,7 +2,7 @@
 
 [Back to the main README](../README.md)
 
-**1,337 tests** across eight suites, run in CI on every change to code, tests or CI's own workflow.
+**1,371 tests** across eight suites, run in CI on every change to code, tests or CI's own workflow.
 Tests are the specification: a failing test means the code is wrong until shown otherwise, and
 no test is weakened, skipped or moved out of a blocking check without the owner's approval.
 
@@ -13,7 +13,7 @@ no test is weakened, skipped or moved out of a blocking check without the owner'
 | `server/tests/RecipeVault.UnitTests` | xUnit | 370 | nothing | Domain rules, the service layer, the local file store, idempotency, failure mapping, architecture rules, the Cosmos DB indexing policy covering every query |
 | `server/tests/RecipeVault.ApiTests` | xUnit, ASP.NET Core test host | 440 | nothing | Every endpoint over HTTP: auth, Entra tokens, conditional requests, idempotency keys, limits, request bodies, rate limiting, errors, CORS, the start-up store check |
 | `server/tests/RecipeVault.CosmosTests` | xUnit | 103 | Cosmos DB emulator (Docker) | The Cosmos DB store against the real emulator: contract, versions, limits, idempotency, sample seeding, the cap's count charge, paging, deleting all of a user's data |
-| `test/*.test.mjs` | Node test runner | 355 | nothing | Web app: API client, sign-in, retries, timeouts, idempotency keys, import, conflicts, hooks, components, accessibility, architecture rules |
+| `test/*.test.mjs` | Node test runner | 389 | nothing | Web app: API client, sign-in, retries, timeouts, idempotency keys, import, conflicts, hooks, components, accessibility, architecture rules |
 | `e2e/recipes.spec.ts` | Playwright (Chromium) | 10 | nothing (starts its own API and site) | The real UI against the real API, end to end |
 | `scripts/test_deploy_targets.py` | Python unittest | 12 | Python | Which part of the app a push deploys (`scripts/deploy-targets.py`) |
 | `scripts/test_deploy_guard.py` | Python unittest | 16 | Python, git | That a deploy never replaces newer code that already succeeded (`scripts/deploy-guard.py`) |
@@ -103,6 +103,7 @@ Sign-in, import, list loading and accessibility:
 | `accessibility` | Errors are announced, and form errors are scrolled into view; the fields it checks have names; filter pills and rating stars say which one is on |
 | `importPlan` | How a backup is split (100 recipes, 1 MiB), and what the user is told at the end |
 | `importInChunks` | The import against a scripted server with the real limits: a big backup arrives whole, a second try with the same file saves nothing twice, a refused entry's message says which recipes to take out, a 413 halves the chunk, and sign-out stops it and frees the next session |
+| `sessionOwnership`, `sessionChangeInHooks` | A request belongs to the session it started in: it is never sent or resent with the next user's token, and its errors are not shown to them |
 | `duplicateKeys` | A duplicate or a new recipe keeps its key until it is saved, delete-all forgets the keys, and which recipes have a quick update running |
 | `listLoadGuards` | Delete-all sends nothing while the list loads and cancels a running load when it succeeds; an import waits out a 60-second `Retry-After`; a long message stays on screen longer, and an older message's timer never removes it |
 | `appListLoading` | The real app: what is disabled while the list loads or after a failed load, "Try again" waiting for an import, and Edit waiting for a favorite change |

@@ -123,7 +123,8 @@ export function useRecipeSave(ctx: RecipeMutationContext) {
   };
 
   // The two resolutions run from clicks in the conflict dialog, so like the other click
-  // handlers they are the UI boundary: every error is logged and shown in a toast.
+  // handlers they are the UI boundary: every error is logged and shown in a toast. Once the
+  // session has changed it is only logged: the toast would be the next person's.
 
   /** "Keep my changes": resend the edits, conditional on the version that refused them. */
   const keepMyChanges = async () => {
@@ -134,6 +135,8 @@ export function useRecipeSave(ctx: RecipeMutationContext) {
     try {
       // The 412 should carry the current version; if it did not, read it.
       const etag = c.currentEtag ?? (await api.getRecipe(c.recipe.id, storageMode)).etag;
+      // runSave would take the next person's session for its own and save these edits there.
+      if (!isCurrent()) return;
       setConflict(null);
       await runSave(updateWork(c.input, c.recipe, etag ?? undefined, c.closeForm), c.closeForm);
     } catch (err) {
@@ -144,7 +147,7 @@ export function useRecipeSave(ctx: RecipeMutationContext) {
         return;
       }
       reportError('Save recipe', err);
-      notify(errorMessage(err, 'Could not save recipe.'));
+      if (isCurrent()) notify(errorMessage(err, 'Could not save recipe.'));
     } finally {
       setResolving(false);
     }
@@ -169,7 +172,7 @@ export function useRecipeSave(ctx: RecipeMutationContext) {
         return;
       }
       reportError('Load latest recipe', err);
-      notify(errorMessage(err, 'Could not load the latest version.'));
+      if (isCurrent()) notify(errorMessage(err, 'Could not load the latest version.'));
     } finally {
       setResolving(false);
     }

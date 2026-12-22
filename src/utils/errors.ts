@@ -75,6 +75,26 @@ export class RequestTimeoutError extends Error {
 }
 
 /**
+ * Thrown instead of sending a request, or sending it again, once the session it started in has
+ * ended. mayHaveApplied: an earlier attempt may have done its work, so the message must not say
+ * that the action was stopped.
+ */
+export class SessionChangedError extends Error {
+  // Declared here because the project's lib is ES2020, whose Error type has no `cause`.
+  readonly cause: unknown;
+
+  constructor(mayHaveApplied: boolean, cause?: unknown) {
+    super(
+      mayHaveApplied
+        ? 'You signed out before this finished, but some or all of it may already have been done. Sign in and check your recipes before trying again.'
+        : 'You signed out before this finished, so it was stopped. Sign in and try again.'
+    );
+    this.name = 'SessionChangedError';
+    this.cause = cause;
+  }
+}
+
+/**
  * True only when the API refused the request because the sign-in is no longer valid (401). Any
  * other failure (a 500, a timeout, the network) says nothing about the session, so it must not
  * sign the user out.

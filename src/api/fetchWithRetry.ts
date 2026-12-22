@@ -27,6 +27,11 @@ export interface RetryRequestOptions {
    * it, because its own rate limit asks for up to a minute (see importRecipesRequest).
    */
   maxRetryAfterMs?: number;
+  /**
+   * Called just before every attempt, the first included and so after every wait. Throwing stops
+   * the request there: nothing more is sent, and the error reaches the caller.
+   */
+  assertMaySend?: () => void;
   /** Called with the 1-based attempt number just before each attempt is sent. */
   onAttempt?: (attempt: number) => void;
   /** Called when a failed attempt is about to be resent, with what happened to it. */
@@ -93,6 +98,8 @@ export async function fetchWithRetry(
 
   for (let attempt = 1; ; attempt++) {
     signal?.throwIfAborted();
+    // Nothing is awaited between this check and the send below, so it cannot go stale.
+    options.assertMaySend?.();
 
     // A fresh timer per attempt, so a retry gets the full limit. It is left running after the
     // response arrives so that it also bounds reading the body; it is never cleared because

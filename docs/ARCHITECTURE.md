@@ -264,7 +264,9 @@ temporary file that then replaces the real one.
 twice while it runs. Edit waits for a quick update (favorite or rating) of the same recipe, so the
 form opens on the version that update saved and is not refused because of the user's own click. Each
 list load carries a sequence number, and each session a generation counter, so a slow reply that
-arrives after a newer one, or after sign-out, is dropped rather than shown.
+arrives after a newer one, or after sign-out, is dropped rather than shown. Requests are tied to
+their session too: `authenticatedFetch.ts` checks it before asking for a token and before every
+attempt, so a request that outlives a sign-out is never sent as the next user.
 
 ## Cancellation and timeouts
 

@@ -4,9 +4,14 @@ import type { Recipe, RecipeInput } from '../types/recipe';
 import { isAlreadyGone } from '../utils/errors';
 import { API_BASE_URL } from './apiBaseUrl';
 import { API_WAKE_BUDGET_MS } from './apiWakeup';
-import { authenticatedFetch, type AuthenticatedFetchDependencies, type FetchedJson } from './authenticatedFetch';
+import {
+  authenticatedFetch,
+  type AuthenticatedFetchDependencies,
+  type AuthenticatedRequestOptions,
+  type FetchedJson,
+} from './authenticatedFetch';
 import { getApiBearerToken } from './authEntra';
-import { type RetryRequestOptions } from './fetchWithRetry';
+import { captureApiSession } from './authSessionStore';
 import {
   createRecipeRequest,
   deleteAllMyDataRequest,
@@ -41,28 +46,34 @@ export function replaceApiDependenciesForTests(deps: AuthenticatedFetchDependenc
 async function fetchVersioned<T>(
   url: string,
   init?: RequestInit,
-  options: RetryRequestOptions = {}
+  options: AuthenticatedRequestOptions = {}
 ): Promise<FetchedJson<T>> {
   return await authenticatedFetch<T>(url, init, options, apiDependencies);
 }
 
-async function fetchJson<T>(url: string, init?: RequestInit, options: RetryRequestOptions = {}): Promise<T> {
+async function fetchJson<T>(url: string, init?: RequestInit, options: AuthenticatedRequestOptions = {}): Promise<T> {
   return (await fetchVersioned<T>(url, init, options)).body;
 }
 
 /**
  * Every page of the signed-in user's recipes, merged (see recipeListPages.ts). The signal
- * aborts the request in flight and any wait between retries; the abort reason is thrown.
+ * aborts the request in flight and any wait between retries; the abort reason is thrown. Every
+ * page is read in the session the load started in, so a list never mixes two people's recipes.
  */
 export async function httpLoadRecipes(signal?: AbortSignal): Promise<RecipeList> {
+  const options = { signal, isSessionCurrent: captureApiSession() };
   return await loadAllRecipePages((continuation) =>
-    fetchJson<RecipeListPage>(recipeListUrl(API_BASE_URL, continuation), { method: 'GET' }, { signal })
+    fetchJson<RecipeListPage>(recipeListUrl(API_BASE_URL, continuation), { method: 'GET' }, options)
   );
 }
 
-export async function httpGetRecipe(id: string): Promise<VersionedRecipe> {
+/** `followUp` ties the read to an update that came before it (see httpUpdateRecipe). */
+export async function httpGetRecipe(
+  id: string,
+  followUp: Pick<AuthenticatedRequestOptions, 'isSessionCurrent' | 'followsWrite'> = {}
+): Promise<VersionedRecipe> {
   const { url, init, options } = getRecipeRequest(API_BASE_URL, id);
-  const { body, etag } = await fetchVersioned<Recipe>(url, init, options);
+  const { body, etag } = await fetchVersioned<Recipe>(url, init, { ...options, ...followUp });
   return { recipe: body, etag };
 }
 
@@ -79,11 +90,14 @@ export async function httpUpdateRecipe(
   ifMatch: string | undefined
 ): Promise<VersionedRecipe> {
   const { url, init, options } = updateRecipeRequest(API_BASE_URL, id, input, ifMatch);
+  const isSessionCurrent = captureApiSession();
   try {
-    const { body, etag } = await fetchVersioned<Recipe>(url, init, options);
+    const { body, etag } = await fetchVersioned<Recipe>(url, init, { ...options, isSessionCurrent });
     return { recipe: body, etag };
   } catch (err) {
-    const ours = await resolveRetriedConflict(err, input, () => httpGetRecipe(id));
+    const ours = await resolveRetriedConflict(err, input, () =>
+      httpGetRecipe(id, { isSessionCurrent, followsWrite: true })
+    );
     if (ours) return ours;
     throw err;
   }

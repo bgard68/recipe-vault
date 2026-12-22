@@ -74,13 +74,18 @@ export function useDeleteAllData({
   // Set when a delete fails, cleared when one succeeds: the server may have deleted some recipes
   // before it failed, so the next success's count is not the whole run.
   const earlierAttemptFailed = useRef(false);
+  // Which opening of the dialog is on screen. Signing out closes it, so a failure that arrives
+  // later is not shown in the dialog the next person opens.
+  const opening = useRef(0);
 
   const openDeleteAll = useCallback(() => {
+    opening.current += 1;
     setDeleteAllError(null);
     setShowDeleteAll(true);
   }, []);
 
   const closeDeleteAll = useCallback(() => {
+    opening.current += 1;
     setShowDeleteAll(false);
     setDeleteAllError(null);
   }, []);
@@ -102,6 +107,7 @@ export function useDeleteAllData({
     if (typed !== DELETE_ALL_CONFIRMATION || inFlight.current || writesInFlight || listLoading) return;
     inFlight.current = true;
     let isCurrent = () => false;
+    const shownIn = opening.current;
     try {
       isCurrent = captureSession();
       setDeletingAll(true);
@@ -118,7 +124,7 @@ export function useDeleteAllData({
     } catch (err) {
       reportError('Delete all recipes', err);
       earlierAttemptFailed.current = true;
-      setDeleteAllError(errorMessage(err, 'Could not delete your recipes'));
+      if (shownIn === opening.current) setDeleteAllError(errorMessage(err, 'Could not delete your recipes'));
       // The server deletes one recipe at a time and may have stopped part-way (a 429 or a
       // timeout), so the list may still show recipes that are gone. Reload it, unless the
       // session changed meanwhile (then the list belongs to someone else, or no one).

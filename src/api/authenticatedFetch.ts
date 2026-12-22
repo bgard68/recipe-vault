@@ -2,7 +2,12 @@
 // and turns a failed response into an ApiError. Kept apart from recipesApi.ts (which reads
 // Vite's import.meta.env and the MSAL sign-in state) so the 401 resend can be tested with a fake
 // token source and a fake fetch.
-import { ApiError, isDomException, RequestTimeoutError } from '../utils/errors.ts';
+//
+// A request belongs to the session it started in: it is never sent, or sent again, under another
+// one. getToken answers for whoever is signed in when it is called, so a request held up over a
+// sign-out and a sign-in would otherwise act on the next person's recipes.
+import { ApiError, isDomException, RequestTimeoutError, SessionChangedError } from '../utils/errors.ts';
+import { captureApiSession } from './authSessionStore.ts';
 import { fetchWithRetry, type RetryDependencies, type RetryRequestOptions } from './fetchWithRetry.ts';
 import { API_ATTEMPT_TIMEOUT_MS, mayHaveReachedEndpoint } from './retryPolicy.ts';
 
@@ -11,6 +16,16 @@ export interface AuthenticatedFetchDependencies {
   getToken: (forceRefresh: boolean) => Promise<string | null>;
   /** Passed through to fetchWithRetry; tests replace fetch and sleep here. */
   retry?: RetryDependencies;
+}
+
+export interface AuthenticatedRequestOptions extends RetryRequestOptions {
+  /**
+   * The session this request belongs to (captureApiSession), for a request that continues an
+   * earlier one. Unset: the session current when the call is made.
+   */
+  isSessionCurrent?: () => boolean;
+  /** This request follows up a write that may have been saved; a refusal must not deny that. */
+  followsWrite?: boolean;
 }
 
 /** A successful response's parsed body and its entity tag (null when it sent none). */
@@ -27,7 +42,7 @@ export interface FetchedJson<T> {
 export async function authenticatedFetchJson<T>(
   url: string,
   init: RequestInit | undefined,
-  options: RetryRequestOptions,
+  options: AuthenticatedRequestOptions,
   deps: AuthenticatedFetchDependencies
 ): Promise<T> {
   return (await authenticatedFetch<T>(url, init, options, deps)).body;
@@ -36,15 +51,20 @@ export async function authenticatedFetchJson<T>(
 /**
  * As authenticatedFetchJson, but also returns the response's ETag header, as given by
  * parseEtag. A failed response throws an ApiError that carries the failure's ETag (on a 412,
- * the current version) and whether the request had been resent by the retry policy.
+ * the current version) and whether the request had been resent by the retry policy. Throws a
+ * SessionChangedError, and sends nothing more, once the session it belongs to has ended.
  */
 export async function authenticatedFetch<T>(
   url: string,
   init: RequestInit | undefined,
-  options: RetryRequestOptions,
+  options: AuthenticatedRequestOptions,
   deps: AuthenticatedFetchDependencies
 ): Promise<FetchedJson<T>> {
-  return await sendAuthenticated<T>(url, init, options, deps, false, { resent: false, mayHaveApplied: false });
+  const isSessionCurrent = options.isSessionCurrent ?? captureApiSession();
+  return await sendAuthenticated<T>(url, init, { ...options, isSessionCurrent }, deps, false, {
+    resent: false,
+    mayHaveApplied: false,
+  });
 }
 
 /** What the attempts before the resend after a 401 did. */
@@ -63,7 +83,7 @@ interface EarlierAttempts {
 async function sendAuthenticated<T>(
   url: string,
   init: RequestInit | undefined,
-  options: RetryRequestOptions,
+  options: AuthenticatedRequestOptions & { isSessionCurrent: () => boolean },
   deps: AuthenticatedFetchDependencies,
   refreshed: boolean,
   before: EarlierAttempts
@@ -73,18 +93,46 @@ async function sendAuthenticated<T>(
     headers.set('Content-Type', 'application/json');
   }
 
-  const token = await deps.getToken(refreshed);
+  // Attempts of this call; `before` carries what they did across the resend after a 401.
+  let attempts = 0;
+  let mayHaveApplied = before.mayHaveApplied;
+
+  // The one place a request is refused because its session ended. Run before a token is asked
+  // for (it would be the next person's) and, by fetchWithRetry, before every attempt.
+  const assertSameSession = (cause?: unknown) => {
+    if (options.isSessionCurrent()) return;
+    // An aborted caller expects its own abort reason, whatever else happened meanwhile.
+    options.signal?.throwIfAborted();
+    // Only an attempt answered 401 is known to have done nothing. Even a 429 does not prove it:
+    // delete-all can be throttled part-way through (see shouldRetry).
+    const sentBefore = before.resent || attempts > 0;
+    const isRead = ['GET', 'HEAD'].includes((init?.method ?? 'GET').toUpperCase());
+    throw new SessionChangedError(Boolean(options.followsWrite) || (sentBefore && !isRead), cause);
+  };
+
+  assertSameSession();
+  let token: string | null;
+  try {
+    token = await deps.getToken(refreshed);
+  } catch (err) {
+    // getToken rejects when the session ended while it waited, or when renewal failed. In the
+    // first case the error thrown here also says what earlier attempts may have done, which
+    // getToken cannot know. Everything else is rethrown.
+    assertSameSession(err);
+    throw err;
+  }
   if (token) {
     headers.set('Authorization', `Bearer ${token}`);
   }
 
-  // Attempts of this call; `before` carries what they did across the resend after a 401.
-  let attempts = 0;
-  let mayHaveApplied = before.mayHaveApplied;
   const attemptTimeoutMs = options.attemptTimeoutMs ?? API_ATTEMPT_TIMEOUT_MS;
   const sendOptions: RetryRequestOptions = {
     ...options,
     attemptTimeoutMs,
+    assertMaySend: () => {
+      assertSameSession();
+      options.assertMaySend?.();
+    },
     onAttempt: (attempt) => {
       attempts = attempt;
       options.onAttempt?.(attempt);

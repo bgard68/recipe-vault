@@ -108,7 +108,8 @@ export function useImportExport({
         // 413: a chunk within the request limit can still be too large for the server to store in
         // one step, because stored text takes more room (RecipeBatchLimit). Nothing was saved, so
         // send it as two halves; a recipe refused alone is reported by the final message.
-        if (error instanceof ApiError && error.status === 413) {
+        // Not after a session change: the halves would be sent as the next person's.
+        if (error instanceof ApiError && error.status === 413 && isCurrent()) {
           if (chunk.length > 1) queue.unshift(...halve(chunk));
           else outcome.tooLarge.push(...chunk);
           continue;

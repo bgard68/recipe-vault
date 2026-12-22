@@ -48,8 +48,9 @@ export function useRestoreSamples({
     // Everything after the guard is set runs inside the try, so the finally always clears it:
     // if captureSession threw before the try, the guard would stay set and no restore could
     // ever run again.
+    let isCurrent = () => true;
     try {
-      const isCurrent = captureSession();
+      isCurrent = captureSession();
       setRestoringSamples(true);
       setRestoreError(null);
       const result = await restoreSampleRecipes(mode, storageMode);
@@ -73,7 +74,8 @@ export function useRestoreSamples({
       );
     } catch (err) {
       reportError('Restore sample recipes', err);
-      setRestoreError(errorMessage(err, 'Could not restore the sample recipes'));
+      // After a session change the dialog is the next person's: the failure is only logged.
+      if (isCurrent()) setRestoreError(errorMessage(err, 'Could not restore the sample recipes'));
     } finally {
       restoreInFlight.current = false;
       setRestoringSamples(false);
