@@ -107,6 +107,99 @@ public sealed class RecipeSharingFailureTests : SharingTestBase
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public Task Resetting_shared_samples_can_fail_at_any_call_and_be_repeated(bool afterWriting) =>
+        AtEveryCall(async (t, call) =>
+        {
+            await t.AddSamples();
+            string[] tokens = [await t.TurnOn("seed-1"), await t.TurnOn("seed-2")];
+            var failed = await t.FailsAt(call, afterWriting, () => t.Reset());
+            Assert.False(await t.Works(tokens[0]));
+            Assert.False(await t.Works(tokens[1]));
+            t.AssertNoLostLookup();
+
+            Assert.Equal(RecipeResultStatus.Ok, (await t.Reset()).Status);
+            t.AssertNothingLeft();
+            return failed;
+        });
+
+    /// <summary>
+    /// The new link is for the sample as it is now, also when yet another reset came in between, so
+    /// the clean-up of the first reset must not end it.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task A_link_made_while_a_reset_is_finishing_keeps_working(bool afterAnotherReset) =>
+        AtEveryCall(async (t, call) =>
+        {
+            await t.AddSamples();
+            var old = await t.TurnOn("seed-1");
+            string? made = null;
+            var reached = await t.With(
+                call,
+                async () =>
+                {
+                    if (afterAnotherReset)
+                    {
+                        await t.Reset();
+                    }
+
+                    made = await t.TurnOn("seed-1");
+                },
+                () => t.Reset());
+
+            Assert.False(await t.Works(old));
+            t.AssertNoLostLookup();
+            if (reached)
+            {
+                Assert.True(await t.Works(made!));
+                Assert.Single(t._shares.Lookups);
+            }
+            else
+            {
+                t.AssertNothingLeft();
+            }
+
+            return reached;
+        });
+
+    [Fact]
+    public Task Resetting_a_sample_while_it_is_being_shared_leaves_nothing() =>
+        AtEveryCall(async (t, call) =>
+        {
+            await t.AddSamples();
+            ShareLinkResult result = null!;
+            var reached = await t.With(
+                call,
+                () => t.Reset(),
+                async () => result = await t._sharing.TurnOnAsync(Me, "seed-1", None));
+            if (reached)
+            {
+                Assert.Null(result.Token);
+                t.AssertNothingLeft();
+            }
+
+            return reached;
+        });
+
+    [Fact]
+    public async Task A_caller_who_hangs_up_after_the_samples_were_reset_leaves_no_records()
+    {
+        await AddSamples();
+        await TurnOn("seed-1");
+        using var request = new CancellationTokenSource();
+        _shares.ResetCalls();
+        _shares.Before = _ => request.CancelAsync();
+
+        await Reset(request.Token);
+
+        Assert.True(request.IsCancellationRequested);
+        AssertNothingLeft();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public Task Deleting_all_data_can_fail_at_any_call_and_be_repeated(bool afterWriting) =>
         AtEveryCall(async (t, call) =>
         {

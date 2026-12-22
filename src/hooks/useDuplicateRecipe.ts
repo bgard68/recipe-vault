@@ -10,13 +10,27 @@ import { trackWrite } from '../utils/writesInFlight';
 import { DEFAULT_RECIPE_API, finishKeyedCreate } from './recipeMutationContext';
 import type { RecipeSaveContext } from './useRecipeSave';
 import { useSessionRuns } from './useSessionRuns';
-import { useSubmissionKeys } from './useSubmissionKeys';
+import { createSubmissionKeys } from './useSubmissionKeys';
 
 export interface DuplicateRecipeContext extends RecipeSaveContext {
   /** The list, for a copy's title that is not in it yet. */
   recipes: readonly Recipe[];
   /** The recipe whose window is open. */
   selectedRecipe: Recipe | null;
+  /** As for a new recipe, but told that this one is a copy: see useViewBehindWindow. */
+  onCreated?: (recipe: Recipe, isCopy?: boolean) => boolean;
+}
+
+/** What is kept of one user's copies not known to be saved, so that trying again finishes them. */
+interface UnfinishedCopies {
+  /** Undefined when nobody is signed in. */
+  userId: string | undefined;
+  keys: ReturnType<typeof createSubmissionKeys>;
+  /**
+   * The mark of each copy, by what is copied. A reload may list that copy meanwhile: trying again
+   * with the next number would then save a second one.
+   */
+  marks: Map<string, string>;
 }
 
 /**
@@ -28,10 +42,21 @@ export function useDuplicateRecipe(ctx: DuplicateRecipeContext) {
   const api = ctx.api ?? DEFAULT_RECIPE_API;
   // The copies being saved, by the recipe copied: deleting all recipes waits for them.
   const runs = useSessionRuns(captureSession);
-  const keys = useSubmissionKeys();
-  // The mark of each copy not known to be saved, by what is copied. A reload may list that copy
-  // meanwhile: trying again with the next number would then save a second one.
-  const unfinishedMarks = useRef(new Map<string, string>());
+  const unfinished = useRef<UnfinishedCopies | null>(null);
+
+  /**
+   * The signed-in user's unfinished copies. They outlive the session: a user whose sign-in expired
+   * can still finish a copy after signing in again. The sample recipes have the same id in every
+   * account, so another user starts with none, in a new object, not an emptied one: a copy the last
+   * user left running still changes only the object it started with.
+   */
+  const unfinishedCopies = (): UnfinishedCopies => {
+    const userId = getCurrentSession()?.userId;
+    if (!unfinished.current || unfinished.current.userId !== userId) {
+      unfinished.current = { userId, keys: createSubmissionKeys(), marks: new Map() };
+    }
+    return unfinished.current;
+  };
 
   // A copy is saved long after the render its click came from, so it needs what is open then.
   const openRecipe = useRef(selectedRecipe);
@@ -60,8 +85,9 @@ export function useDuplicateRecipe(ctx: DuplicateRecipeContext) {
       sourceUrl: recipe.sourceUrl,
     });
     const submission = stableStringify([recipe.id, content]);
-    const mark = unfinishedMarks.current.get(submission) ?? freeCopyMark(recipe.title, recipes);
-    unfinishedMarks.current.set(submission, mark);
+    const { keys, marks } = unfinishedCopies();
+    const mark = marks.get(submission) ?? freeCopyMark(recipe.title, recipes);
+    marks.set(submission, mark);
     const input = { ...content, title: copyTitle(recipe.title, mark) };
     // Made only if the API is called, and kept until the copy is known to be saved: Duplicate
     // clicked again after a timeout finishes this copy instead of making a second one.
@@ -73,7 +99,7 @@ export function useDuplicateRecipe(ctx: DuplicateRecipeContext) {
       () => keys.forget(recipe.id, input),
       isCurrent
     );
-    unfinishedMarks.current.delete(submission);
+    marks.delete(submission);
     if (!copy) return;
     versions.set(copy.recipe.id, copy.etag);
     setRecipes((prev) => withSavedFirst(prev, [copy.recipe]));
@@ -82,7 +108,7 @@ export function useDuplicateRecipe(ctx: DuplicateRecipeContext) {
         title: recipe.title,
         mark,
         droppedLinks: dropped,
-        filtersCleared: ctx.onCreated?.(copy.recipe) ?? false,
+        filtersCleared: ctx.onCreated?.(copy.recipe, true) ?? false,
         originalOpen: openRecipe.current?.id === recipe.id,
       })
     );
@@ -108,8 +134,7 @@ export function useDuplicateRecipe(ctx: DuplicateRecipeContext) {
 
   /** After all recipes were deleted: copying the same recipe again is a new action. */
   const forgetDuplicates = () => {
-    keys.reset();
-    unfinishedMarks.current.clear();
+    unfinished.current = null;
   };
 
   return { duplicating: runs.active.size > 0, handleDuplicate, forgetDuplicates };

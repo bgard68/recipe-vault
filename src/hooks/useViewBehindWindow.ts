@@ -14,10 +14,11 @@ interface UseViewBehindWindowOptions {
 }
 
 /**
- * The view under the recipe window and the form: it changes to the recipes for a recipe saved
- * there, and gets focus when they close and the button that opened them is gone.
+ * The view under the recipe window and the form: it changes to the recipes for a new recipe saved
+ * in the form, but not for a copy, whose original stays open. It gets focus when they close and the
+ * button that opened them is gone.
  *
- * Returns the `onCreated` of useRecipeSave.
+ * Returns the `onCreated` of useRecipeMutations.
  */
 export function useViewBehindWindow({ view, windowOpen, mainRef, resetView, showRecipe }: UseViewBehindWindowOptions) {
   // A save ends long after the render its click came from, so it needs what is on screen then.
@@ -34,12 +35,12 @@ export function useViewBehindWindow({ view, windowOpen, mainRef, resetView, show
     if (closed && document.activeElement === document.body) mainRef.current?.focus({ preventScroll: true });
   }, [windowOpen, mainRef]);
 
-  return (recipe: Recipe): boolean => {
+  return (recipe: Recipe, isCopy = false): boolean => {
     const filtersCleared = showRecipe(recipe);
     if (!filtersCleared || latest.current.view === 'recipes') return filtersCleared;
-    // The user closed the window and went on in another view, perhaps typing: they stay there, and
-    // are not told that the recipe is shown.
-    if (!latest.current.windowOpen) return false;
+    // The user copied a recipe opened from another view, or closed the window and went on in one,
+    // perhaps typing: they stay there, and are not told that the recipe is shown.
+    if (isCopy || !latest.current.windowOpen) return false;
     resetView();
     return true;
   };

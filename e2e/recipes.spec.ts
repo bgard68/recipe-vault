@@ -3,6 +3,7 @@
 // outcome both on screen after a reload and, where it matters, in what the API itself holds.
 import type { APIRequestContext, Page } from '@playwright/test';
 import { expect, listRecipes, recipeCardTitle, recipeList, SAMPLE_TITLES, signIn, test } from './fixtures';
+import { openRecipe } from './views';
 
 /** A recipe body as POST /api/recipes takes it; the tests create their starting recipe this way. */
 function recipeBody(title: string, tags: string[]) {
@@ -27,14 +28,6 @@ async function createThroughApi(api: APIRequestContext, title: string, tags: str
   const res = await api.post('/api/recipes', { data: recipeBody(title, tags) });
   expect(res.status(), await res.text()).toBe(201);
   return (await res.json()) as { id: string };
-}
-
-/** Opens a recipe's detail dialog from its card and returns the dialog. */
-async function openRecipe(page: Page, title: string) {
-  await recipeCardTitle(page, title).click();
-  const dialog = page.getByRole('dialog', { name: title });
-  await expect(dialog).toBeVisible();
-  return dialog;
 }
 
 /** Waits for the next successful update (PUT) of a recipe, so a reload cannot race the save. */

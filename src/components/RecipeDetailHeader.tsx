@@ -70,6 +70,10 @@ export function RecipeDetailHeader({
             key={label}
             type="button"
             className="icon-btn wide-only"
+            onKeyDown={(e) => {
+              // A held Enter key presses again and again, and would save a copy every second.
+              if (e.key === 'Enter' && e.repeat) e.preventDefault();
+            }}
             onClick={onSelect}
             disabled={disabled}
             title={label}

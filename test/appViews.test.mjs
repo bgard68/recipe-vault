@@ -225,17 +225,19 @@ test('a copy saved after the user went back to the recipes is shown there, and t
   assert.ok(button('Soup (Copy)'));
 });
 
-test('a copy made in a window over the meal plan is shown in the recipes, which get focus when it closes', async () => {
+test('a copy made in a window over the meal plan leaves the plan on screen, whose recipe gets focus when it closes', async () => {
   await openFavorites();
   await openFromPlan();
   press(button('Duplicate recipe'));
-  await waitFor(() => assert.equal(toast(), `${CLEARED} You're still viewing the original.`));
-  assert.deepEqual(current(), ['Recipes']);
+  await waitFor(() => assert.equal(toast(), `${COPIED} You're still viewing the original.`));
+  assert.deepEqual(current(), ['Meal plan']);
   assert.equal(dialogCount(), 1);
   assert.ok(screen.queryByRole('dialog', { name: 'Soup' }) !== null, 'the window still shows the original');
   assert.ok(document.activeElement === button('Duplicate recipe'), 'focus stays on the button');
   press(button('Close'));
-  assert.ok(document.activeElement === main(), 'the button that opened the window is gone');
+  assert.ok(document.activeElement === button('Soup'), 'the button that opened the window has focus again');
+  fireEvent.click(viewButton('Recipes'));
+  assert.ok(button('Soup (Copy)'), 'no filter hides the copy');
 });
 
 for (const planning of [false, true]) {

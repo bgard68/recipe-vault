@@ -117,6 +117,8 @@ export function RestoreSamplesModal({
             <p className="muted-copy">
               Also puts edited sample recipes back to the original: your edits to the sample
               recipes will be lost.
+              {/* The server dates a reset sample as new, which ends its link. The demo cannot share. */}
+              {!isDemo && ' Shared links to any sample recipe will stop working.'}
             </p>
             <div>
               <button

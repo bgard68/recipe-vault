@@ -668,6 +668,30 @@ test('one more old planned recipe, removed when stored changes are made again, i
   assert.equal(app.plan.problem, OLD_ONE_REMOVED);
 });
 
+test('an old planned recipe that another device added and this one never saw is told when it is removed', async () => {
+  api.save(PLAN, { entries: planned(198) });
+  const app = await open({ plan: true });
+  act(() => app.plan.update(addNew));
+  api.save(PLAN, { entries: [old, ...planned(199)] });
+  await wait(1000);
+  assert.deepEqual(ids(api.doc(PLAN)), [...ids({ entries: planned(199) }), 'new']);
+  assert.equal(app.plan.problem, OLD_ONE_REMOVED);
+});
+
+test('an old planned recipe that has room again after a second conflict is kept, and nothing is told', async () => {
+  api.save(PLAN, { entries: [old, ...planned(198)] });
+  const app = await open({ plan: true });
+  act(() => app.plan.update(addNew));
+  const saveTheirs = (entries) => (request) => {
+    api.save(PLAN, { entries });
+    return api.handle(request);
+  };
+  scriptFor('PUT', [saveTheirs([old, ...planned(199)]), saveTheirs([old, ...planned(100)])]);
+  await wait(1000);
+  assert.deepEqual(ids(api.doc(PLAN)), ['old', ...ids({ entries: planned(100) }), 'new']);
+  assert.equal(app.plan.problem, null);
+});
+
 test('a planned recipe that the user removed is not told as removed to make room', async () => {
   api.save(PLAN, { entries: [old, ...planned(198)] });
   const app = await open({ plan: true });

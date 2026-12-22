@@ -65,13 +65,8 @@ public sealed class RecipeSharingService(IRecipeRepository recipes, IRecipeShare
     /// </summary>
     public async Task<bool> IsSharedAsync(string userId, string recipeId, CancellationToken cancellationToken)
     {
-        if (await shares.GetAsync(userId, recipeId, cancellationToken) is not { } current)
-        {
-            return false;
-        }
-
-        var recipe = await recipes.GetForUpdateAsync(userId, recipeId, cancellationToken);
-        return recipe is not null && recipe.Recipe.CreatedAt == current.Share.RecipeCreatedAt;
+        return await shares.GetAsync(userId, recipeId, cancellationToken) is { } current
+            && await IsForCurrentRecipeAsync(current.Share, cancellationToken);
     }
 
     /// <summary>Makes a new link for the user's recipe. An earlier link stops working.</summary>
@@ -111,11 +106,52 @@ public sealed class RecipeSharingService(IRecipeRepository recipes, IRecipeShare
     /// records are gone. Throws <see cref="RecipeStoreException"/> (a 503, try again) if other
     /// requests keep turning sharing on, rather than report "off" when it may not be.
     /// </summary>
-    public async Task TurnOffAsync(string userId, string recipeId, CancellationToken cancellationToken)
+    public Task TurnOffAsync(string userId, string recipeId, CancellationToken cancellationToken) =>
+        RemoveAsync(userId, recipeId, onlyIfStale: false, cancellationToken);
+
+    /// <summary>
+    /// Removes what is left of the sharing of the given recipes where it was for an earlier recipe
+    /// under the same id, as after a samples reset. A link made for the recipe that is there now
+    /// keeps working. One read when the user shares none of them.
+    /// </summary>
+    public async Task RemoveStaleAsync(string userId, IReadOnlyCollection<string> recipeIds, CancellationToken cancellationToken)
+    {
+        var shared = await shares.ListRecipeIdsAsync(userId, cancellationToken);
+        foreach (var recipeId in shared.Intersect(recipeIds, StringComparer.Ordinal))
+        {
+            await RemoveAsync(userId, recipeId, onlyIfStale: true, cancellationToken);
+        }
+    }
+
+    /// <summary>Ends the sharing of every recipe the user has shared, for "delete all my data".</summary>
+    public async Task TurnOffAllAsync(string userId, CancellationToken cancellationToken)
+    {
+        foreach (var recipeId in await shares.ListRecipeIdsAsync(userId, cancellationToken))
+        {
+            await TurnOffAsync(userId, recipeId, cancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// Whether the record is for the recipe stored now. Read the record before calling this: a recipe
+    /// never gets its old creation time back, so a record that does not match is stale for good.
+    /// </summary>
+    private async Task<bool> IsForCurrentRecipeAsync(RecipeShare share, CancellationToken cancellationToken)
+    {
+        var found = await recipes.GetForUpdateAsync(share.UserId, share.RecipeId, cancellationToken);
+        return found is not null && found.Recipe.CreatedAt == share.RecipeCreatedAt;
+    }
+
+    /// <summary>
+    /// Deletes the lookup and then the record, and starts again if the record changed meanwhile.
+    /// With <paramref name="onlyIfStale"/>, stops at a record that is for the recipe stored now.
+    /// </summary>
+    private async Task RemoveAsync(string userId, string recipeId, bool onlyIfStale, CancellationToken cancellationToken)
     {
         for (var attempt = 0; attempt < MaxAttempts; attempt++)
         {
-            if (await shares.GetAsync(userId, recipeId, cancellationToken) is not { } current)
+            if (await shares.GetAsync(userId, recipeId, cancellationToken) is not { } current
+                || (onlyIfStale && await IsForCurrentRecipeAsync(current.Share, cancellationToken)))
             {
                 return;
             }
@@ -132,15 +168,6 @@ public sealed class RecipeSharingService(IRecipeRepository recipes, IRecipeShare
             retryAfter: null,
             activityId: null,
             new InvalidOperationException("Other requests kept changing the share record."));
-    }
-
-    /// <summary>Ends the sharing of every recipe the user has shared, for "delete all my data".</summary>
-    public async Task TurnOffAllAsync(string userId, CancellationToken cancellationToken)
-    {
-        foreach (var recipeId in await shares.ListRecipeIdsAsync(userId, cancellationToken))
-        {
-            await TurnOffAsync(userId, recipeId, cancellationToken);
-        }
     }
 
     /// <summary>Deletes the lookup of the link this replaces, then puts <paramref name="share"/> in its record's place.</summary>

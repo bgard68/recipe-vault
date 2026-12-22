@@ -228,7 +228,8 @@ internal static class RecipeEndpoints
         _ => StatusCodes.Status400BadRequest,
     };
 
-    private static async Task<IResult> RestoreSamplesAsync(HttpContext context, RecipeService recipes, CancellationToken cancellationToken)
+    /// <summary>A reset also removes the sharing of the sample versions it overwrites.</summary>
+    private static async Task<IResult> RestoreSamplesAsync(HttpContext context, SampleRestoreService samples, CancellationToken cancellationToken)
     {
         var user = ClientUser.SignedIn(context.User);
         var body = await JsonBodyReader.ReadAsync(context.Request, MaxRestoreBodyBytes, cancellationToken);
@@ -242,7 +243,7 @@ internal static class RecipeEndpoints
             return ApiResults.Error(StatusCodes.Status400BadRequest, RestoreModeMessage);
         }
 
-        var result = await recipes.RestoreSamplesAsync(user.UserId, mode, cancellationToken);
+        var result = await samples.RestoreAsync(user.UserId, mode, cancellationToken);
         if (result.Status != RecipeResultStatus.Ok)
         {
             return ApiResults.Error(RefusalStatus(result.Status), result.Error!);

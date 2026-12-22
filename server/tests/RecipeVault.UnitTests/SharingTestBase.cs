@@ -2,6 +2,7 @@ using Microsoft.Extensions.Time.Testing;
 using RecipeVault.Application.Account;
 using RecipeVault.Application.Recipes;
 using RecipeVault.Application.Sharing;
+using RecipeVault.Domain.Recipes;
 using RecipeVault.Tests;
 using Xunit;
 
@@ -22,6 +23,7 @@ public abstract class SharingTestBase
     private protected readonly RecipeSharingService _sharing;
     private protected readonly SharedRecipeReader _reader;
     private protected readonly RecipeDeletionService _deletion;
+    private protected readonly SampleRestoreService _restore;
     private protected readonly UserDataService _userData;
 
     protected SharingTestBase()
@@ -30,6 +32,7 @@ public abstract class SharingTestBase
         _sharing = new RecipeSharingService(_recipes, _shares);
         _reader = new SharedRecipeReader(_recipes, _shares);
         _deletion = new RecipeDeletionService(_service, _sharing);
+        _restore = new SampleRestoreService(_service, _sharing);
         _userData = new UserDataService(_recipes, new InMemoryIdempotencyStore(), new InMemoryUserDocumentStore(), _sharing);
         _recipes.Add(InMemoryRecipeRepository.Sample(Me, Id));
     }
@@ -39,6 +42,24 @@ public abstract class SharingTestBase
         var result = await _sharing.TurnOnAsync(Me, id, None);
         Assert.Equal(ShareLinkStatus.Created, result.Status);
         return result.Token!;
+    }
+
+    /// <summary>Gives the user the samples seed-1 and seed-2.</summary>
+    private protected async Task AddSamples()
+    {
+        _samples.Originals =
+        [
+            InMemoryRecipeRepository.Sample("template", "seed-1", "Sample 1"),
+            InMemoryRecipeRepository.Sample("template", "seed-2", "Sample 2"),
+        ];
+        await _service.ListAsync(Me, RecipeQuery.None, None);
+    }
+
+    /// <summary>Resets the samples a second later, so that they get a new creation time.</summary>
+    private protected Task<RecipeResult<IReadOnlyList<Recipe>>> Reset(CancellationToken cancellationToken = default)
+    {
+        _clock.Advance(TimeSpan.FromSeconds(1));
+        return _restore.RestoreAsync(Me, SampleRestoreMode.Reset, cancellationToken);
     }
 
     private protected async Task<bool> Works(string token) => await _reader.ReadAsync(token, None) is not null;

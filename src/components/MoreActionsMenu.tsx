@@ -55,6 +55,12 @@ export function MoreActionsMenu({ actions }: { actions: MenuAction[] }) {
   };
 
   const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key === 'Enter' && e.repeat) {
+      // Focus goes from the button to the first item and back, so a held Enter key would open
+      // the menu and choose that item again and again.
+      e.preventDefault();
+      return;
+    }
     if (!open) return;
     if (e.key === 'Escape') {
       // The recipe window closes on an Escape that reaches `window`; this one is the menu's.

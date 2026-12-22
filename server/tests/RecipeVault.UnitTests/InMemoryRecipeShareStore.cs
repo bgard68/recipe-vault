@@ -53,7 +53,7 @@ public sealed class InMemoryRecipeShareStore : IRecipeShareStore
     public void ResetCalls() => _calls = 0;
 
     public Task<VersionedRecipeShare?> GetAsync(string userId, string recipeId, CancellationToken cancellationToken) =>
-        CallAsync(() => _shares.GetValueOrDefault((userId, recipeId)));
+        CallAsync(() => _shares.GetValueOrDefault((userId, recipeId)), cancellationToken);
 
     public Task<bool> TrySaveAsync(RecipeShare share, string? version, CancellationToken cancellationToken) =>
         CallAsync(() =>
@@ -68,7 +68,7 @@ public sealed class InMemoryRecipeShareStore : IRecipeShareStore
             var answered = !LoseNextSaveAnswer;
             LoseNextSaveAnswer = false;
             return answered;
-        });
+        }, cancellationToken);
 
     public Task<bool> TryDeleteAsync(string userId, string recipeId, string version, CancellationToken cancellationToken) =>
         CallAsync(() =>
@@ -81,13 +81,15 @@ public sealed class InMemoryRecipeShareStore : IRecipeShareStore
 
             _shares.Remove((userId, recipeId));
             return true;
-        });
+        }, cancellationToken);
 
     public Task<IReadOnlyList<string>> ListRecipeIdsAsync(string userId, CancellationToken cancellationToken) =>
-        CallAsync<IReadOnlyList<string>>(() => _shares.Keys.Where(k => k.UserId == userId).Select(k => k.RecipeId).ToList());
+        CallAsync<IReadOnlyList<string>>(
+            () => _shares.Keys.Where(k => k.UserId == userId).Select(k => k.RecipeId).ToList(),
+            cancellationToken);
 
     public Task AddPendingLookupAsync(ShareLookup lookup, CancellationToken cancellationToken) =>
-        CallAsync(() => _lookups[lookup.TokenHash] = (lookup, true));
+        CallAsync(() => _lookups[lookup.TokenHash] = (lookup, true), cancellationToken);
 
     public Task<bool> ConfirmLookupAsync(ShareLookup lookup, CancellationToken cancellationToken) =>
         CallAsync(() =>
@@ -99,15 +101,15 @@ public sealed class InMemoryRecipeShareStore : IRecipeShareStore
 
             _lookups[lookup.TokenHash] = (lookup, false);
             return true;
-        });
+        }, cancellationToken);
 
     public Task<ShareLookup?> GetLookupAsync(string tokenHash, CancellationToken cancellationToken) =>
-        CallAsync(() => _lookups.TryGetValue(tokenHash, out var found) ? found.Lookup : null);
+        CallAsync(() => _lookups.TryGetValue(tokenHash, out var found) ? found.Lookup : null, cancellationToken);
 
     public Task DeleteLookupAsync(string tokenHash, CancellationToken cancellationToken) =>
-        CallAsync(() => _lookups.Remove(tokenHash));
+        CallAsync(() => _lookups.Remove(tokenHash), cancellationToken);
 
-    private async Task<T> CallAsync<T>(Func<T> call)
+    private async Task<T> CallAsync<T>(Func<T> call, CancellationToken cancellationToken)
     {
         var number = Interlocked.Increment(ref _calls);
         if (Before is { } before)
@@ -115,6 +117,8 @@ public sealed class InMemoryRecipeShareStore : IRecipeShareStore
             await before(number);
         }
 
+        // Like the real stores: a call for a request that was abandoned does nothing.
+        cancellationToken.ThrowIfCancellationRequested();
         T result;
         lock (_gate)
         {

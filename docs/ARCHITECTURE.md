@@ -76,7 +76,7 @@ The web project also never uses the Application's store interfaces (`IRecipeRepo
 `IIdempotencyStore`, `ISampleRecipeSource`) directly, only its services: `RecipeService`,
 `IdempotentRecipeService`, `RecipePageService` (the paged list), `UserDataService` (delete my data),
 `UserDocumentService` (the meal plan and the shopping list), and `RecipeSharingService`,
-`RecipeDeletionService` and `SharedRecipeReader` (sharing). So no endpoint can skip validation, the
+`RecipeDeletionService`, `SampleRestoreService` and `SharedRecipeReader` (sharing). So no endpoint can skip validation, the
 per-user cap, the version checks or the Idempotency-Key protocol. A create and an import run through one flow in both
 `RecipeService` and `IdempotentRecipeService` (`RecipeAddition`), so the two cannot drift apart.
 
@@ -317,6 +317,7 @@ owner's record.
 | Make a link | Add the new lookup with a one-hour expiry; delete the old lookup; write the share record; remove the expiry | The old link may already have stopped. The new token was not returned, so nobody has that link, and its lookup expires. The recipe may show as shared without a working link; making a link again or turning sharing off puts that right |
 | Turn sharing off | Delete the lookup; delete the share record | The link stopped at the first step. The recipe still shows as shared, and turning it off again finishes the job |
 | Delete a recipe | Delete the recipe; then turn its sharing off | The link stopped with the recipe. Records can be left; the same delete again removes them, and so does deleting all recipes |
+| Reset the samples | Overwrite the samples; then remove the sharing of the versions that were overwritten | The links stopped with the reset. Records can be left; another reset removes them. A link made for a sample after the reset is kept |
 | Delete all recipes | Turn all sharing off; delete the recipes; turn off any sharing added meanwhile | Repeat it, as for any delete that stopped |
 
 Share records are written and deleted only at the version that was read. A request that loses to another
@@ -483,7 +484,8 @@ requests and renewals are refused as after a sign-out, but opens no Microsoft si
 reading and to the file store, so a request the client abandons stops work. Three steps
 deliberately ignore cancellation, because finishing them is what keeps the data consistent:
 
-- Ending the sharing of a recipe that was just deleted, so no share records are left behind.
+- Ending the sharing of a recipe that was just deleted, or of samples that were just reset, so no share
+  records are left behind.
 - Releasing an idempotency claim after a failed or cancelled save, so the client's retry can
   proceed.
 - Marking a claim completed after the save succeeded, so a hang-up does not leave it pending.

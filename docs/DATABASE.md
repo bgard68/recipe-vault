@@ -222,7 +222,7 @@ refused as a user id at sign-in.
 
 A new lookup also has `"ttl": 3600` until the link is finished, so one left by a failure is deleted
 by Cosmos DB after an hour. Finishing the link replaces the lookup without the `ttl`, and it then stays
-until the link is turned off or replaced, or the recipe is deleted. Both hashes are lower-case hex. The token itself is not stored. See
+until the link is turned off or replaced, the recipe is deleted, or a samples reset overwrites the recipe. Both hashes are lower-case hex. The token itself is not stored. See
 [ARCHITECTURE.md](ARCHITECTURE.md#sharing-a-recipe-by-link) for the order of the writes.
 
 ### Reserved ids

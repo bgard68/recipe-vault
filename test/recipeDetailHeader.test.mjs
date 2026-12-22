@@ -126,6 +126,33 @@ test('a double click on Duplicate makes one copy; a press a second later makes a
   }
 });
 
+// A browser clicks a focused button for each Enter keydown that is not prevented, repeats of a held
+// key included. The DOM here does not, so these tests show which keydowns are prevented, and not
+// that a held key makes one copy.
+const enterPrevented = (element, repeat) => {
+  const event = createEvent.keyDown(element, { key: 'Enter', repeat });
+  fireEvent(element, event);
+  return event.defaultPrevented;
+};
+
+test('on Duplicate a repeat of a held Enter is prevented, and a new press is not', () => {
+  renderHeader();
+  const duplicate = screen.getByRole('button', { name: 'Duplicate recipe' });
+  assert.deepEqual([false, true, true, false].map((repeat) => enterPrevented(duplicate, repeat)), [false, true, true, false]);
+});
+
+test('a repeat of a held Enter is prevented on More and on the menu items, and a new press is not', () => {
+  renderHeader();
+  assert.equal(enterPrevented(more(), false), false);
+  assert.equal(enterPrevented(more(), true), true, 'closed: it would open the menu again');
+  fireEvent.click(more());
+  for (const name of items()) {
+    assert.equal(enterPrevented(item(name), false), false, name);
+    assert.equal(enterPrevented(item(name), true), true, name);
+  }
+  assert.ok(isOpen());
+});
+
 test('without onShare there is no Share anywhere', () => {
   renderHeader({ onShare: undefined });
   fireEvent.click(more());

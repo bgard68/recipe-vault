@@ -64,6 +64,20 @@ test('restore samples: the demo speaks of the demo, not an account', () => {
   assert.doesNotMatch(screen.getByRole('dialog').textContent, /account/i);
 });
 
+test('restore samples: only the reset, and only with an account, warns that shared links stop', () => {
+  const warning = /Shared links to any sample recipe will stop working\./;
+  const section = (name) => screen.getByRole('heading', { name }).closest('section').textContent;
+
+  render(h(RestoreSamplesDialog, { restore: restoreState, isDemo: false }));
+  assert.match(section('Reset samples to original'), warning);
+  assert.doesNotMatch(section('Add back missing samples'), /link/i);
+  cleanup();
+
+  // Demo recipes cannot be shared, so there is no link to lose.
+  render(h(RestoreSamplesDialog, { restore: restoreState, isDemo: true }));
+  assert.doesNotMatch(screen.getByRole('dialog').textContent, /link/i);
+});
+
 test('restore samples: the signed-in wording is unchanged', () => {
   render(h(RestoreSamplesDialog, { restore: restoreState, isDemo: false }));
   assert.equal(

@@ -226,6 +226,27 @@ public sealed class SharingEndpointTests
     }
 
     [Fact]
+    public async Task Resetting_the_samples_ends_a_samples_link_and_removes_its_records()
+    {
+        using var api = Api();
+        api.Samples.Originals = [Private(string.Empty, "seed-a")];
+
+        // The user's copy, with its creation time in the past.
+        api.Repository.Add(Private(Me, "seed-a"));
+        var sample = await TurnOn(api, "seed-a");
+        var own = await TurnOn(api);
+
+        var reset = await api.Client.PostAsJsonAsync("/api/recipes/samples/restore", new { mode = "reset" });
+
+        Assert.Equal(HttpStatusCode.OK, reset.StatusCode);
+        Assert.Equal(1, (await reset.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("restoredCount").GetInt32());
+        await AssertDead(await Open(api, sample));
+        Assert.Equal(HttpStatusCode.OK, (await Open(api, own)).StatusCode);
+        Assert.Equal("r-1", Assert.Single(api.ShareStore.Shares).RecipeId);
+        Assert.Equal("r-1", Assert.Single(api.ShareStore.Lookups).Lookup.RecipeId);
+    }
+
+    [Fact]
     public async Task Deleting_the_recipe_or_all_data_ends_the_link_and_removes_the_records()
     {
         using var api = Api();

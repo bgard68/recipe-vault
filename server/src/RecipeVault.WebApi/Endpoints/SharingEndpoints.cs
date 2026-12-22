@@ -25,6 +25,7 @@ internal static class SharingEndpoints
         services.AddOptions<SharingOptions>().BindConfiguration(SharingOptions.SectionName);
         services.AddSingleton<RecipeSharingService>();
         services.AddSingleton<RecipeDeletionService>();
+        services.AddSingleton<SampleRestoreService>();
         services.AddSingleton<SharedRecipeReader>();
         return services;
     }

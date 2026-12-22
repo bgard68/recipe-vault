@@ -155,6 +155,70 @@ public sealed class RecipeSharingServiceTests : SharingTestBase
     }
 
     [Fact]
+    public async Task Resetting_the_samples_removes_the_sharing_of_the_samples_and_of_nothing_else()
+    {
+        await AddSamples();
+        _recipes.Add(InMemoryRecipeRepository.Sample("someone-else", "seed-1"));
+        string[] samples = [await TurnOn("seed-1"), await TurnOn("seed-2")];
+        var mine = await TurnOn();
+        var theirs = (await _sharing.TurnOnAsync("someone-else", "seed-1", None)).Token!;
+
+        Assert.Equal(RecipeResultStatus.Ok, (await Reset()).Status);
+
+        Assert.False(await Works(samples[0]));
+        Assert.False(await Works(samples[1]));
+        Assert.True(await Works(mine));
+        Assert.True(await Works(theirs));
+        Assert.Equal(2, _shares.Shares.Count);
+        Assert.Equal(2, _shares.Lookups.Count);
+    }
+
+    [Fact]
+    public async Task A_refused_reset_leaves_the_sharing_as_it_was()
+    {
+        await AddSamples();
+        var token = await TurnOn("seed-1");
+        await _service.DeleteAsync(Me, "seed-2", None);
+        for (var i = _recipes.All.Count; i < RecipeService.MaxRecipesPerUser; i++)
+        {
+            _recipes.Add(InMemoryRecipeRepository.Sample(Me, $"more-{i}"));
+        }
+
+        _shares.ResetCalls();
+        Assert.Equal(RecipeResultStatus.LimitReached, (await Reset()).Status);
+
+        Assert.Equal(0, _shares.Calls);
+        Assert.True(await Works(token));
+    }
+
+    [Fact]
+    public async Task Restoring_missing_samples_does_not_touch_the_sharing()
+    {
+        await AddSamples();
+        var token = await TurnOn("seed-1");
+        await _service.DeleteAsync(Me, "seed-2", None);
+        _shares.ResetCalls();
+
+        var restored = await _restore.RestoreAsync(Me, SampleRestoreMode.Missing, None);
+
+        Assert.Equal("seed-2", Assert.Single(restored.Value!).Id);
+        Assert.Equal(0, _shares.Calls);
+        Assert.True(await Works(token));
+    }
+
+    [Fact]
+    public async Task A_reset_costs_one_share_read_when_no_sample_is_shared()
+    {
+        await AddSamples();
+        await TurnOn();
+        _shares.ResetCalls();
+
+        await Reset();
+
+        Assert.Equal(1, _shares.Calls);
+    }
+
+    [Fact]
     public async Task A_refused_conditional_delete_leaves_the_link_working()
     {
         var token = await TurnOn();
