@@ -42,7 +42,8 @@ const SIGN_IN_ACTIONS: SignInActions = {
   openDemo,
 };
 
-const SESSION_EXPIRED_MESSAGE = 'Your session expired. Please sign in again.';
+const SESSION_EXPIRED_MESSAGE =
+  'Your session expired. Please sign in again. On a shared computer, your Microsoft account may still be signed in.';
 
 const SIGN_OUT_INCOMPLETE_MESSAGE =
   'You are signed out of RecipeVault, but signing out of Microsoft did not finish. Your Microsoft account may still be signed in on this browser.';

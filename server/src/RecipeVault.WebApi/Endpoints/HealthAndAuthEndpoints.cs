@@ -7,7 +7,7 @@ namespace RecipeVault.WebApi.Endpoints;
 
 /// <summary>
 /// /api/health, /api/auth/status and /api/auth/me: what the frontend probes at start-up. The
-/// first two are the API's only anonymous endpoints.
+/// first two are anonymous; the only other anonymous endpoint is /api/shared (<see cref="SharingEndpoints"/>).
 /// </summary>
 internal static class HealthAndAuthEndpoints
 {

@@ -40,18 +40,18 @@ test('delete all: the demo speaks of this browser, not an account', () => {
   render(h(DeleteAllDataDialog, { state: deleteAllState, isDemo: true }));
   assert.equal(
     description(),
-    'Every demo recipe in this browser will be deleted permanently, including the samples. ' +
-      'This cannot be undone. Export a backup first if you may want them back.'
+    'What you choose is deleted from this browser permanently. This cannot be undone. Export first if you may ' +
+      'want your recipes back. The export has recipes only, not the meal plan or shopping list.'
   );
   assert.doesNotMatch(screen.getByRole('dialog').textContent, /account/i);
 });
 
-test('delete all: the signed-in wording is unchanged', () => {
+test('delete all: the signed-in wording', () => {
   render(h(DeleteAllDataDialog, { state: deleteAllState, isDemo: false }));
   assert.equal(
     description(),
-    'Every recipe in your account will be deleted permanently, including the samples. ' +
-      'This cannot be undone. Export a backup first if you may want them back.'
+    'What you choose is deleted permanently. This cannot be undone. Export first if you may want your recipes ' +
+      'back. The export has recipes only, not the meal plan or shopping list. Your sign-in account is not deleted.'
   );
 });
 

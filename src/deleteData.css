@@ -1,0 +1,56 @@
+/* "Choose what to delete" in the delete-my-data dialog. */
+.delete-choices {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+/* The browser draws the checkboxes: dark ones on the dark theme. */
+[data-theme='dark'] .delete-choices {
+  color-scheme: dark;
+}
+
+.delete-choices legend {
+  padding: 0;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.delete-choices .checkbox-inline {
+  min-height: 44px;
+}
+
+.delete-choices input[type='checkbox'] {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--sage);
+}
+
+/* As wide as a box and the gap after it, so an explanation lines up with its name. */
+.delete-choices-parts,
+.delete-choices .muted-copy {
+  padding-left: 28px;
+}
+
+/* Moved up over the label's lower edge; clicks go through to it, so it keeps its 44px. */
+.delete-choices .muted-copy {
+  margin: -8px 0 6px;
+  pointer-events: none;
+}
+
+/* The status line stays in the page to be announced; while empty it takes no room. */
+.delete-choices ~ p[role='status']:empty {
+  margin-top: -22px;
+}
+
+.delete-choices ~ .modal-actions {
+  gap: 8px;
+}
+
+/* Scrolled into view after a failure, with room for its focus ring. */
+.delete-choices ~ .modal-actions .btn {
+  scroll-margin-bottom: 12px;
+}

@@ -31,6 +31,8 @@
     <!-- The store contract the in-memory fake and the local-file store also run, so all three are held to the same assertions. -->
     <Compile Include="../RecipeVault.UnitTests/RecipeRepositoryContract.cs" Link="RecipeRepositoryContract.cs" />
     <Compile Include="../RecipeVault.UnitTests/PagingAndErasureContract.cs" Link="PagingAndErasureContract.cs" />
+    <Compile Include="../RecipeVault.UnitTests/RecipeShareStoreContract.cs" Link="RecipeShareStoreContract.cs" />
+    <Compile Include="../RecipeVault.UnitTests/UserDocumentStoreContract.cs" Link="UserDocumentStoreContract.cs" />
     <!-- Reads infra/cosmos-indexing-policy.json, so the test container is indexed exactly as deployed. -->
     <Compile Include="../RecipeVault.UnitTests/CosmosIndexingPolicyFile.cs" Link="CosmosIndexingPolicyFile.cs" />
   </ItemGroup>

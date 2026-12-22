@@ -1,5 +1,6 @@
-import { Clock, ExternalLink, Minus, Plus, Star, Users } from 'lucide-react';
+import { CalendarPlus, Clock, ExternalLink, Minus, Plus, ShoppingCart, Star, Users } from 'lucide-react';
 import type { Dispatch, SetStateAction } from 'react';
+import { usePhoto } from '../hooks/usePhoto';
 import type { Recipe } from '../types/recipe';
 import { formatMinutes, safeExternalUrl } from '../utils/format';
 
@@ -8,6 +9,11 @@ interface RecipeDetailIntroProps {
   servings: number;
   setServings: Dispatch<SetStateAction<number>>;
   onRate: (recipe: Recipe, rating: number) => void;
+  /** Each of the two action buttons is shown only when its handler is given. */
+  onAddToShoppingList?: () => void;
+  /** The shopping list is still loading. */
+  addToListDisabled?: boolean;
+  onPlan?: () => void;
 }
 
 function TimeStat({ label, minutes }: { label: string; minutes: number }) {
@@ -24,16 +30,31 @@ function TimeStat({ label, minutes }: { label: string; minutes: number }) {
 
 /**
  * The top of the recipe view: photo, title (the dialog's name), description, times, the
- * servings scaler, the star rating, the source link and the tags.
+ * servings scaler, the shopping list and plan buttons, the star rating, the source link and the tags.
  */
-export function RecipeDetailIntro({ recipe, servings, setServings, onRate }: RecipeDetailIntroProps) {
+export function RecipeDetailIntro({
+  recipe,
+  servings,
+  setServings,
+  onRate,
+  onAddToShoppingList,
+  addToListDisabled = false,
+  onPlan,
+}: RecipeDetailIntroProps) {
+  const { showPhoto, onPhotoError } = usePhoto(recipe.imageUrl);
   const sourceHref = safeExternalUrl(recipe.sourceUrl);
 
   return (
     <>
-      {recipe.imageUrl && (
+      {showPhoto && (
         <div className="detail-hero-wrap">
-          <img src={recipe.imageUrl} alt={recipe.title} className="detail-hero-img" />
+          <img
+            key={recipe.imageUrl}
+            src={recipe.imageUrl}
+            alt={recipe.title}
+            className="detail-hero-img"
+            onError={onPhotoError}
+          />
         </div>
       )}
 
@@ -47,7 +68,7 @@ export function RecipeDetailIntro({ recipe, servings, setServings, onRate }: Rec
           <TimeStat label="Prep" minutes={recipe.prepTime} />
           <TimeStat label="Cook" minutes={recipe.cookTime} />
           <TimeStat label="Total" minutes={recipe.prepTime + recipe.cookTime} />
-          <div className="stat-box">
+          <div className="stat-box stat-servings">
             <Users size={16} />
             <div>
               <span className="stat-label">Servings</span>
@@ -73,6 +94,26 @@ export function RecipeDetailIntro({ recipe, servings, setServings, onRate }: Rec
             </div>
           </div>
         </div>
+
+        {(onAddToShoppingList || onPlan) && (
+          <div className="detail-actions no-print">
+            {onAddToShoppingList && (
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={onAddToShoppingList}
+                disabled={addToListDisabled}
+              >
+                <ShoppingCart size={16} /> Add to shopping list
+              </button>
+            )}
+            {onPlan && (
+              <button type="button" className="btn btn-secondary" onClick={onPlan}>
+                <CalendarPlus size={16} /> Plan this recipe
+              </button>
+            )}
+          </div>
+        )}
 
         <div className="detail-rating-row no-print">
           <span className="rating-label">Your rating:</span>

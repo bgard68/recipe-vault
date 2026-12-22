@@ -150,17 +150,19 @@ jobs:
             awk -v name="$1:" 'tolower($1) == tolower(name) { value = $2 } END { print value }' "$headers" \
               | tr -cd '[:alnum:]._+-'
           }
-          # Five minutes in all, each request at most 20 s and never past the end. The job's own
-          # limit (timeout-minutes) leaves room for it. A test in StartupStoreCheckTests.cs reads
-          # limit_seconds and fails if it gets too short for the API's database check.
+          # Five minutes in all, each request at most 20 s and ending within 1 s of the end. The
+          # job's own limit (timeout-minutes) leaves room for it. A test in StartupStoreCheckTests.cs
+          # reads limit_seconds and fails if it gets too short for the API's database check.
           limit_seconds=300
-          pause_seconds=6
+          pause_seconds=3
           deadline=$((SECONDS + limit_seconds))
           attempt=0
           while true; do
             attempt=$((attempt + 1))
             request_seconds=$((deadline - SECONDS))
             if [ "$request_seconds" -gt 20 ]; then request_seconds=20; fi
+            # The pause can end on the deadline itself, and curl reads --max-time 0 as no limit.
+            if [ "$request_seconds" -lt 1 ]; then request_seconds=1; fi
             code=$(curl -s -o /dev/null -D "$headers" -w '%{http_code}' --max-time "$request_seconds" "$url") || code="curl-error-$?"
             if [ "$code" != "200" ]; then
               problem="did not return 200 (last answer: $code)"
@@ -183,7 +185,7 @@ jobs:
             fi
             elapsed=$((limit_seconds - deadline + SECONDS))
             echo "  attempt $attempt, ${elapsed}s of ${limit_seconds}s: $problem"
-            # Stop when a pause would leave no time for another request (--max-time 0 is no limit).
+            # Stop when a pause would leave no time for another request.
             if [ $((SECONDS + pause_seconds)) -ge "$deadline" ]; then break; fi
             sleep "$pause_seconds"
           done

@@ -32,6 +32,13 @@ param enableMonitoring bool = false
 @description('Address the alerts email (only with enableMonitoring). Empty: no action group is created and alerts show only in the portal. Secure so it is not shown in deployment history. Pass it at deploy time (scripts/provision-azure.ps1 -AlertEmail); never commit it to main.bicepparam.')
 param alertEmail string = ''
 
+@secure()
+@description('Address where readers report a shared recipe; the API shows it to anyone who opens a shared link. Empty: sharing recipes is off. Every deployment sets it, so pass the live value to keep it (scripts/provision-azure.ps1 does, unless -SharingReportEmail is given); never commit it to main.bicepparam.')
+param sharingReportEmail string = ''
+
+@description('False pauses sharing recipes, whatever sharingReportEmail holds. Every deployment sets it, so pass the live value to keep a pause made in the portal (scripts/provision-azure.ps1 does).')
+param sharingEnabled bool = true
+
 @description('Put a CanNotDelete lock on the Cosmos DB account, so neither it nor its database and container can be deleted until the lock is removed. See docs/setup.md for teardown.')
 param enableCosmosDeleteLock bool = true
 
@@ -139,9 +146,9 @@ resource cosmosContainer 'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/con
         kind: 'Hash'
       }
       // -1 turns time-to-live on without expiring anything by default: recipes never expire.
-      // Only documents that set their own `ttl` (the 24-hour idempotency-key records) are
-      // deleted, by Cosmos DB itself in the background, using spare provisioned throughput at no
-      // extra charge.
+      // Only documents that set their own `ttl` (the 24-hour idempotency-key records, and the
+      // lookup of a shared link that was never finished) are deleted, by Cosmos DB itself in the
+      // background, using spare provisioned throughput at no extra charge.
       defaultTtl: -1
       // Only the paths the API's queries filter or sort on are indexed (userId, docType,
       // updatedAt; id and _ts are always indexed by Cosmos DB, which refuses a policy that lists
@@ -275,6 +282,14 @@ resource webApp 'Microsoft.Web/sites@2024-04-01' = {
         {
           name: 'Cors__AllowedOrigins__0'
           value: 'https://${staticWebApp.properties.defaultHostname}'
+        }
+        {
+          name: 'Sharing__ReportEmail'
+          value: sharingReportEmail
+        }
+        {
+          name: 'Sharing__Enabled'
+          value: sharingEnabled ? 'true' : 'false'
         }
       ], enableMonitoring ? [
         {

@@ -84,22 +84,24 @@ function Harness({ storageMode = 'cosmos', serverRecipes = null, sessionCurrent 
   );
 }
 
-const confirmButton = () => screen.getByRole('button', { name: /delete all my recipes/i });
+const confirmButton = () => screen.getByRole('button', { name: 'Delete recipes' });
+const tickRecipes = () => fireEvent.click(screen.getByRole('checkbox', { name: /^Recipes/ }));
 const typeConfirmation = (text) => fireEvent.change(screen.getByRole('textbox'), { target: { value: text } });
 
 test('the request is DELETE /api/me/data with the confirmation header', () => {
-  const { url, init } = deleteAllMyDataRequest('https://api');
-  assert.equal(url, 'https://api/api/me/data');
+  const { url, init } = deleteAllMyDataRequest('https://api', ['recipes']);
+  assert.equal(url, 'https://api/api/me/data?parts=recipes');
   assert.equal(init.method, 'DELETE');
   assert.equal(new Headers(init.headers).get(CONFIRM_DELETE_ALL_HEADER), CONFIRM_DELETE_ALL_VALUE);
   assert.equal(CONFIRM_DELETE_ALL_HEADER, 'X-Confirm-Delete-All');
-  assert.equal(CONFIRM_DELETE_ALL_VALUE, 'delete-all-my-recipes');
+  assert.equal(CONFIRM_DELETE_ALL_VALUE, 'delete-chosen-data');
 });
 
 test('the dialog is an accessible modal, and the delete button waits for DELETE typed exactly', () => {
   render(h(Harness));
   fireEvent.click(screen.getByRole('button', { name: 'Open delete all' }));
-  const dialog = screen.getByRole('dialog', { name: 'Delete all my recipes' });
+  tickRecipes();
+  const dialog = screen.getByRole('dialog', { name: 'Delete my data' });
   assert.equal(dialog.getAttribute('aria-modal'), 'true');
   assert.match(dialog.getAttribute('aria-describedby') ?? '', /delete-all-description/);
 
@@ -113,17 +115,18 @@ test('the dialog is an accessible modal, and the delete button waits for DELETE 
 });
 
 test('confirming deletes everything: list, versions and open recipe cleared, and the count announced', async () => {
-  const requests = fakeServer(() => jsonResponse(200, { deletedCount: 2 }));
+  const requests = fakeServer(() => jsonResponse(200, { deletedCount: 2, deletedParts: ['recipes'] }));
   render(h(Harness));
   fireEvent.click(screen.getByRole('button', { name: 'Open delete all' }));
+  tickRecipes();
   typeConfirmation('DELETE');
   fireEvent.click(confirmButton());
 
   await waitFor(() => assert.equal(screen.getByRole('status').textContent, 'Deleted 2 recipes'));
   assert.equal(requests.length, 1);
-  assert.match(requests[0].url, /\/api\/me\/data$/);
+  assert.match(requests[0].url, /\/api\/me\/data\?parts=recipes$/);
   assert.equal(requests[0].init.method, 'DELETE');
-  assert.equal(new Headers(requests[0].init.headers).get('X-Confirm-Delete-All'), 'delete-all-my-recipes');
+  assert.equal(new Headers(requests[0].init.headers).get('X-Confirm-Delete-All'), 'delete-chosen-data');
   assert.equal(screen.getByTestId('recipe-count').textContent, '0');
   assert.equal(screen.getByTestId('version-count').textContent, '0');
   assert.equal(screen.getByTestId('selected').textContent, 'none');
@@ -138,6 +141,7 @@ test('a failure is shown in the dialog, which stays open, and nothing is cleared
   try {
     render(h(Harness));
     fireEvent.click(screen.getByRole('button', { name: 'Open delete all' }));
+    tickRecipes();
     typeConfirmation('DELETE');
     fireEvent.click(confirmButton());
     await waitFor(() => assert.equal(screen.getByRole('alert').textContent, 'Storage is unavailable.'));
@@ -151,16 +155,17 @@ test('a failure is shown in the dialog, which stays open, and nothing is cleared
 });
 
 test('a malformed deletedCount is not shown as a number', async () => {
-  fakeServer(() => jsonResponse(200, { deletedCount: '<b>9</b>' }));
+  fakeServer(() => jsonResponse(200, { deletedCount: '<b>9</b>', deletedParts: ['recipes'] }));
   render(h(Harness));
   fireEvent.click(screen.getByRole('button', { name: 'Open delete all' }));
+  tickRecipes();
   typeConfirmation('DELETE');
   fireEvent.click(confirmButton());
   await waitFor(() => assert.equal(screen.getByRole('status').textContent, 'Deleted all your recipes'));
 });
 
 test('each delete-all attempt may take the whole wake-up budget, not the usual 30 s', () => {
-  const { options } = deleteAllMyDataRequest('https://api');
+  const { options } = deleteAllMyDataRequest('https://api', ['recipes']);
   assert.equal(options.attemptTimeoutMs, API_WAKE_BUDGET_MS);
 });
 
@@ -171,6 +176,7 @@ async function confirmAndCapture(expectAlert) {
   console.error = (...args) => errors.push(args);
   try {
     fireEvent.click(screen.getByRole('button', { name: 'Open delete all' }));
+    tickRecipes();
     typeConfirmation('DELETE');
     fireEvent.click(confirmButton());
     await waitFor(() => assert.equal(screen.getByRole('alert').textContent, expectAlert));
@@ -204,7 +210,7 @@ test('a failed delete does not reload the list once the session has changed', as
 
 test('a retry that finishes a failed run does not claim its count is the total', async () => {
   let calls = 0;
-  fakeServer(() => (++calls === 1 ? jsonResponse(500, { error: 'Stopped part-way.' }) : jsonResponse(200, { deletedCount: 3 })));
+  fakeServer(() => (++calls === 1 ? jsonResponse(500, { error: 'Stopped part-way.' }) : jsonResponse(200, { deletedCount: 3, deletedParts: ['recipes'] })));
   render(h(Harness));
   await confirmAndCapture('Stopped part-way.');
   fireEvent.click(confirmButton());
@@ -215,10 +221,11 @@ test('a retry that finishes a failed run does not claim its count is the total',
 test('a delete resent by the retry policy does not claim the last attempt\'s count is the total', async () => {
   let calls = 0;
   const requests = fakeServer(() =>
-    ++calls === 1 ? jsonResponse(503, { error: 'Busy.' }) : jsonResponse(200, { deletedCount: 1 })
+    ++calls === 1 ? jsonResponse(503, { error: 'Busy.' }) : jsonResponse(200, { deletedCount: 1, deletedParts: ['recipes'] })
   );
   render(h(Harness));
   fireEvent.click(screen.getByRole('button', { name: 'Open delete all' }));
+  tickRecipes();
   typeConfirmation('DELETE');
   fireEvent.click(confirmButton());
   await waitFor(() => assert.equal(screen.getByRole('status').textContent, 'Deleted all your recipes'));
@@ -235,7 +242,7 @@ test('the toast shows the count only for a whole run', () => {
 test('browser-preview mode empties the local list, and the samples do not come back on reload', async () => {
   const before = await loadRecipes('browser-local');
   assert.ok(before.recipes.length > 0, 'the preview starts with the samples');
-  const result = await deleteAllMyData('browser-local');
+  const result = await deleteAllMyData('browser-local', ['recipes']);
   assert.equal(result.deletedCount, before.recipes.length);
   assert.deepEqual((await loadRecipes('browser-local')).recipes, []);
 });
@@ -267,7 +274,7 @@ function GatedHarness({ writesInFlight }) {
     'div',
     null,
     h('button', { type: 'button', onClick: deleteAll.openDeleteAll }, 'Open delete all'),
-    h('button', { type: 'button', onClick: () => void deleteAll.handleDeleteAll('DELETE') }, 'Delete directly'),
+    h('button', { type: 'button', onClick: () => void deleteAll.handleDeleteAll('DELETE', ['recipes']) }, 'Delete directly'),
     h('p', { 'data-testid': 'recipe-count' }, String(recipes.length)),
     h(DeleteAllDataDialog, { state: deleteAll }),
     toast && h('div', { 'data-testid': 'toast' }, toast)
@@ -275,7 +282,7 @@ function GatedHarness({ writesInFlight }) {
 }
 
 test('delete is refused while a write is in flight, even by a caller that skips the dialog', async () => {
-  const requests = fakeServer(() => jsonResponse(200, { deletedCount: 1 }));
+  const requests = fakeServer(() => jsonResponse(200, { deletedCount: 1, deletedParts: ['recipes'] }));
   render(h(GatedHarness, { writesInFlight: true }));
   fireEvent.click(screen.getByRole('button', { name: 'Delete directly' }));
   // Give a sent request every chance to show up before checking that none was sent.
@@ -286,7 +293,7 @@ test('delete is refused while a write is in flight, even by a caller that skips 
 });
 
 test('delete is sent once the writes in flight have settled', async () => {
-  const requests = fakeServer(() => jsonResponse(200, { deletedCount: 1 }));
+  const requests = fakeServer(() => jsonResponse(200, { deletedCount: 1, deletedParts: ['recipes'] }));
   const { rerender } = render(h(GatedHarness, { writesInFlight: true }));
   fireEvent.click(screen.getByRole('button', { name: 'Delete directly' }));
   await new Promise((resolve) => setTimeout(resolve, 20));
@@ -301,9 +308,10 @@ test('delete is sent once the writes in flight have settled', async () => {
 });
 
 test('while a write is in flight the dialog\'s delete button is disabled and says it is waiting', async () => {
-  const requests = fakeServer(() => jsonResponse(200, { deletedCount: 1 }));
+  const requests = fakeServer(() => jsonResponse(200, { deletedCount: 1, deletedParts: ['recipes'] }));
   const { rerender } = render(h(GatedHarness, { writesInFlight: true }));
   fireEvent.click(screen.getByRole('button', { name: 'Open delete all' }));
+  tickRecipes();
   typeConfirmation('DELETE');
   assert.equal(confirmButton().disabled, true, 'disabled although DELETE is typed');
   assert.equal(screen.getByRole('status').textContent, WAITING_FOR_WRITES_MESSAGE);

@@ -105,8 +105,10 @@ export function shouldRetry({
   // throttled. One request can still answer 429 after doing work, and it is safe to resend:
   // DELETE /api/me/data deletes one recipe at a time and can be throttled part-way through; a
   // resend deletes what is left.
-  // The one unkeyed POST, the samples restore, writes a single batch as its last step, so its 429
-  // saved nothing. A 502/503/504 may arrive after the work was done.
+  // Of the unkeyed POSTs, the samples restore writes a single batch as its last step, so its 429
+  // saved nothing. Making a share link may have ended the earlier link before a 429; a resend makes
+  // a new one, and the first try's link was never returned to anyone.
+  // A 502/503/504 may arrive after the work was done.
   return status === 429 || safeToRepeat;
 }
 

@@ -18,7 +18,7 @@ interface SecurityModalProps {
   onRefreshToken: () => Promise<AuthSessionState | null>;
   onSessionUpdated: (session: AuthSessionState) => void;
   onSignOut: () => void;
-  /** Opens the delete-all-my-recipes confirmation. */
+  /** Opens the delete-my-data dialog. */
   onDeleteAllData: () => void;
 }
 
@@ -214,16 +214,16 @@ export function SecurityModal({
 
           <section className="security-card danger-zone">
             <h3>
-              <Trash2 size={16} className="inline-icon" /> Delete All My Recipes
+              <Trash2 size={16} className="inline-icon" /> Delete My Data
             </h3>
             <p className="muted-copy">
-              Permanently deletes every recipe in your account. This cannot be undone: export a
-              backup first if you may want them back.
+              Choose to delete your recipes, meal plan, shopping list, or all of them. This cannot be
+              undone.
             </p>
             <div>
               <button type="button" className="btn btn-danger-outline" onClick={onDeleteAllData}>
                 <Trash2 size={16} />
-                Delete All My Recipes…
+                Delete My Data…
               </button>
             </div>
           </section>

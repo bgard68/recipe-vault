@@ -95,7 +95,7 @@ function renderDeleteAll({ listLoading = false, sessionCurrent = true, fails = f
 
 test('delete-all sends nothing while the list is loading, even from a caller that skips the dialog', async () => {
   const { result, events } = renderDeleteAll({ listLoading: true });
-  await act(() => result.current.handleDeleteAll('DELETE'));
+  await act(() => result.current.handleDeleteAll('DELETE', ['recipes']));
   assert.deepEqual(events, []);
   assert.equal(result.current.waitingForLoad, true);
 });
@@ -103,12 +103,12 @@ test('delete-all sends nothing while the list is loading, even from a caller tha
 test('delete-all cancels the running load before it empties the list, and only when it succeeded', async (t) => {
   t.mock.method(console, 'error', noop);
   const done = renderDeleteAll();
-  await act(() => done.result.current.handleDeleteAll('DELETE'));
+  await act(() => done.result.current.handleDeleteAll('DELETE', ['recipes']));
   assert.deepEqual(done.events, ['delete', 'onDeleted', 'empty list', 'notify']);
 
   for (const options of [{ fails: true }, { sessionCurrent: false }]) {
     const { result, events } = renderDeleteAll(options);
-    await act(() => result.current.handleDeleteAll('DELETE'));
+    await act(() => result.current.handleDeleteAll('DELETE', ['recipes']));
     assert.deepEqual(events, ['delete'], JSON.stringify(options));
   }
 });

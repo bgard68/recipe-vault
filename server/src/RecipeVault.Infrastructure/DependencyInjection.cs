@@ -7,6 +7,8 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using RecipeVault.Application.Idempotency;
 using RecipeVault.Application.Recipes;
+using RecipeVault.Application.Sharing;
+using RecipeVault.Application.UserDocuments;
 using RecipeVault.Infrastructure.Cosmos;
 using RecipeVault.Infrastructure.LocalFile;
 using RecipeVault.Infrastructure.Samples;
@@ -16,12 +18,12 @@ namespace RecipeVault.Infrastructure;
 public static class DependencyInjection
 {
     /// <summary>
-    /// Registers the recipe store: Cosmos DB when <c>Cosmos:Endpoint</c> is set, otherwise the local
-    /// JSON file at <c>LocalStore:FilePath</c> (default <paramref name="defaultLocalStorePath"/>).
-    /// The choice is made when the store is first resolved, from the final configuration.
+    /// Registers the stores: Cosmos DB when <c>Cosmos:Endpoint</c> is set, otherwise the local JSON
+    /// file at <c>LocalStore:FilePath</c> (default <paramref name="defaultLocalStorePath"/>) and its
+    /// sidecars. The choice is made when a store is first resolved, from the final configuration.
     /// On Azure App Service (<see cref="AppServiceHost"/>) the local file is refused: resolving a
     /// store there without <c>Cosmos:Endpoint</c> throws <see cref="InvalidOperationException"/>
-    /// with <see cref="LocalStoreOnAppServiceMessage"/>, and Program resolves both stores at start-up
+    /// with <see cref="LocalStoreOnAppServiceMessage"/>, and Program resolves every store at start-up
     /// so the app fails to start instead of keeping recipes on the instance's disk.
     /// </summary>
     public static IServiceCollection AddInfrastructure(this IServiceCollection services, string defaultLocalStorePath)
@@ -54,6 +56,16 @@ public static class DependencyInjection
         services.AddSingleton<IIdempotencyStore>(sp => RecipesContainer(sp) is { } container
             ? new CosmosFailureTranslatingIdempotencyStore(new CosmosIdempotencyStore(container))
             : new LocalFileIdempotencyStore(LocalStorePath(sp, defaultLocalStorePath), sp.GetRequiredService<TimeProvider>()));
+
+        // Share records and the lookups from a link's hash: beside the recipes, as the key records are.
+        services.AddSingleton<IRecipeShareStore>(sp => RecipesContainer(sp) is { } container
+            ? new CosmosRecipeShareStore(container)
+            : new LocalFileRecipeShareStore(LocalStorePath(sp, defaultLocalStorePath), sp.GetRequiredService<TimeProvider>()));
+
+        // The meal plan and the shopping list too: in the same container, or in another sidecar.
+        services.AddSingleton<IUserDocumentStore>(sp => RecipesContainer(sp) is { } container
+            ? new CosmosUserDocumentStore(container)
+            : new LocalFileUserDocumentStore(LocalStorePath(sp, defaultLocalStorePath)));
 
         AddPagingAndErasure(services);
         return services;

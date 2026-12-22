@@ -1,6 +1,7 @@
 using System.Text.Json;
 using RecipeVault.Application.Idempotency;
 using RecipeVault.Application.Recipes;
+using RecipeVault.Application.Sharing;
 using RecipeVault.Domain.Recipes;
 using RecipeVault.WebApi.Auth;
 using RecipeVault.WebApi.Hosting;
@@ -133,8 +134,8 @@ internal static class RecipeEndpoints
         return ToResult(context, result, StatusCodes.Status200OK);
     }
 
-    /// <summary>As <see cref="UpdateAsync"/>: <c>If-Match: "tag"</c> makes it one conditional delete.</summary>
-    private static async Task<IResult> DeleteAsync(string id, HttpContext context, RecipeService recipes, CancellationToken cancellationToken)
+    /// <summary>As <see cref="UpdateAsync"/>: <c>If-Match: "tag"</c> makes it one conditional delete. Its sharing ends too.</summary>
+    private static async Task<IResult> DeleteAsync(string id, HttpContext context, RecipeDeletionService recipes, CancellationToken cancellationToken)
     {
         var user = ClientUser.SignedIn(context.User);
         var ifMatch = EntityTag.ParseIfMatch(context.Request.Headers.IfMatch);

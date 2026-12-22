@@ -80,8 +80,9 @@ With continuous backup the restore is **self-service**: no support request. It a
    ```
 
    Do **not** pass `--disable-ttl True`. The container's `defaultTtl: -1` expires only the
-   24-hour idempotency records; recipes have no `ttl`, so keeping TTL on deletes nothing that
-   matters, and turning it off would keep stale idempotency records for ever. (Microsoft warns
+   24-hour idempotency records and the one-hour lookups of shared links that were never finished;
+   recipes have no `ttl`, so keeping TTL on deletes nothing that matters, and turning it off would
+   keep both for ever. (Microsoft warns
    that a restore keeps TTL by default and that this can delete data: that applies to
    containers whose data carries a TTL, which RecipeVault's recipes do not.)
 3. **Wait** until the new account's status changes from *Creating* to *Online* (portal
@@ -154,13 +155,19 @@ Faster, but the app then runs on a billed account with no delete lock, outside w
    `--help` before running*).
 2. Set `Cosmos__Endpoint` on the web app to the restored account's document endpoint, for
    example with `az webapp config appsettings set`. Changing an app setting restarts the app.
-3. Check that `/api/health` answers with the header `X-Store-Check: ok` (the API reached the
-   restored database when it restarted), and sign in.
+3. Check that `/api/health` answers with the header `X-Store-Check: ok` (the API has reached the
+   restored database since it restarted), and sign in.
 
 **Re-running provisioning switches it back.** `infra/main.bicep` sets `Cosmos__Endpoint` to
 the account it deploys (the original one), so the next `provision-azure.ps1` or `setup-all.ps1`
 run points the API at the original account again. To go back on purpose, do exactly that, or
 set `Cosmos__Endpoint` back by hand, after copying any new data across.
+
+**Shared links come back too.** The restored account holds the sharing records as they were at the
+restore point, so a link its owner turned off since then works again (*reasoned from how links are
+stored, not tested*). If sharing is on, then before switching set `Sharing__Enabled` to `false` on the web app, and leave it
+off until you have decided what to do about those links
+([settings](setup.md#shared-links-settings-and-takedown)).
 
 Delete the restored account once you no longer need it; it is billed every hour it exists.
 
@@ -248,8 +255,10 @@ What to do depends on whether the file has to change (`src/utils/importMessage.t
    `SELECT * FROM c WHERE c.userId = "<user id>" AND NOT IS_DEFINED(c.docType)`, and save the
    results as a JSON array. The user id is the token's `oid` claim (or `sub`); see
    [ARCHITECTURE.md](ARCHITECTURE.md#when-an-account-is-compromised). The `docType` filter
-   leaves out the samples marker and idempotency records, which have a `docType`; recipe
-   documents have none ([DATABASE.md](DATABASE.md#recipe)). Other fields in the results
+   leaves out the other documents (the samples marker, idempotency records, meal plan, shopping
+   list and share records), which have a `docType`; recipe
+   documents have none ([DATABASE.md](DATABASE.md#recipe)). This route does not bring back the meal
+   plan, the shopping list or shared links. Other fields in the results
    (`id`, `userId`, `_rid`, `_etag`, `createdAt` and the like) can stay in the file: the API
    reads only the recipe's own input fields from each entry (`RecipeInputMapper.cs`) and saves
    under the signed-in user (`RecipeDrafts.ForImport`). Imported recipes get new ids and new

@@ -2,9 +2,11 @@
 // browser's localStorage under the preview user's id. recipesApi.ts picks one by storage mode.
 import { INITIAL_RECIPES } from '../data/seedRecipes';
 import type { Recipe, RecipeInput } from '../types/recipe';
+import { checkedParts, type DataPart } from '../utils/deleteParts';
 import { ApiError, isDomException } from '../utils/errors';
 import { makeId } from '../utils/format';
 import { getCurrentSession } from './authSessionStore';
+import { openMealPlan, openShoppingList } from './kitchenApi';
 import { sanitizeRecipe } from './recipeSanitize';
 import type { DeleteAllResult, VersionedRecipes } from './recipeResults';
 import type { VersionedRecipe } from './retriedConflict';
@@ -128,11 +130,15 @@ export function localRestoreSampleRecipes(mode: SampleRestoreMode): SampleRestor
 }
 
 /**
- * Deletes every recipe of the current preview user. An empty list is stored, not the key
- * removed: a missing key means "first visit" and would bring the samples back.
+ * Deletes the chosen parts of the current preview user's data. For the recipes an empty list is
+ * stored, not the key removed: a missing key means "first visit" and would bring the samples back.
  */
-export function localDeleteAllMyData(): DeleteAllResult {
+export function localDeleteAllMyData(parts: readonly DataPart[]): DeleteAllResult {
+  const chosen = checkedParts(parts);
   const userId = currentLocalUserId();
+  if (chosen.includes('mealPlan')) openMealPlan('browser-local', userId).forget();
+  if (chosen.includes('shoppingList')) openShoppingList('browser-local', userId).forget();
+  if (!chosen.includes('recipes')) return { deletedCount: 0 };
   const deletedCount = readLocalRecipes(userId).length;
   writeLocalRecipes(userId, []);
   return { deletedCount };

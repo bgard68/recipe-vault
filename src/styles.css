@@ -161,6 +161,14 @@ button {
   white-space: nowrap;
 }
 
+.alert-banner.demo-bar {
+  align-items: center;
+  justify-content: center;
+  /* It spans the window, so only its top edge is drawn. */
+  border-width: 1px 0 0;
+  border-radius: 0;
+}
+
 /* Buttons */
 .btn {
   display: inline-flex;
@@ -283,6 +291,11 @@ button {
   flex: 1;
 }
 
+/* Only a programmatic focus target, after a change of view. */
+.main-content:focus {
+  outline: none;
+}
+
 .hero-bar {
   display: flex;
   flex-wrap: wrap;
@@ -337,6 +350,11 @@ button {
 .search-input:focus {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+/* The app has its own clear button; the browser's would be a second one while the box has focus. */
+.search-input::-webkit-search-cancel-button {
+  display: none;
 }
 
 .search-clear {
@@ -551,7 +569,10 @@ button {
 }
 
 .recipe-card-title {
+  min-width: 0;
   margin: 0;
+  /* A very long word breaks, instead of running out of the card. */
+  overflow-wrap: anywhere;
   font-family: var(--font-display);
   font-size: 1.12rem;
   font-weight: 600;
@@ -757,6 +778,16 @@ button {
   gap: 4px;
 }
 
+/* The recipe window's header: every action as a button, or on a phone the rest in a menu. */
+.narrow-only {
+  display: none;
+}
+
+.detail-header .header-badges {
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+
 .detail-scroll,
 .form-scroll {
   overflow-y: auto;
@@ -798,6 +829,13 @@ button {
   display: block;
 }
 
+/* A very long word or address breaks, instead of making the window scroll sideways. */
+.detail-title,
+.detail-description,
+.detail-columns {
+  overflow-wrap: anywhere;
+}
+
 .detail-title {
   margin: 0;
   font-family: var(--font-display);
@@ -829,6 +867,12 @@ button {
   font-size: 0.88rem;
 }
 
+/* A long email in the account window stays inside its box. */
+.stat-box > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .stat-label {
   display: block;
   font-size: 0.72rem;
@@ -844,13 +888,20 @@ button {
 }
 
 .scaler-btn {
-  width: 22px;
-  height: 22px;
+  width: 28px;
+  height: 28px;
   border-radius: 50%;
   border: 1px solid var(--border);
   background: var(--surface);
   display: grid;
   place-items: center;
+}
+
+.detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
 }
 
 .detail-rating-row {
@@ -1142,6 +1193,38 @@ button {
   align-items: center;
 }
 
+/* The row just moved. Two names for one animation, so that a second move of the same row starts it
+   again. The spread colours a margin around the row without moving anything. */
+.ingredient-edit-row[data-moved] {
+  border-radius: var(--radius-sm);
+  animation: moved-row-odd 1.6s ease-out;
+}
+
+.ingredient-edit-row[data-moved='even'] {
+  animation-name: moved-row-even;
+}
+
+@keyframes moved-row-odd {
+  from {
+    background: var(--accent-soft);
+    box-shadow: 0 0 0 4px var(--accent-soft);
+  }
+}
+
+@keyframes moved-row-even {
+  from {
+    background: var(--accent-soft);
+    box-shadow: 0 0 0 4px var(--accent-soft);
+  }
+}
+
+/* Still highlighted, but without the fade. */
+@media (prefers-reduced-motion: reduce) {
+  .ingredient-edit-row[data-moved] {
+    animation-timing-function: step-end;
+  }
+}
+
 /* Holds the .sr-only move message, which would otherwise make the dialog's backdrop scroll. */
 .ingredient-list {
   position: relative;
@@ -1192,13 +1275,25 @@ button {
   left: 50%;
   transform: translateX(-50%);
   z-index: 60;
+  width: max-content;
+  max-width: calc(100vw - 32px);
   padding: 10px 20px;
   border-radius: 999px;
   background: var(--text);
   color: var(--bg);
   font-size: 0.88rem;
   font-weight: 600;
+  text-align: center;
+  overflow-wrap: anywhere;
   box-shadow: var(--shadow-md);
+  /* Only text: on a phone it lies over the buttons of an open window, which must still work. */
+  pointer-events: none;
+}
+
+/* Not display: none: a live region has to be there before its text, to be announced. */
+.toast:empty {
+  padding: 0;
+  box-shadow: none;
 }
 
 /* Responsive */
@@ -1216,9 +1311,7 @@ button {
   }
   /* The demo bar: text left, Sign in right */
   .top-nav .alert-banner {
-    padding: 0 16px;
-    border-width: 1px 0 0;
-    border-radius: 0;
+    padding: 6px 16px;
   }
   .top-nav .alert-banner > span {
     flex: 1;
@@ -1239,6 +1332,22 @@ button {
   }
   .modal-actions {
     flex-wrap: wrap;
+  }
+  .detail-header .modal-actions {
+    flex-wrap: nowrap;
+    flex-shrink: 0;
+  }
+  .wide-only {
+    display: none;
+  }
+  .narrow-only {
+    display: block;
+  }
+  .detail-actions .btn {
+    width: 100%;
+  }
+  .toast {
+    border-radius: var(--radius-md);
   }
   .detail-columns {
     grid-template-columns: minmax(0, 1fr);
@@ -1293,10 +1402,49 @@ button {
   }
   .icon-btn,
   .fav-btn,
-  .star-btn {
+  .star-btn,
+  .scaler-btn {
     flex-shrink: 0;
     width: 44px;
     height: 44px;
+  }
+  /* The two 44px buttons and the number take the whole box, which can be 128px wide. */
+  .stat-servings {
+    justify-content: center;
+    padding-inline: 4px;
+    text-align: center;
+  }
+  .stat-servings > svg {
+    display: none;
+  }
+  .stat-servings .scaler-controls {
+    gap: 4px;
+  }
+}
+
+@media (max-width: 560px) {
+  /* Quantity and unit on one line, then the ingredient. The row's buttons sit beside it, or wrap
+     below it when they would leave the name less than 140px. */
+  .ingredient-edit-row {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .ingredient-edit-row input {
+    flex: 1 1 40%;
+    min-width: 0;
+  }
+  .ingredient-edit-row input[name='ingredientItem'] {
+    flex-basis: 140px;
+  }
+  /* A row is two or three lines here, so a line shows where the next ingredient starts. */
+  .ingredient-edit-row + .ingredient-edit-row {
+    margin-top: 6px;
+    padding-top: 14px;
+    border-top: 1px solid var(--border);
+  }
+  /* Rounded, the line above the row would bend at its ends. */
+  .ingredient-edit-row[data-moved] {
+    border-radius: 0;
   }
 }
 
@@ -1320,20 +1468,6 @@ button {
   }
   .nav-actions .btn-primary {
     flex: 1 1 100%;
-  }
-
-  /* Quantity and unit on one line, then the ingredient. The row's buttons sit beside it, or wrap
-     below it when they would leave the name less than 140px. */
-  .ingredient-edit-row {
-    display: flex;
-    flex-wrap: wrap;
-  }
-  .ingredient-edit-row input {
-    flex: 1 1 40%;
-    min-width: 0;
-  }
-  .ingredient-edit-row input[name='ingredientItem'] {
-    flex-basis: 140px;
   }
 }
 

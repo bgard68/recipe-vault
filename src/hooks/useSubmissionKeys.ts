@@ -28,7 +28,7 @@ export function useSubmissionKeys() {
     keys.current.delete(stableStringify([slot, input]));
   };
 
-  /** Forgets every key, as after "delete all my recipes". */
+  /** Forgets every key, as after all recipes were deleted. */
   const reset = () => {
     keys.current.clear();
   };

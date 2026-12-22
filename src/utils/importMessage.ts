@@ -30,6 +30,7 @@ export const IMPORT_AGAIN_HINT =
   'The file still holds the rest: import it again unchanged, before reloading this page, and nothing is added twice.';
 
 const NAMED_TITLES = 3;
+const LISTED_PLACES = 10;
 const MAX_TITLE_LENGTH = 40;
 
 const plural = (count: number) => (count === 1 ? 'recipe' : 'recipes');
@@ -69,11 +70,18 @@ function reasonFor({ error, chunk }: NonNullable<ImportOutcome['failure']>): str
   );
 }
 
-/** Names the first few by title and the others by place, so the user can find every one. */
+/**
+ * Names the first few by title and the next ones by place, so the user can find them, and counts
+ * the rest. Sorted here: those the API found too large come after the ones too large to send.
+ */
 function tooLargeNote(tooLarge: ImportEntry[]): string {
-  const named = tooLarge.slice(0, NAMED_TITLES).map((e) => `"${shortTitle(e.title)}"`).join(', ');
-  const others = tooLarge.slice(NAMED_TITLES);
-  const more = others.length > 0 ? ` and ${others.length} more (${others.map(placeOf).join(', ')})` : '';
+  const inFileOrder = [...tooLarge].sort((a, b) => a.position - b.position);
+  const named = inFileOrder.slice(0, NAMED_TITLES).map((e) => `"${shortTitle(e.title)}"`).join(', ');
+  const others = inFileOrder.slice(NAMED_TITLES);
+  const places = others.slice(0, LISTED_PLACES).map(placeOf).join(', ');
+  const unlisted = others.length - LISTED_PLACES;
+  const rest = unlisted > 0 ? `, and ${unlisted} further on in the file` : '';
+  const more = others.length > 0 ? ` and ${others.length} more (${places}${rest})` : '';
   return `Too large to import: ${named}${more}.`;
 }
 

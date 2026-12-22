@@ -17,7 +17,8 @@ name: Keep API warm
 #     monthly allowance - widen the interval there.
 #   - Each ping uses some of the F1 daily CPU quota; a health ping is cheap, but it is not free.
 #   - It doubles as a free outage alert: when the API stays down or unhealthy through every
-#     retry (about 3-4 minutes, long enough for an F1 cold start), the run FAILS, and GitHub
+#     retry (about 90 seconds when it answers fast, up to 5.5 minutes when every
+#     try runs into its 60 s limit), the run FAILS, and GitHub
 #     notifies (by email, per that person's notification settings) whoever created this
 #     workflow, last changed its cron line, or last re-enabled it, per GitHub docs ("Notifications
 #     for workflow runs"). One slow cold start does not fail it.
@@ -75,5 +76,5 @@ jobs:
             echo "  attempt $i/4: $problem"
             [ "$i" -lt 4 ] && sleep 30
           done
-          echo "::error::$url was not healthy after 4 attempts over about 4 minutes: $problem."
+          echo "::error::$url was not healthy after 4 attempts: $problem."
           exit 1

@@ -46,6 +46,8 @@ export default defineConfig({
       env: {
         RECIPE_VAULT_E2E_API_URL: API_URL,
         RECIPE_VAULT_E2E_DATA_DIR: path.join(os.tmpdir(), 'recipe-vault-e2e'),
+        // Sharing is on only when the API has an address for reports (sharing.spec.ts checks it).
+        Sharing__ReportEmail: 'report@example.com',
       },
     },
     {

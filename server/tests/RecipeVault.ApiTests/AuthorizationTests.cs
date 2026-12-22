@@ -27,14 +27,14 @@ public sealed class AuthorizationTests : IDisposable
     public void Dispose() => _api.Dispose();
 
     [Fact]
-    public async Task Every_endpoint_but_health_and_auth_status_requires_a_signed_in_user()
+    public async Task Every_endpoint_but_health_auth_status_and_opening_a_shared_link_requires_a_signed_in_user()
     {
         var endpoints = _api.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>().ToList();
         var provider = _api.Services.GetRequiredService<IAuthorizationPolicyProvider>();
         Assert.Same(AuthorizationSetup.SignedInUserPolicy, await provider.GetFallbackPolicyAsync());
 
         var anonymous = endpoints.Where(e => e.Metadata.GetMetadata<IAllowAnonymous>() is not null).ToList();
-        Assert.Equal(["/api/auth/status", "/api/health"], anonymous.Select(e => e.RoutePattern.RawText).Order());
+        Assert.Equal(["/api/auth/status", "/api/health", "/api/shared"], anonymous.Select(e => e.RoutePattern.RawText).Order());
 
         var protectedEndpoints = endpoints.Except(anonymous).ToList();
         Assert.Contains(protectedEndpoints, e => e.RoutePattern.RawText == "/api/auth/me");
@@ -46,13 +46,20 @@ public sealed class AuthorizationTests : IDisposable
             [
                 "DELETE /api/me/data",
                 "DELETE /api/recipes/{id}",
+                "DELETE /api/recipes/{id}/share",
                 "GET /api/auth/me",
+                "GET /api/meal-plan",
                 "GET /api/recipes/",
                 "GET /api/recipes/{id}",
+                "GET /api/recipes/{id}/share",
+                "GET /api/shopping-list",
                 "POST /api/recipes/",
                 "POST /api/recipes/import",
                 "POST /api/recipes/samples/restore",
+                "POST /api/recipes/{id}/share",
+                "PUT /api/meal-plan",
                 "PUT /api/recipes/{id}",
+                "PUT /api/shopping-list",
             ],
             protectedEndpoints.Select(Route).Order(StringComparer.Ordinal));
         foreach (var endpoint in protectedEndpoints)

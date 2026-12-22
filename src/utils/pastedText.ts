@@ -138,6 +138,13 @@ function stripTags(text: string, perLine: boolean): string {
       kept.push('<');
       continue;
     }
+    // '<!-->' and '<!--->' are whole comments: a browser shows what follows them.
+    const empty = /^!---?>/.exec(text.slice(position, position + 5));
+    if (empty) {
+      kept.push(TAG_MARK);
+      position += empty[0].length;
+      continue;
+    }
     if (text.startsWith('!--', position)) {
       const end = commentEnd(position + 3);
       if (end >= 0) {
@@ -199,6 +206,11 @@ export function cleanLines(raw: string): string[] {
 /** The lines of a JSON-LD field. When it is HTML, a raw line break in it is only a space. */
 export function cleanFieldLines(raw: string): string[] {
   return splitLines(toPlainText(BLOCK_TAG_HINT.test(raw) ? raw.replace(/[\r\n]/g, ' ') : raw));
+}
+
+/** The lines that markup alone makes in a text; a raw line break is a space. */
+export function cleanMarkupLines(raw: string): string[] {
+  return splitLines(toPlainText(raw.replace(LINE_BREAKS, ' ').replace(/\n/g, ' ')));
 }
 
 /** At most `max` code units, never ending in half a character. */

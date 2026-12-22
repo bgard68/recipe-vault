@@ -4,6 +4,7 @@ using Azure.Identity;
 using RecipeVault.Application.Account;
 using RecipeVault.Application.Idempotency;
 using RecipeVault.Application.Recipes;
+using RecipeVault.Application.UserDocuments;
 using RecipeVault.Infrastructure;
 using RecipeVault.WebApi.Auth;
 using RecipeVault.WebApi.Endpoints;
@@ -22,6 +23,10 @@ builder.Services.AddSingleton<RecipeService>();
 builder.Services.AddSingleton<IdempotentRecipeService>();
 builder.Services.AddSingleton<RecipePageService>();
 builder.Services.AddSingleton<UserDataService>();
+builder.Services.AddRecipeVaultSharing();
+builder.Services.AddSingleton(UserDocumentKinds.MealPlan);
+builder.Services.AddSingleton(UserDocumentKinds.ShoppingList);
+builder.Services.AddSingleton(typeof(UserDocumentService<,>));
 builder.Services.AddInfrastructure(Path.Combine(builder.Environment.ContentRootPath, ".data", "recipes.json"));
 
 builder.Services.AddRecipeVaultAuthentication();
@@ -38,11 +43,11 @@ builder.Services.ConfigureHttpJsonOptions(json =>
 
 var app = builder.Build();
 
-// Chooses the recipe and Idempotency-Key stores now rather than on the first request, so a
-// hosted instance without Cosmos DB configured fails to start (AddInfrastructure refuses the
-// local file on App Service) instead of looking healthy until someone saves a recipe. Built through
-// the Application's services, which hold both stores: WebApi never takes a store port itself
-// (ApplicationPortArchitectureTests).
+// Chooses the stores (recipes, Idempotency-Key records, share links, meal plan and shopping list)
+// now rather than on the first request, so a hosted instance without Cosmos DB configured fails to
+// start (AddInfrastructure refuses the local file on App Service) instead of looking healthy until
+// someone saves a recipe. Built through the Application's services, which between them hold every
+// store: WebApi never takes a store port itself (ApplicationPortArchitectureTests).
 app.Services.GetRequiredService<IdempotentRecipeService>();
 app.Services.GetRequiredService<RecipePageService>();
 app.Services.GetRequiredService<UserDataService>();
@@ -59,7 +64,7 @@ app.UseRecipeVaultExceptionHandler();
 // JSON responses compressed when the caller asks (see CompressionSetup, including why BREACH
 // does not apply). Inside the exception handler, which then writes its generic 500 uncompressed;
 // ahead of everything else that writes a body, the rate limiter's 429 included.
-app.UseResponseCompression();
+app.UseRecipeVaultCompression();
 
 // API responses are per-user data: never stored by browsers or shared caches.
 app.Use((context, next) =>
@@ -94,7 +99,9 @@ app.UseAuthorization();
 
 app.MapHealthAndAuthEndpoints();
 app.MapRecipeEndpoints();
+app.MapSharingEndpoints();
 app.MapAccountEndpoints();
+app.MapKitchenEndpoints();
 
 app.Run();
 

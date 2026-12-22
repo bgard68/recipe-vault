@@ -44,10 +44,25 @@ async function wakeApiInBackground(): Promise<void> {
 }
 
 /** `storage` is null when it is not known yet: signing in with Entra finds it out. */
-export async function initializeAuth(): Promise<{
+interface StartUp {
   session: AuthSessionState | null;
   storage: StorageMode | null;
-}> {
+}
+
+let startingUp: Promise<StartUp> | null = null;
+
+/**
+ * A call during a start-up joins it. React's StrictMode makes two in development, and each of them
+ * would start a session: the one the app dropped could end the one on screen by finishing last.
+ */
+export async function initializeAuth(): Promise<StartUp> {
+  startingUp ??= startUp().finally(() => {
+    startingUp = null;
+  });
+  return startingUp;
+}
+
+async function startUp(): Promise<StartUp> {
   if (isEntraFrontendConfigured) {
     const account = await findSignedInAccount();
     if (!account) {

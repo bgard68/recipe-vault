@@ -1,6 +1,7 @@
 // The recipe API over HTTP: every call goes through authenticatedFetch (bearer token, retry
 // policy, one refresh on a 401). recipesApi.ts picks this or recipesLocal.ts by storage mode.
 import type { Recipe, RecipeInput } from '../types/recipe';
+import { isExactly, type DataPart } from '../utils/deleteParts';
 import { isAlreadyGone } from '../utils/errors';
 import { API_BASE_URL } from './apiBaseUrl';
 import { API_WAKE_BUDGET_MS } from './apiWakeup';
@@ -145,20 +146,25 @@ export async function httpRestoreSampleRecipes(
 }
 
 /**
- * DELETE /api/me/data: every recipe of the signed-in user. The count is reported only when it is
- * the whole run: after a resend (a timeout, a dropped answer, a 429 or 503 part-way) the server's
- * count is only what the last attempt deleted, so it is reported as unknown.
+ * DELETE /api/me/data: the chosen parts of the signed-in user's data. The count, of recipes, is
+ * reported only when it is the whole run: after a resend (a timeout, a dropped answer, a 429 or
+ * 503 part-way) the server's count is only what the last attempt deleted, so it is reported as
+ * unknown. Resolves only when the answer names exactly the chosen parts as deleted, so callers may
+ * empty those on screen; any other answer is an error.
  */
-export async function httpDeleteAllMyData(): Promise<DeleteAllResult> {
-  const { url, init, options } = deleteAllMyDataRequest(API_BASE_URL);
+export async function httpDeleteAllMyData(parts: readonly DataPart[]): Promise<DeleteAllResult> {
+  const { url, init, options } = deleteAllMyDataRequest(API_BASE_URL, parts);
   let resent = false;
-  const result = await fetchJson<{ deletedCount?: unknown }>(url, init, {
+  const result = await fetchJson<{ deletedCount?: unknown; deletedParts?: unknown }>(url, init, {
     ...options,
     onResend: (failed) => {
       resent = true;
       options.onResend?.(failed);
     },
   });
+  if (!isExactly(parts, result.deletedParts)) {
+    throw new Error('The recipe service did not confirm what was deleted. Reload the page and check what is left.');
+  }
   // Untrusted input: a count that is not a whole number is reported as unknown, not shown.
   const count = result.deletedCount;
   const valid = typeof count === 'number' && Number.isSafeInteger(count) && count >= 0;

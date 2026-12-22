@@ -2,7 +2,7 @@
 
 [Back to the main README](../README.md)
 
-**1,559 tests** across nine suites, run in CI on every change to code, tests or CI's own workflow.
+**2,483 tests** across nine suites, run in CI on every change to code, tests or CI's own workflow.
 Tests are the specification: a failing test means the code is wrong until shown otherwise, and
 no test is weakened, skipped or moved out of a blocking check without the owner's approval.
 
@@ -10,11 +10,11 @@ no test is weakened, skipped or moved out of a blocking check without the owner'
 
 | Suite | Framework | Tests run | Needs | What it covers |
 | --- | --- | --- | --- | --- |
-| `server/tests/RecipeVault.UnitTests` | xUnit | 370 | nothing | Domain rules, the service layer, the local file store, idempotency, failure mapping, architecture rules, the Cosmos DB indexing policy covering every query |
-| `server/tests/RecipeVault.ApiTests` | xUnit, ASP.NET Core test host | 440 | nothing | Every endpoint over HTTP: auth, Entra tokens, conditional requests, idempotency keys, limits, request bodies, rate limiting, errors, CORS, the start-up store check |
-| `server/tests/RecipeVault.CosmosTests` | xUnit | 103 | Cosmos DB emulator (Docker) | The Cosmos DB store against the real emulator: contract, versions, limits, idempotency, sample seeding, the cap's count charge, paging, deleting all of a user's data |
-| `test/*.test.mjs` | Node test runner | 569 | nothing | Web app: API client, sign-in, retries, timeouts, idempotency keys, import, conflicts, hooks, components, accessibility, architecture rules |
-| `e2e/recipes.spec.ts` | Playwright (Chromium) | 10 | nothing (starts its own API and site) | The real UI against the real API, end to end |
+| `server/tests/RecipeVault.UnitTests` | xUnit | 525 | nothing | Domain rules, the service layer, sharing, the local file store, idempotency, failure mapping, architecture rules, the Cosmos DB indexing policy covering every query |
+| `server/tests/RecipeVault.ApiTests` | xUnit, ASP.NET Core test host | 598 | nothing | Every endpoint over HTTP: auth, Entra tokens, conditional requests, idempotency keys, the meal plan and shopping list, shared links, choosing what to delete, limits, request bodies, rate limiting, errors, CORS, the start-up store check |
+| `server/tests/RecipeVault.CosmosTests` | xUnit | 127 | Cosmos DB emulator (Docker) | The Cosmos DB store against the real emulator: contract, versions, limits, idempotency, sample seeding, the cap's count charge, paging, deleting all of a user's data, the meal plan and shopping list, shared links |
+| `test/*.test.mjs` | Node test runner | 1,148 | nothing | Web app: API client, sign-in, retries, timeouts, idempotency keys, import, conflicts, the meal plan, the shopping list, sharing, scaling amounts, hooks, components, accessibility, architecture rules |
+| `e2e/*.spec.ts` | Playwright (Chromium) | 18 | nothing (starts its own API and sites) | The real UI against the real API, end to end |
 | `scripts/test_deploy_targets.py` | Python unittest | 12 | Python | Which part of the app a push deploys (`scripts/deploy-targets.py`) |
 | `scripts/test_deploy_guard.py` | Python unittest | 16 | Python, git | That a deploy never replaces newer code that already succeeded (`scripts/deploy-guard.py`) |
 | `scripts/test_trx_only_connection_errors.py` | Python unittest | 31 | Python | That a Cosmos DB test batch is retried only for an emulator fault (`scripts/trx-only-connection-errors.py`) |
@@ -23,7 +23,7 @@ no test is weakened, skipped or moved out of a blocking check without the owner'
 Counts are the tests each suite ran locally on 2026-12-22, except the Cosmos DB suite: its count is
 taken from the source, not from a local run, and CI runs it (see [In CI](#in-ci)). A test with
 several inputs counts once per input when it runs, but `dotnet test --list-tests` lists some of
-those tests once, so it shows fewer (342 and 432 for the first two).
+those tests once, so it shows fewer (497 and 590 for the first two).
 
 ## Run them
 
@@ -33,7 +33,7 @@ those tests once, so it shows fewer (342 and 432 for the first two).
 | Web tests | `npm test` |
 | Lint (zero warnings) | `npm run lint` |
 | Type-check | `npm run typecheck` |
-| End to end | `npx playwright install chromium` once, then `npm run test:e2e` |
+| End to end | `npx playwright install chromium` once, then `npm run test:e2e`; one file: `npx playwright test e2e/kitchen.spec.ts` |
 | Cosmos DB tests | see [setup](setup.md#run-the-cosmos-db-tests) |
 
 The Cosmos DB tests are not in `server/RecipeVault.slnx`, so the normal run needs no emulator.
@@ -50,6 +50,8 @@ never read as a pass.
 | Limits | `RecipeLimitTests`, `RecipeBatchLimitTests` |
 | Service | `RecipeServiceTests`, `RecipeServiceConditionalTests`, `RecipeServiceConcurrencyTests`, `RecipeServiceSampleTests`, `RecipeSearchTests` |
 | Idempotency | `IdempotencyKeyTests`, `IdempotentRecipeServiceTests`, `LocalFileIdempotencyTests` |
+| Meal plan and shopping list | `KitchenBuilderTests` (the rules), `InMemoryUserDocumentStoreContractTests`, `LocalFileUserDocumentStoreTests`, `CosmosUserDocumentTests` (which store the app registers, and the reserved ids; no emulator) |
+| Sharing | `RecipeSharingServiceTests`; `RecipeSharingFailureTests` (making, ending and deleting stopped at each store call and repeated, and two requests at once); `InMemoryRecipeShareStoreContractTests`, `LocalFileRecipeShareStoreTests`, `CosmosShareReservedIdTests` (no emulator) |
 | Store contract | `InMemoryRecipeRepositoryContractTests`, `LocalFileRecipeRepositoryContractTests` |
 | Local file store | `LocalFileRecipeRepositoryTests`, `LocalFileVersionsAndCountTests` |
 | Cosmos DB failure mapping (no emulator) | `CosmosStoreFailuresTests`, `CosmosBatchExceptionTests`, `CosmosClientOptionsFactoryTests` |
@@ -58,13 +60,16 @@ never read as a pass.
 
 ### API tests (`RecipeVault.ApiTests`)
 
-The whole API runs in-process over HTTP, with an in-memory store (`LocalFileStoreEndpointTests` uses
-the real local file store).
+The whole API runs in-process over HTTP, with an in-memory store (`LocalFileStoreEndpointTests` and
+`LocalFileKitchenTests` use the real local file store).
 
 | Area | Classes |
 | --- | --- |
 | Sign-in | `AuthBypassTests`, `AuthorizationTests`, `EntraJwtTests` |
 | Endpoints | `RecipeEndpointTests`, `SampleRecipeEndpointTests`, `LocalFileStoreEndpointTests` |
+| Meal plan and shopping list | `KitchenEndpointTests` (saving only over the version read, limits, one user's documents kept from another), `LocalFileKitchenTests` |
+| Sharing | `SharingEndpointTests` (the same answer for every link that does not work, only the listed fields shown, the token in no log), `SharingSettingsTests` (the report address, the pause and the two rate limits) |
+| Deleting data | `DeleteChosenDataTests` (exactly the chosen parts, and nothing without the right confirmation) |
 | Concurrency | `ConditionalRequestTests`, `ETagsInListTests` |
 | Idempotency | `IdempotencyKeyTests`, `KeyLeftPendingTests` (a saved create or import answers 201 even if its key could not be marked completed) |
 | Limits and input | `RecipeLimitEndpointTests`, `BodyLimitTests`, `JsonBodyBufferTests`, `LargeRecipeUpdateTests`, `NonFiniteNumberTests`, `JsonContentTypeTests` (415), `InvalidTextBodyTests` (text that is not valid Unicode) |
@@ -82,6 +87,8 @@ the real local file store).
 | `CosmosCountChargeTests` (the cap's count, in RU) | 1 |
 | `CosmosRecipePagesTests` (the paged list and its continuation tokens) | 20 |
 | `CosmosPagingAndErasureContractTests` (paging and delete-all, the same contract as the other stores) | 17 |
+| `CosmosUserDocumentTests` (the meal plan and shopping list store, with the same contract as the other stores) | 8 |
+| `CosmosRecipeShareTests` (share records and lookups, with the same contract as the other stores, and the lookup's expiry) | 16 |
 
 Each run creates its own database (`rv-tests-<guid>`) and deletes it afterwards.
 
@@ -123,14 +130,70 @@ The demo, pasting a recipe, and the legal pages:
 | `ingredientOrder` | Moving an ingredient up or down: the row keeps its values, id and focus, the new position is announced, and the order shown is the order saved |
 | `demoWording` | The delete-all and restore-samples dialogs speak of the demo in the demo, and keep their wording for a signed-in user |
 | `legalPages` | `privacy.html` and `terms.html` have no scripts or inline styles, load only their own stylesheet, hold no email address and are part of the build |
+| `parsePastedRecipeEmail` | A recipe pasted from an email: greetings and sign-offs are not taken for the title or a step |
+| `quickPasteIngredients` | The form's quick paste list: an amount is read whole or left in the item as written |
+
+The meal plan, the shopping list, sharing and deleting data:
+
+| File | What it checks |
+| --- | --- |
+| `kitchenApi` | Reading and saving with a version, which saves may outlive the page, an unusable answer is an error and not an empty document, and browser-only storage |
+| `userDocument` | Syncing: one save at a time, conflicts, lost answers, a full list or plan after a conflict, retries, a 401 with something unsaved, leaving the page, sign-out, and a delete while something is being saved |
+| `mealPlan`, `mealPlanView` | Days and weeks in any time zone and across clock changes, and making room in a full plan; planning, changing and removing a recipe, focus and messages |
+| `shoppingList`, `shoppingAmounts`, `shoppingListView` | Which items are added up and how a total is written, an amount that is not certain is not added up, applying a change twice; the view's rows, focus, copying and printing |
+| `scaleIngredient`, `scaleRange`, `ingredientChecklist` | Amounts, ranges and second measures at other servings, and that an amount that cannot be scaled safely is left as written and said so |
+| `kitchenWiring` | The real app: adding and planning from a recipe's window, messages, dialogs, and signing out with something unsaved |
+| `appViews` | Switching between Recipes, Meal plan and Shopping list: focus, and each document loaded only when needed |
+| `shareRecipe` | The Share dialog: a link is shown once, and after a lost answer it does not claim that sharing is on or off without knowing |
+| `sharedRecipePage` | The page a link opens: the token only in the request body, nothing stored, no sign-in code loaded, hostile values shown as text, the photo only after a click, and the report email |
+| `deleteChoices`, `earlierWrites` | Exactly the chosen parts are deleted, and a recipe write from an earlier session of the same user is waited for |
+
+Recipe cards, the recipe window and other small parts:
+
+| File | What it checks |
+| --- | --- |
+| `recipeDetailHeader` | The buttons of the recipe window and its More menu on phones, with keyboard and focus |
+| `savedRecipeVisible` | A new recipe that the search or filters would hide is shown, and the message says how |
+| `movedRowHighlight` | The ingredient row moved last is marked |
+| `photoFallback` | A photo that does not load looks like no photo, and a changed link is tried again |
+| `importMessageTooLarge` | The import message names the recipes that were too large and stays short |
+| `favicon` | The tab icon is served, holds nothing active and is allowed by the content policy |
 
 ### End to end (`e2e/`)
 
 Playwright drives Chromium against the real API (local file store, in a temp folder) and the
-real Vite site. The ten journeys: samples shown; create, edit and delete, each surviving a
+real Vite site. Tests run one at a time, each from the same starting data, and a failed test is not
+tried again.
+
+`recipes.spec.ts`: samples shown; create, edit and delete, each surviving a
 reload; clearing the photo and source links; favourite and rating saved; search by title and by
 tag; importing a JSON file; restoring a deleted sample; and a save from a stale page not
 overwriting a newer edit.
+
+`kitchen.spec.ts`:
+
+- a recipe planned from its window, changed and removed, each surviving a reload;
+- ingredients added for the chosen servings, the same thing from two recipes shown as one row, ticked
+  off and cleared;
+- a planned week added to the shopping list, without the next week;
+- the demo: planner and list kept over a reload, no sharing, no API call.
+
+`sharing.spec.ts`:
+
+- a shared link opened by someone who is not signed in: nothing private on the page or in the API's
+  answers, the photo only after a click, the report email, and the link dead after it is turned off or
+  replaced, or its recipe is deleted;
+- the link's token in no request address or referrer, and no Microsoft host contacted by the shared page.
+
+`deleteData.spec.ts`: deleting only the shopping list, only the recipes, and everything.
+
+`narrowScreen.spec.ts`: nothing scrolling sideways on a 320-pixel-wide screen.
+
+`playwright.config.ts` starts the API with a made-up report address, because sharing is off without
+one, and `e2e/start-api.mjs` raises the shared-link rate limits. In every file but `recipes.spec.ts`
+the browser's clock is set to a fixed day, and photos are answered by the test
+(`e2e/kitchenFixtures.ts`). The demo and Microsoft checks need a site with sign-in configured, so they
+start a second Vite server on port 5184 with a made-up tenant; nobody signs in to it.
 
 ## Architecture tests
 
@@ -159,7 +222,7 @@ Each rule is also run against code that breaks it, to prove the check can fail.
 | Frontend | lint, web tests, type-check, build, and a check that the production bundle has no test path | Yes |
 | API | build (warnings are errors) and the unit and API tests | Yes |
 | Browser E2E | Playwright | Yes; gates both deploys |
-| Cosmos DB, blocking | 101 emulator tests in five batches, each a job of its own with a fresh emulator, side by side; a batch that failed only from an emulator fault (a dropped connection, a thrown 408 timeout, or a crash Docker reports) runs once more. Each job first runs the 31 tests of that retry rule and the tests of the batch split (`scripts/test_cosmos_batches.py`). One required check, `API Cosmos DB tests (emulator, blocking)`, combines the five results | Yes; gates Deploy API |
+| Cosmos DB, blocking | 125 emulator tests in five batches, each a job of its own with a fresh emulator, side by side; a batch that failed only from an emulator fault (a dropped connection, a thrown 408 timeout, or a crash Docker reports) runs once more. Each job first runs the 31 tests of that retry rule and the tests of the batch split (`scripts/test_cosmos_batches.py`). One required check, `API Cosmos DB tests (emulator, blocking)`, combines the five results | Yes; gates Deploy API |
 | Cosmos DB, large batch | the 2 `EmulatorLargeBatch` tests | No: reports only |
 | Decide what to deploy | the tests of the deploy rule (`scripts/test_deploy_targets.py`) and of the stale-deploy guard (`scripts/test_deploy_guard.py`), then, on `main`, which part to deploy | Yes |
 
@@ -184,7 +247,10 @@ with the shellcheck and pyflakes in its image checking every `run:` step. Any fi
 - **Real Entra sign-in.** API tests sign their own tokens with a test key and check every
   validation rule; the web tests use a fake MSAL client; the end-to-end tests use the local
   sign-in bypass. Signing in through Microsoft is checked by hand after setup.
-- **The demo and pasting a recipe in a real browser.** The web tests cover both; the Playwright
-  tests do not. The demo needs Entra settings, which that run does not have.
+- **Pasting a recipe, and most of the demo, in a real browser.** The web tests cover both. The Playwright
+  tests do not paste, and use the demo only for the meal plan, the shopping list and deleting the list.
+- **Leaving the page with an unsaved change in a real browser.** The web tests check when the app asks
+  the browser to keep the user on the page and which saves are sent with `keepalive`, not what a browser
+  then does.
 - **Browsers other than Chromium.**
 - **Code coverage** is not measured or gated.

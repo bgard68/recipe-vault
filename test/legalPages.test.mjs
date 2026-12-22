@@ -47,10 +47,10 @@ for (const page of ['privacy.html', 'terms.html']) {
     assert.ok(doc.querySelector('a[href="/"]'), 'no link back to the app');
   });
 
-  test(`${page} links only to the app, the other page and the public issues page`, () => {
+  test(`${page} links only to the app, its demo, the other page and the public issues page`, () => {
     const other = page === 'privacy.html' ? '/terms.html' : '/privacy.html';
     const links = new Set([...parse(page).querySelectorAll('a')].map((a) => a.getAttribute('href')));
-    assert.deepEqual([...links].sort(), ['/', other, 'https://github.com/bgard68/recipe-vault/issues'].sort());
+    assert.deepEqual([...links].sort(), ['/', '/?demo', other, 'https://github.com/bgard68/recipe-vault/issues'].sort());
   });
 
   test(`${page} publishes no email address`, () => {

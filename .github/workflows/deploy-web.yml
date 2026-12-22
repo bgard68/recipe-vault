@@ -129,10 +129,11 @@ jobs:
           skip_api_build: true
 
       # Fails the job unless the live site serves THIS build's app shell: the page answers 200
-      # with the root element and the same hashed script that dist/index.html names, and that
-      # script answers 200. Retries cover the time the new content takes to go live. The URL is
-      # the deploy action's own output (the site's public address, not a secret); nothing
-      # secret is printed.
+      # with the root element and the same hashed script that dist/index.html names, every script
+      # of the build answers 200 (the app loads in parts, so index.html does not name them all),
+      # and the privacy and terms pages are this build's. Retries cover the time the new content
+      # takes to go live. The URL is the deploy action's own output (the site's public address,
+      # not a secret); nothing secret is printed.
       - name: Smoke check the live site
         env:
           SITE_URL: ${{ steps.swa.outputs.static_web_app_url }}
@@ -146,15 +147,34 @@ jobs:
           script="$(sed -nE 's#.*src="(/assets/[A-Za-z0-9._-]+\.js)".*#\1#p' dist/index.html | head -n 1)"
           test -n "$script" || { echo "::error::dist/index.html names no /assets/*.js script"; exit 1; }
           page="$(mktemp)"
+          # Says what is missing and returns 1 unless every script and both legal pages are live.
+          rest_is_live() {
+            local file path code line
+            for file in dist/assets/*.js; do
+              path="${file#dist}"
+              code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 "$site$path") || code="curl-error"
+              [ "$code" = "200" ] || { echo "  page ok, script $path answered $code"; return 1; }
+            done
+            for path in /privacy.html /terms.html; do
+              code=$(curl -sS -o "$page" -w '%{http_code}' --max-time 20 "$site$path") || code="curl-error"
+              # A missing page is answered with the app shell and 200, so the text is checked too.
+              for line in '<h1>' 'class="effective"'; do
+                line="$(grep -F -m 1 "$line" "dist$path")" || { echo "  dist$path has no such line"; return 1; }
+                if [ "$code" != "200" ] || ! grep -qF "$line" "$page"; then
+                  echo "  $path answered $code, or is not this build's page"
+                  return 1
+                fi
+              done
+            done
+          }
           for i in $(seq 1 12); do
             code=$(curl -sS -o "$page" -w '%{http_code}' --max-time 20 "$site/") || code="curl-error"
             if [ "$code" = "200" ] && grep -q '<div id="root"></div>' "$page" && grep -qF "src=\"$script\"" "$page"; then
-              asset=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 "$site$script") || asset="curl-error"
-              if [ "$asset" = "200" ]; then
-                echo "Live: $site serves this build's app shell ($script)."
+              if rest_is_live; then
+                echo "Live: $site serves this build's app shell ($script), its other scripts and the legal pages."
                 exit 0
               fi
-              echo "  page ok, script $script answered $asset (attempt $i/12)"
+              echo "  not complete yet (attempt $i/12)"
             else
               echo "  page answered $code, or not yet this build's app shell (attempt $i/12)"
             fi

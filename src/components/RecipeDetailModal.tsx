@@ -21,6 +21,13 @@ interface RecipeDetailModalProps {
   onDelete: (recipe: Recipe) => Promise<void>;
   onToggleFavorite: (recipe: Recipe) => void;
   onRate: (recipe: Recipe, rating: number) => void;
+  /** Left out where a recipe cannot be shared. */
+  onShare?: (recipe: Recipe) => void;
+  /** Both get the servings chosen here, not the recipe's own. */
+  onAddToShoppingList?: (recipe: Recipe, servings: number) => void;
+  onPlan?: (recipe: Recipe, servings: number) => void;
+  /** The shopping list is still loading. */
+  addToListDisabled?: boolean;
 }
 
 /**
@@ -37,6 +44,10 @@ export function RecipeDetailModal({
   onDelete,
   onToggleFavorite,
   onRate,
+  onShare,
+  onAddToShoppingList,
+  onPlan,
+  addToListDisabled,
 }: RecipeDetailModalProps) {
   const [servings, setServings] = useState(recipe.servings);
   const panelRef = useRef<HTMLDivElement | null>(null);
@@ -75,6 +86,7 @@ export function RecipeDetailModal({
           onEdit={onEdit}
           onDuplicate={onDuplicate}
           onToggleFavorite={onToggleFavorite}
+          onShare={onShare}
         />
 
         <div className="detail-scroll">
@@ -83,6 +95,9 @@ export function RecipeDetailModal({
             servings={servings}
             setServings={setServings}
             onRate={onRate}
+            onAddToShoppingList={onAddToShoppingList && (() => onAddToShoppingList(recipe, servings))}
+            addToListDisabled={addToListDisabled}
+            onPlan={onPlan && (() => onPlan(recipe, servings))}
           />
 
           <div className="detail-columns">

@@ -118,7 +118,8 @@ function pickBackup() {
 /** Opens the delete-all dialog and types the confirmation. */
 function openDeleteAll() {
   fireEvent.click(button('Account'));
-  fireEvent.click(button(/Delete All My Recipes/));
+  fireEvent.click(button(/Delete My Data/));
+  fireEvent.click(screen.getByRole('checkbox', { name: /^Recipes/ }));
   fireEvent.change(document.querySelector('input[name="confirmDeleteAll"]'), { target: { value: 'DELETE' } });
 }
 
@@ -130,17 +131,29 @@ test('a load started while delete-all runs is dropped when it succeeds, and so a
   await answer(failed, json(500, { error: 'Down.' }));
 
   openDeleteAll();
-  await waitFor(() => assert.equal(button('Delete all my recipes').disabled, false));
-  fireEvent.click(button('Delete all my recipes'));
+  await waitFor(() => assert.equal(button('Delete recipes').disabled, false));
+  fireEvent.click(button('Delete recipes'));
   const deletion = await nextRequest('DELETE');
   fireEvent.click(button('Try again'));
   const load = await nextRequest('GET');
-  await answer(deletion, json(200, { deletedCount: 1 }));
+  await answer(deletion, json(200, { deletedCount: 1, deletedParts: ['recipes'] }));
   assert.equal(load.signal.aborted, true);
   assert.ok(screen.getByText('No recipes found'), 'no longer loading');
 
   pickBackup();
   assert.notEqual((await nextRequest('POST')).key, failed.key);
+});
+
+test('after a failed load the delete dialog gives no recipe count, not "(0)"', async () => {
+  render(h(App));
+  const recipesLabel = () => document.querySelector('input[name="delete-recipes"]').closest('label').textContent;
+  await answer(await nextRequest('GET'), json(500, { error: 'Down.' }));
+  openDeleteAll();
+  assert.equal(recipesLabel(), 'Recipes');
+  // The recipes are still there, and are counted once they are loaded.
+  fireEvent.click(button('Try again'));
+  await answer(await nextRequest('GET'), listAnswer());
+  assert.equal(recipesLabel(), 'Recipes (1)');
 });
 
 test('after a failed load, "Try again" waits for an import still running', async () => {
@@ -157,7 +170,7 @@ test('delete-all waits for the list to load', async () => {
   render(h(App));
   await answer(await nextRequest('GET'), listAnswer());
   openDeleteAll();
-  const confirm = () => button('Delete all my recipes');
+  const confirm = () => button('Delete recipes');
 
   // A delete that fails part-way reloads the list; the next try waits for that load.
   fireEvent.click(confirm());
@@ -169,7 +182,7 @@ test('delete-all waits for the list to load', async () => {
   assert.equal(confirm().disabled, false);
 
   fireEvent.click(confirm());
-  await answer(await nextRequest('DELETE'), json(200, { deletedCount: 1 }));
+  await answer(await nextRequest('DELETE'), json(200, { deletedCount: 1, deletedParts: ['recipes'] }));
   // A boolean, not the element: a failing assert on a happy-dom element inspects its whole graph.
   assert.equal(screen.queryByRole('dialog') === null, true);
   assert.ok(screen.getByText('No recipes found'));

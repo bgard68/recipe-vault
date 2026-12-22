@@ -5,9 +5,11 @@ import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { useState } from 'react';
+import { setCurrentSession } from '../src/api/authSessionStore.ts';
 import { RecipeVersions } from '../src/api/recipeVersions.ts';
 import { replaceApiDependenciesForTests } from '../src/api/recipesApi.ts';
 import { useRestoreSamples } from '../src/hooks/useRestoreSamples.ts';
+import { hasUnansweredWrite } from '../src/utils/writesInFlight.ts';
 
 let restoreApi = () => undefined;
 
@@ -87,6 +89,31 @@ test('a second call while a restore is in flight sends nothing, even in the same
   });
   assert.equal(result.current.restoringSamples, false);
   assert.deepEqual(notes, ['All sample recipes are already there']);
+});
+
+test("an unanswered restore counts as its user's write after the session has ended, until it is answered", async () => {
+  let answer;
+  fakeServer(() => new Promise((resolve) => (answer = resolve)));
+  try {
+    setCurrentSession({ userId: 'alice', provider: 'entra-external-id', storage: 'cosmos' });
+    const { result } = renderRestore();
+    let done;
+    await act(async () => {
+      done = result.current.handleRestoreSamples('missing');
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    setCurrentSession(null);
+    assert.equal(hasUnansweredWrite('alice'), true);
+    assert.equal(hasUnansweredWrite('bob'), false);
+
+    await act(async () => {
+      answer(jsonResponse(NOTHING_RESTORED));
+      await done;
+    });
+    assert.equal(hasUnansweredWrite('alice'), false);
+  } finally {
+    setCurrentSession(null);
+  }
 });
 
 test('once a restore has finished, the next one is sent', async () => {

@@ -1,0 +1,44 @@
+/* The "More actions" button and its menu (MoreActionsMenu.tsx). Which width shows it is up to the
+   header it is in: .narrow-only in styles.css. */
+.more-menu {
+  position: relative;
+}
+
+.more-menu-list {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 5;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-md);
+}
+
+.more-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 0 14px 0 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font-size: 0.92rem;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.more-menu-item:hover:not(:disabled),
+.more-menu-item:focus {
+  background: var(--surface-muted);
+}
+
+.more-menu-item:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}

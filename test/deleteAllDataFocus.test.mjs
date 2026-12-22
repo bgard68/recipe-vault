@@ -1,6 +1,6 @@
-// Focus around "Delete all my recipes", wired as App.tsx wires it: the header's Account button
-// opens the Security dialog, whose "Delete All My Recipes…" button closes it and opens the
-// delete-all dialog in the same update. The confirmation box takes focus on open, and on close
+// Focus around "Delete My Data", wired as App.tsx wires it: the header's Account button opens the
+// Security dialog, whose "Delete My Data…" button closes it and opens the delete dialog in the
+// same update. The first checkbox takes focus on open, and on close
 // focus goes back to the Account button, not to <body> (the button that opened the dialog is
 // gone by then, removed with the Security dialog).
 import './support/dom.mjs';
@@ -66,16 +66,16 @@ function openDeleteAllFromSecurity() {
   const account = screen.getByRole('button', { name: 'Account' });
   account.focus();
   fireEvent.click(account);
-  const handover = screen.getByRole('button', { name: /Delete All My Recipes…/ });
+  const handover = screen.getByRole('button', { name: /Delete My Data…/ });
   handover.focus();
   fireEvent.click(handover);
   return account;
 }
 
-test('the delete-all dialog opens with focus in the confirmation box', () => {
+test('the delete-all dialog opens with focus on the first checkbox', () => {
   openDeleteAllFromSecurity();
   assert.equal(screen.queryByRole('dialog', { name: /Account & Security/ }), null, 'the Security dialog closed');
-  assert.equal(focused(), describe(screen.getByRole('textbox')));
+  assert.equal(focused(), describe(screen.getByRole('checkbox', { name: 'Everything' })));
 });
 
 test('cancelling the delete-all dialog returns focus to the Account button, not to the page', () => {

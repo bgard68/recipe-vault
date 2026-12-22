@@ -17,10 +17,12 @@ namespace RecipeVault.WebApi.Hosting;
 /// into a response next to a secret, can recover the secret from the compressed sizes. Neither
 /// half holds here. The API is signed in with a bearer token that the frontend's own script puts
 /// in the <c>Authorization</c> header: there are no cookies or other ambient credentials, so a
-/// request from another site is anonymous and gets back nothing of the victim's. And no response
-/// carries a secret (no token, key or CSRF value); a user's recipes and profile are returned only
-/// to that same signed-in user. If a cookie-authenticated endpoint, or a response that echoes a
-/// token, is ever added, it must be excluded from compression (or this reasoning revisited).</para>
+/// request from another site is anonymous and gets back nothing of the victim's. And no compressed
+/// response carries a secret: a user's recipes and profile are returned only to that same signed-in
+/// user, and the one response that does hold a secret, a new shared link's token, is marked
+/// <see cref="UncompressedResponse"/> and left out. Opening a shared link returns the recipe, never
+/// the token. If a cookie-authenticated endpoint, or another response with a secret, is ever added,
+/// it must be left out the same way (or this reasoning revisited).</para>
 ///
 /// <para>Only <c>application/json</c> is compressed: it is all the API returns.</para>
 /// </summary>
@@ -39,4 +41,17 @@ internal static class CompressionSetup
         services.Configure<GzipCompressionProviderOptions>(o => o.Level = CompressionLevel.Fastest);
         return services;
     }
+
+    /// <summary>
+    /// The compression middleware, skipped for an endpoint marked <see cref="UncompressedResponse"/>.
+    /// Skipped as a whole rather than through <c>IHttpsCompressionFeature</c>, which only counts for a
+    /// request the app itself received over HTTPS: on App Service the front end ends the HTTPS.
+    /// </summary>
+    public static IApplicationBuilder UseRecipeVaultCompression(this IApplicationBuilder app) =>
+        app.UseWhen(
+            context => context.GetEndpoint()?.Metadata.GetMetadata<UncompressedResponse>() is null,
+            branch => branch.UseResponseCompression());
 }
+
+/// <summary>Endpoint metadata: this endpoint's response holds a secret and is never compressed.</summary>
+internal sealed record UncompressedResponse;

@@ -1,0 +1,255 @@
+/* The shopping list. Used in a shop, one-handed on a phone: every control is at least 44px. */
+.shopping {
+  position: relative;
+  max-width: 720px;
+  margin: 0 auto;
+}
+
+/* The browser draws the checkboxes: dark ones on the dark theme. */
+[data-theme='dark'] .shopping {
+  color-scheme: dark;
+}
+
+.shopping .btn,
+.shopping .icon-btn {
+  min-height: 44px;
+}
+
+.shopping .icon-btn {
+  flex-shrink: 0;
+  width: 44px;
+}
+
+.shopping .btn:focus-visible,
+.shopping .icon-btn:focus-visible,
+.shopping input:focus-visible {
+  outline: 3px solid var(--accent-hover);
+  outline-offset: 2px;
+}
+
+/* Only a place to put focus when the control that had it is gone. */
+.shopping .hero-title:focus {
+  outline: none;
+}
+
+.shopping-header,
+.shopping-group-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.shopping-header {
+  margin-bottom: 18px;
+}
+
+.shopping-actions,
+.shopping-edit-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.shopping-problem {
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16px;
+  font-size: 0.92rem;
+  overflow-wrap: anywhere;
+}
+
+.shopping-body {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.shopping-add {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 20px;
+}
+
+.shopping-add label {
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.shopping-add-row {
+  display: flex;
+  gap: 8px;
+}
+
+/* 16px: iOS zooms the page in on a focused field with smaller text. */
+.shopping-add input,
+.shopping-edit input {
+  width: 100%;
+  min-width: 0;
+  min-height: 48px;
+  padding: 10px 14px;
+  border: 1px solid var(--text-muted);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  font-size: 16px;
+}
+
+.shopping-add input {
+  flex: 1;
+}
+
+.shopping-add input::placeholder {
+  color: var(--text-muted);
+  opacity: 1;
+}
+
+.shopping-add-row .btn {
+  flex-shrink: 0;
+}
+
+.shopping-group {
+  margin: 0;
+  padding: 10px 0;
+  font-family: var(--font-display);
+  font-size: 1.15rem;
+}
+
+.shopping-group-row {
+  margin-top: 22px;
+  margin-bottom: 8px;
+}
+
+.shopping-lines {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+
+.shopping-line {
+  display: flex;
+  align-items: center;
+  padding-right: 4px;
+}
+
+.shopping-line + .shopping-line {
+  border-top: 1px solid var(--border);
+}
+
+.shopping-check {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  min-height: 56px;
+  padding: 10px 6px 10px 14px;
+  cursor: pointer;
+}
+
+.shopping-check input {
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  accent-color: var(--sage);
+}
+
+.shopping-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.shopping-name {
+  font-size: 1.05rem;
+}
+
+.shopping-sources {
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+
+.shopping-line.is-checked .shopping-name {
+  color: var(--text-muted);
+  text-decoration: line-through;
+}
+
+.shopping-edit {
+  display: grid;
+  flex: 1;
+  /* The amount can be in two parts: '1 1/2 cups + 2 tbsp'. */
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 10px;
+  min-width: 0;
+  padding: 14px 10px 14px 14px;
+}
+
+.shopping-edit-item,
+.shopping-edit .form-error,
+.shopping-edit-buttons {
+  grid-column: 1 / -1;
+}
+
+.shopping-all-done {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.shopping-clear {
+  margin-top: 28px;
+}
+
+@media print {
+  /* The app's page area is hidden in print, for the recipe window. This page is its own print. */
+  .main-content.no-print:has(.shopping) {
+    display: block !important;
+  }
+
+  .shopping {
+    max-width: none;
+  }
+
+  /* Else the browser draws every checkbox as a solid dark square on the paper. */
+  [data-theme='dark'] .shopping {
+    color-scheme: light;
+  }
+
+  .shopping-lines {
+    border: 0;
+    background: none;
+  }
+
+  .shopping-line {
+    break-inside: avoid;
+  }
+
+  .shopping-check {
+    min-height: 0;
+    padding: 6px 0;
+  }
+
+  .shopping-sources {
+    color: #444;
+  }
+
+  /* A line that is being edited: its fields as plain boxes, in the dark theme too. */
+  .shopping .shopping-edit .field input {
+    border-color: #767676;
+    background: #fff;
+    box-shadow: none;
+    outline: none;
+  }
+
+  .shopping-edit .form-error,
+  .shopping-edit .shopping-edit-buttons {
+    display: none;
+  }
+}

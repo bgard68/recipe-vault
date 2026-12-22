@@ -2,6 +2,7 @@
 // in browser-preview mode, to this browser's localStorage (recipesLocal.ts); this module only
 // picks one by storage mode, so the hooks see one interface either way.
 import type { Recipe, RecipeInput, StorageMode } from '../types/recipe';
+import type { DataPart } from '../utils/deleteParts';
 import type { DeleteAllResult, LoadResult, VersionedRecipe, VersionedRecipes } from './recipeResults';
 import {
   httpCreateRecipe,
@@ -116,9 +117,10 @@ export async function restoreSampleRecipes(
 }
 
 /**
- * Deletes every recipe of the signed-in user. Cannot be undone. Browser-preview mode empties
- * that user's local list (the samples do not come back on their own).
+ * Deletes the chosen parts of the signed-in user's data, and rejects when none is chosen. Cannot
+ * be undone. Browser-preview mode deletes them from that user's local storage (the sample recipes
+ * do not come back on their own).
  */
-export async function deleteAllMyData(storage: StorageMode): Promise<DeleteAllResult> {
-  return storage === 'browser-local' ? localDeleteAllMyData() : await httpDeleteAllMyData();
+export async function deleteAllMyData(storage: StorageMode, parts: readonly DataPart[]): Promise<DeleteAllResult> {
+  return storage === 'browser-local' ? localDeleteAllMyData(parts) : await httpDeleteAllMyData(parts);
 }

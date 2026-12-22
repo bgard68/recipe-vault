@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Security.Claims;
+using RecipeVault.Application.Sharing;
 using RecipeVault.Domain.Recipes;
 
 namespace RecipeVault.WebApi.Auth;
@@ -34,6 +35,13 @@ public sealed record ClientUser(
         if (userId is null)
         {
             // EntraJwtBearer refuses such tokens already; never treat an id-less principal as a user.
+            return Anonymous;
+        }
+
+        if (ShareLookup.IsPartitionName(userId))
+        {
+            // The user id names the partition every request reads and writes, and this one would name
+            // a shared link's lookup. Entra gives out no such id; refused in case it ever did.
             return Anonymous;
         }
 

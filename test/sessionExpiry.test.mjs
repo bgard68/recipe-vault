@@ -16,6 +16,8 @@ import { account, fakeMsal, tokenResult } from './support/fakeMsal.mjs';
 
 const ALICE = account('alice');
 const BOB = account('bob');
+const EXPIRED =
+  'Your session expired. Please sign in again. On a shared computer, your Microsoft account may still be signed in.';
 
 const recipe = (id, title) => ({
   id,
@@ -116,9 +118,10 @@ async function signInAs(who, ...recipes) {
 /** Leaves a delete-all waiting for its answer; its failure is what reloads the list. */
 async function startDeleteAll() {
   click('Account');
-  click(/Delete All My Recipes/);
+  click(/Delete My Data/);
+  fireEvent.click(screen.getByRole('checkbox', { name: /^Recipes/ }));
   fireEvent.change(document.querySelector('input[name="confirmDeleteAll"]'), { target: { value: 'DELETE' } });
-  click('Delete all my recipes');
+  click('Delete recipes');
   return await nextRequest('DELETE');
 }
 
@@ -152,19 +155,19 @@ const LEFT_OPEN = {
       await waitFor(() => assert.ok(screen.getByText('Alice only')));
     },
   },
-  'the delete-all dialog': { heading: /Delete all my recipes/, open: async () => undefined, keepsDeleteAll: true },
+  'the delete-all dialog': { heading: /Delete my data/, open: async () => undefined, keepsDeleteAll: true },
 };
 
 const ENDINGS = {
   'the session expired': async ({ heading, keepsDeleteAll }, deletion) => {
     await answer(deletion, json(500, { error: 'Alice only' }));
     const reload = await nextRequest('GET');
-    if (!keepsDeleteAll) click('Close delete all recipes');
+    if (!keepsDeleteAll) click('Close delete my data');
     assert.ok(openDialogs().some((name) => heading.test(name)), openDialogs().join());
     // The API client renews the token and asks once more before it gives up on the session.
     await answer(reload, json(401, { error: 'Unauthorized' }));
     await answer(await nextRequest('GET'), json(401, { error: 'Unauthorized' }));
-    const message = await screen.findByText('Your session expired. Please sign in again.');
+    const message = await screen.findByText(EXPIRED);
     assert.equal(message.closest('[role="alert"]') !== null, true, 'the message is announced');
     assert.ok(button(/Sign In \/ Create Account/));
   },
@@ -221,8 +224,8 @@ test("the next person's restore and delete-all dialogs open without the first on
   assert.equal(screen.queryByText('Alice only') === null, true);
   click('Close restore sample recipes');
   click('Account');
-  click(/Delete All My Recipes/);
-  assert.deepEqual(openDialogs(), ['Delete all my recipes']);
+  click(/Delete My Data/);
+  assert.deepEqual(openDialogs(), ['Delete my data']);
   assert.equal(screen.queryByText('Alice only') === null, true);
 });
 
@@ -268,7 +271,7 @@ async function expireWhile(running) {
 }
 function assertStillExpired() {
   assert.ok(button(/Sign In \/ Create Account/));
-  assert.ok(screen.getByText('Your session expired. Please sign in again.'));
+  assert.ok(screen.getByText(EXPIRED));
   assert.equal(getCurrentSession(), null);
   // The refusal of a stopped request says "You signed out", which is not what happened.
   assert.doesNotMatch(document.body.textContent, /You signed out/);

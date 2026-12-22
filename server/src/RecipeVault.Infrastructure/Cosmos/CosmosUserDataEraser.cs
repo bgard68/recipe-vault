@@ -20,7 +20,7 @@ public sealed class CosmosUserDataEraser(Container container) : IRecipeEraser, I
     public Task<int> DeleteAllRecipesAsync(string userId, CancellationToken cancellationToken) =>
         CosmosStoreFailures.GuardAsync(async () =>
         {
-            // Recipes have no docType; the marker and key records do.
+            // Recipes have no docType; every other kind of document does.
             var query = new QueryDefinition("SELECT VALUE c.id FROM c WHERE c.userId = @userId AND NOT IS_DEFINED(c.docType)")
                 .WithParameter("@userId", userId);
             var ids = await IdsAsync(query, userId, cancellationToken);

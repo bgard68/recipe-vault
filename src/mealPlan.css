@@ -1,0 +1,238 @@
+/* The meal plan: the week, its days and its dialogs. Variables and shared classes: styles.css. */
+.meal-plan-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.meal-plan-nav,
+.meal-plan-actions,
+.meal-plan-shopping {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.meal-plan-problem {
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.meal-plan > .meal-plan-problem {
+  margin-bottom: 16px;
+}
+
+/* Keeps its height, so the days do not jump when a message comes or goes. */
+.meal-plan-messages {
+  min-height: 1.5em;
+  margin: 10px 0;
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.meal-plan-messages p {
+  margin: 0;
+}
+
+.meal-plan-empty {
+  margin: 0 0 16px;
+  color: var(--text-muted);
+}
+
+.meal-days,
+.meal-entries,
+.meal-plan-choices {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+/* Stacked, one day under the other, until seven columns fit. */
+.meal-days {
+  display: grid;
+  gap: 12px;
+}
+
+.meal-day {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+
+.meal-day.is-today {
+  border-color: var(--sage);
+  box-shadow: inset 0 0 0 1px var(--sage);
+}
+
+.meal-day-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.meal-day-date {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.meal-entries {
+  display: grid;
+  gap: 8px;
+}
+
+.meal-entry {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  padding: 10px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-muted);
+}
+
+.meal-entry-title {
+  max-width: 100%;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.meal-entry-deleted {
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.meal-entry-actions {
+  display: flex;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.meal-entry .icon-btn:hover {
+  background: var(--border);
+}
+
+.meal-day-add {
+  align-self: flex-start;
+}
+
+.meal-plan-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* The browser draws the date field's calendar button: a light one on the dark theme. */
+[data-theme='dark'] .meal-plan-form {
+  color-scheme: dark;
+}
+
+.meal-plan-recipe-name {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.meal-plan-list-label {
+  margin: 0 0 4px;
+  font-weight: 600;
+}
+
+.meal-plan-summary {
+  margin: 0;
+  padding-left: 20px;
+  overflow-wrap: anywhere;
+}
+
+.meal-plan-choices {
+  display: grid;
+  gap: 6px;
+}
+
+.meal-plan-choice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  text-align: left;
+}
+
+.meal-plan-choice:hover {
+  background: var(--surface-muted);
+}
+
+.meal-plan-choice > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.meal-plan-choice > .muted-small {
+  flex-shrink: 0;
+}
+
+@media (max-width: 720px) {
+  .meal-entry-title {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}
+
+/* While the days are stacked, a recipe's buttons go beside it, not on a row of their own. */
+@media (max-width: 1099px) {
+  .meal-entry {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 8px;
+    align-items: center;
+  }
+  .meal-entry > * {
+    grid-column: 1;
+    justify-self: start;
+  }
+  .meal-entry > .meal-entry-actions {
+    grid-column: 2;
+    grid-row: 1 / span 3;
+    margin-top: 0;
+  }
+}
+
+@media (max-width: 480px) {
+  .meal-plan-nav {
+    flex-wrap: nowrap;
+    width: 100%;
+  }
+  .meal-plan-nav .btn {
+    flex: 1 1 auto;
+    padding-inline: 8px;
+    white-space: nowrap;
+  }
+}
+
+@media (min-width: 1100px) {
+  .meal-days {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .meal-day {
+    padding: 12px 10px;
+  }
+}

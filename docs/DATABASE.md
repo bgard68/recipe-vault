@@ -15,25 +15,28 @@ pass the same contract tests. For why Cosmos DB was chosen, see
 | Throughput cap | 1,000 RU/s across the whole account (`totalThroughputLimit`), the free tier's allowance | `infra/main.bicep` |
 | Database | `RecipeVaultDb`, 400 RU/s shared throughput | `infra/main.bicep`, `CosmosOptions.cs` |
 | Container | `Recipes` | same |
-| Partition key | `/userId` (one logical partition per user) | `infra/main.bicep` |
+| Partition key | `/userId` (one logical partition per user, and a small one per shared link) | `infra/main.bicep` |
 | Consistency | Session | `infra/main.bicep` |
 | Backup | Continuous, 7-day point-in-time restore | `infra/main.bicep` |
 | Delete protection | `CanNotDelete` lock on the account | `infra/main.bicep` |
 | Access | Cosmos DB RBAC (Built-in Data Contributor) for the API's managed identity | `infra/main.bicep` |
 | Client | Cosmos .NET SDK, no ORM | `server/src/RecipeVault.Infrastructure/Cosmos` |
 
-## One container, three kinds of document
+## One container, six kinds of document
 
-Everything a user owns lives in one logical partition, keyed by their user id. That keeps every
-read and write for a user inside one partition, and lets an import or a restore be one
-transactional batch.
+What a user owns lives in one logical partition, keyed by their user id. That lets an import or a
+restore be one transactional batch. The exception is the [lookup of a shared link](#share-lookup),
+which has a partition of its own, because whoever opens the link has no user id to look under.
 
 ```mermaid
 erDiagram
     USER ||--o{ RECIPE : owns
     USER ||--o| SAMPLES_MARKER : "has at most one"
     USER ||--o{ IDEMPOTENCY_RECORD : "has, for 24 hours"
+    USER ||--o{ USER_DOCUMENT : "has at most one of each kind"
     RECIPE ||--o{ INGREDIENT : contains
+    RECIPE ||--o| SHARE_RECORD : "has while shared"
+    SHARE_RECORD ||--o| SHARE_LOOKUP : "names by hash"
 
     RECIPE {
         string id PK
@@ -63,10 +66,32 @@ erDiagram
         int ttl "86400"
         string status "pending or completed"
     }
+    USER_DOCUMENT {
+        string id "userdoc-meal-plan or userdoc-shopping-list"
+        string userId "partition key"
+        string docType "user-document"
+        object content "the whole plan or list"
+    }
+    SHARE_RECORD {
+        string id "share- + SHA-256 of the recipe id"
+        string userId "partition key"
+        string docType "share"
+        string recipeId
+        string tokenHash
+        string recipeCreatedAt
+    }
+    SHARE_LOOKUP {
+        string id "share-lookup"
+        string userId "partition key: share: + token hash"
+        string docType "share-lookup"
+        string ownerId
+        string recipeId
+        int ttl "3600, only while pending"
+    }
 ```
 
-A recipe has no `docType`; the other two kinds do. Recipe queries filter on
-`NOT IS_DEFINED(c.docType)`, so markers and idempotency records never show up as recipes.
+A recipe has no `docType`; the other kinds do. Recipe queries filter on
+`NOT IS_DEFINED(c.docType)`, so the other documents do not show up as recipes.
 
 ### Recipe
 
@@ -117,20 +142,101 @@ status, createdAt, updatedAt, responseStatus?, recipeIds? }`
   store could not take that last write after the recipes were saved. A `pending` record older
   than 60 seconds is treated as abandoned.
 - `ttl` of 86,400 seconds makes Cosmos DB delete the record after 24 hours. The container has
-  `defaultTtl: -1`, which turns expiry on without expiring anything else.
+  `defaultTtl: -1`, which turns expiry on only for documents with a `ttl` of their own: these records,
+  and the [lookup of a shared link](#share-lookup) that is not finished yet. The other documents do not
+  expire.
 
 See [ARCHITECTURE.md](ARCHITECTURE.md#idempotency) for how the records are used.
 
+### Meal plan and shopping list
+
+One document of each kind per user, read and replaced whole. The ids are fixed, so of two first
+saves at the same moment one wins. Rules: `KitchenRules.cs`, `MealPlanBuilder.cs` and
+`ShoppingListBuilder.cs` in `server/src/RecipeVault.Domain/Kitchen`.
+
+```json
+{
+  "id": "userdoc-meal-plan",
+  "userId": "<user id>",
+  "docType": "user-document",
+  "content": {
+    "entries": [
+      { "id": "meal-1", "date": "2026-12-24", "recipeId": "<recipe id>", "title": "Pancakes", "servings": 4 }
+    ]
+  }
+}
+```
+
+```json
+{
+  "id": "userdoc-shopping-list",
+  "userId": "<user id>",
+  "docType": "user-document",
+  "content": {
+    "items": [
+      { "id": "item-1", "amount": "200", "unit": "g", "item": "flour", "checked": false, "sources": ["Pancakes"] }
+    ]
+  }
+}
+```
+
+- `title` and `sources` are copies of recipe titles. The API does not look up `recipeId` or change
+  the copies when a recipe is renamed or deleted.
+- `date` is a calendar day with no time zone.
+- Input that breaks a rule is refused with a 400, not corrected as a recipe's is: the document
+  replaces the stored one, so dropping an entry quietly would lose part of it.
+
+### Share record
+
+One per shared recipe, in the owner's partition. It decides which link works: the one whose hash
+is `tokenHash`.
+
+```json
+{
+  "id": "share-<SHA-256 of the recipe id>",
+  "userId": "<owner's user id>",
+  "docType": "share",
+  "recipeId": "<recipe id>",
+  "tokenHash": "<SHA-256 of the link's token>",
+  "recipeCreatedAt": "2026-12-22T10:00:00.000Z"
+}
+```
+
+`recipeCreatedAt` must equal the recipe's `createdAt`. A sample recipe that is deleted and restored
+gets its old id back, and this keeps an old link to it from working again.
+
+### Share lookup
+
+Leads from a link to its owner's record. Its partition is `share:` and the token's hash, a form
+refused as a user id at sign-in.
+
+```json
+{
+  "id": "share-lookup",
+  "userId": "share:<SHA-256 of the link's token>",
+  "docType": "share-lookup",
+  "ownerId": "<owner's user id>",
+  "recipeId": "<recipe id>"
+}
+```
+
+A new lookup also has `"ttl": 3600` until the link is finished, so one left by a failure is deleted
+by Cosmos DB after an hour. Finishing the link replaces the lookup without the `ttl`, and it then stays
+until the link is turned off or replaced, or the recipe is deleted. Both hashes are lower-case hex. The token itself is not stored. See
+[ARCHITECTURE.md](ARCHITECTURE.md#sharing-a-recipe-by-link) for the order of the writes.
+
 ### Reserved ids
 
-`samples-marker` and anything starting with `idem-` are refused on every recipe route, so a
-user cannot read, overwrite or delete them as recipes.
+`samples-marker` and anything starting with `idem-`, `userdoc-` or `share-` are refused on every
+recipe route, so a user cannot read, overwrite or delete them as recipes.
 
 ## Versions and conflicts
 
 The version of a recipe is Cosmos DB's `_etag`. The API returns it as the `ETag` header (and in
 an `etags` map on lists). Edits and deletes send it back as `If-Match`; Cosmos DB refuses the
-write if the recipe changed, and the API answers 412. Imports, restores and sample seeding are
+write if the recipe changed, and the API answers 412. The meal plan and the shopping list work the
+same way, but there `If-Match` is required (see
+[ARCHITECTURE.md](ARCHITECTURE.md#meal-plan-and-shopping-list)). Imports, restores and sample seeding are
 `TransactionalBatch` calls inside one partition, so they save all or nothing.
 
 ## Indexing
@@ -177,8 +283,13 @@ did before. A path being removed stops being used at once, and a query on it doe
 | One updated recipe | 1,800,000 bytes serialised, under Cosmos DB's 2 MB item limit | 413 | `RecipeBatchLimit.cs` |
 | Request body | 64 KiB to create, 1 MiB to update (so a large imported recipe can still be edited), 1 MiB per import, 1 KiB per restore | 413 | `RecipeEndpoints.cs` |
 | Recipe lists running at once, per user | 4 (`RateLimiting:UserConcurrentLists`) | 429 | `RateLimitingSetup.cs` |
-| Recipe updates running at once, per user | 16 (`RateLimiting:UserConcurrentUpdates`) | 429 | `RateLimitingSetup.cs` |
+| Recipe updates, and meal plan and shopping list saves, running at once, per user | 16 in all (`RateLimiting:UserConcurrentUpdates`) | 429 | `RateLimitingSetup.cs` |
 | Update retries on a write conflict | 3, then 409 | 409 | `RecipeService.cs` |
+| Meal plan | 200 entries; title 200 characters; servings a whole number 1-100; a real `YYYY-MM-DD` day | 400 | `KitchenRules.cs`, `MealPlanBuilder.cs` |
+| Shopping list | 300 items; item, amount and unit 300 characters each; up to 10 recipe titles of 200 characters per item | 400 | `KitchenRules.cs`, `ShoppingListBuilder.cs` |
+| Entry, item and planned recipe ids | 1-100 letters, digits, `-` or `_`; entry and item ids unique in the document | 400 | `KitchenChecks.cs` |
+| Meal plan or shopping list request body | 256 KiB | 413 | `KitchenEndpoints.cs` |
+| Request body to open a shared link | 1 KiB | 404, as for a link that does not work | `SharingEndpoints.cs` |
 
 The per-user cap is checked by counting and then writing, without a transaction, so two writes
 racing at the cap can both pass. It bounds storage; it is not an exact quota.
@@ -206,11 +317,14 @@ start-up with a message naming the setting.
 | `<content root>/.data/recipes.json` (or `LocalStore:FilePath`) | One JSON array of every user's recipes |
 | `<file>.samples.json` | The user ids whose samples were seeded |
 | `<file>.idempotency.json` | Idempotency records; those older than 24 hours are pruned on write |
+| `<file>.documents.json` | Every user's meal plan and shopping list |
+| `<file>.shares.json` | Share records and lookups |
 
 - Every write goes to `<file>.tmp` first and then replaces the file, so a crash never leaves
   half a file.
 - A lock per file serialises each read-modify-write.
-- A recipe's version is a SHA-256 of its stored JSON.
+- A recipe's version is a SHA-256 of its stored JSON. The meal plan and the shopping list get a new
+  random version on every write.
 - A file that cannot be read is an error; it is never reset, so data is not overwritten.
 
 ## Recovery
@@ -221,13 +335,22 @@ start-up with a message naming the setting.
   Step by step, with cost and how to point the API back: [RESTORE.md](RESTORE.md).
 - **Accidental delete:** the `cosmos-cannot-delete` lock stops the account, database or container
   being deleted until the lock is removed. See [setup](setup.md#tear-down).
-- **One user's data:** every document a user owns has their `userId`, so one user's data can be
-  found, exported or removed with a single-partition query.
-- **Delete all my data:** `DELETE /api/me/data` (with `X-Confirm-Delete-All:
-  delete-all-my-recipes`) deletes every recipe and idempotency record in the signed-in user's
-  partition, one point delete at a time (Cosmos DB's delete-by-partition-key is a preview
-  feature and is not used); a document already gone (404) is skipped, not counted and not an
-  error. The samples marker stays,
-  so the samples do not come back. It is not atomic: a throttled delete stops it with a 429, and
-  calling it again finishes the job. The local file store does the same in one write per file.
-  There is no undo, except a point-in-time restore of the whole account.
+- **One user's data:** a user's documents have their `userId`, so one user's data can be found,
+  exported or removed with a single-partition query. The exception is the lookups of their shared
+  links: each share record's `tokenHash` names the partition of its lookup (`share:<tokenHash>`).
+  Remove the lookup before the record, or nothing says where it is.
+- **Delete my data:** `DELETE /api/me/data?parts=...` (with `X-Confirm-Delete-All:
+  delete-chosen-data`) deletes the named parts, a comma-separated list, of the signed-in user's data:
+
+  | Part | Deletes | Leaves |
+  | --- | --- | --- |
+  | `recipes` | The recipes' shared links (each lookup, then its share record), every recipe, any link made meanwhile, then the idempotency records | The meal plan, whose entries keep their copied titles, and the shopping list |
+  | `mealPlan` | The meal plan | Everything else |
+  | `shoppingList` | The shopping list | Everything else |
+
+  Without `parts` (and with the older header value, `delete-all-my-recipes`) it does what `recipes`
+  does. It works by point deletes (Cosmos DB's
+  delete-by-partition-key is a preview feature and is not used); a document already gone (404) is
+  skipped, not counted and not an error. The samples marker stays in every case, so the samples do
+  not come back. It is not atomic: a throttled delete stops it with a 429, and calling it again
+  finishes the job. There is no undo, except a point-in-time restore of the whole account.

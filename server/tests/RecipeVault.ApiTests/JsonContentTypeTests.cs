@@ -76,7 +76,7 @@ public sealed class JsonContentTypeTests : IDisposable
                 .Where(m => m is "POST" or "PUT" or "PATCH")
                 .Select(m => (Method: m, Url: e.RoutePattern.RawText!.Replace("{id}", "r-1", StringComparison.Ordinal))))
             .ToList();
-        Assert.Equal(4, routes.Count);
+        Assert.Equal(8, routes.Count);
 
         foreach (var (method, url) in routes)
         {
@@ -92,6 +92,8 @@ public sealed class JsonContentTypeTests : IDisposable
     [InlineData("PUT", "/api/recipes/r-1")]
     [InlineData("POST", "/api/recipes/import")]
     [InlineData("POST", "/api/recipes/samples/restore")]
+    [InlineData("PUT", "/api/meal-plan")]
+    [InlineData("PUT", "/api/shopping-list")]
     public async Task An_anonymous_caller_gets_the_401_not_the_415(string method, string url)
     {
         using var anonymous = TestApi.Create("Production");

@@ -1,0 +1,89 @@
+// The views, dialogs and shared page on the narrowest phone, end to end (see playwright.config.ts).
+// Written from the agreed rules, not from the components, so a failure here means the app and the
+// agreement differ, or that a name in words.ts is not the one on screen.
+import type { Page } from '@playwright/test';
+import { expect, recipeCardTitle, signIn } from './fixtures';
+import { createRecipe, listItem, planEntry, saveList, savePlan } from './kitchenApi';
+import { test, WEDNESDAY } from './kitchenFixtures';
+import { PHOTO_HOST, SOURCE_HOST } from './traffic';
+import { openRecipe, openView, pressForToken } from './views';
+import { WORDS } from './words';
+
+/** Everything that makes the page, or a part of it, wider than the screen. Empty when it fits. */
+function tooWide(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const name = (el: Element) => `${el.tagName.toLowerCase()}.${el.getAttribute('class') ?? ''}`;
+    const problems: string[] = [];
+    const root = document.documentElement;
+    if (root.scrollWidth > window.innerWidth) problems.push(`page is ${root.scrollWidth}px wide`);
+    for (const el of document.body.querySelectorAll('*')) {
+      if (el.matches('input, textarea, select')) continue;
+      const scrolls = ['auto', 'scroll'].includes(getComputedStyle(el).overflowX);
+      if (scrolls && el.scrollWidth > el.clientWidth + 1) problems.push(`${name(el)} scrolls sideways`);
+      // Cut off instead of scrolling is no better: a button must be on the screen.
+      const box = el.getBoundingClientRect();
+      if (el.matches('button') && box.width > 0 && (box.right > window.innerWidth + 1 || box.left < -1)) {
+        problems.push(`${name(el)} is partly off the screen`);
+      }
+    }
+    return problems;
+  });
+}
+
+const expectFits = (page: Page, what: string) => expect.poll(() => tooWide(page), { message: what }).toEqual([]);
+
+// Each is a whole journey with several reloads, so it gets longer than the configured 30 seconds.
+test.describe.configure({ timeout: 60_000 });
+
+test('nothing scrolls sideways on a 320 px wide screen', async ({ page, api, openLink }) => {
+  const longWord = 'Rindfleischetikettierungsueberwachungssuppe';
+  const recipe = await createRecipe(
+    api,
+    `E2E ${longWord} with roasted winter vegetables`,
+    [['1 1/2', 'tablespoons', `${longWord.toLowerCase()} and freshly ground black pepper`]],
+    { sourceUrl: `https://${SOURCE_HOST}/${longWord}`, imageUrl: `https://${PHOTO_HOST}/${longWord}.svg` }
+  );
+  await savePlan(api, [planEntry('e2e-1', WEDNESDAY, recipe, 100)]);
+  await saveList(api, [
+    { ...listItem('e2e-1', longWord.toLowerCase()), amount: '1 1/2', unit: 'tablespoons', sources: [recipe.title] },
+    { ...listItem('e2e-2', 'salt'), checked: true },
+  ]);
+  await page.setViewportSize({ width: 320, height: 640 });
+  await signIn(page);
+
+  await expect(recipeCardTitle(page, recipe.title)).toBeVisible();
+  await expectFits(page, 'Recipes');
+  const plan = await openView(page, 'Meal plan');
+  await expect(plan.getByText(recipe.title)).toBeVisible();
+  await expectFits(page, 'Meal plan');
+  const list = await openView(page, 'Shopping list');
+  await expect(list.getByRole('checkbox', { name: /salt/ })).toBeVisible();
+  await expectFits(page, 'Shopping list');
+
+  await openView(page, 'Recipes');
+  const opened = await openRecipe(page, recipe.title);
+  await expectFits(page, 'recipe window');
+  await opened.getByRole('button', { name: 'Plan this recipe' }).click();
+  const planForm = page.getByRole('dialog', { name: WORDS.planDialog });
+  await expect(planForm).toBeVisible();
+  await expectFits(page, 'plan dialog');
+  await page.keyboard.press('Escape');
+  await expect(planForm).toBeHidden();
+
+  await opened.getByRole('button', { name: 'More actions' }).click();
+  const shareItem = page.getByRole('menuitem', { name: 'Share recipe' });
+  await expect(shareItem).toBeVisible();
+  await expectFits(page, 'more menu');
+  await shareItem.click();
+  const share = page.getByRole('dialog', { name: WORDS.shareDialog });
+  const token = await pressForToken(page, share, WORDS.createLink);
+  await expectFits(page, 'share dialog with a link');
+
+  const { page: shared } = await openLink(token);
+  await shared.setViewportSize({ width: 320, height: 640 });
+  await expect(shared.getByRole('heading', { name: recipe.title })).toBeVisible();
+  await expectFits(shared, 'shared page');
+  await shared.getByRole('button', { name: WORDS.showPhoto }).click();
+  await expect(shared.getByRole('img', { name: recipe.title })).toBeVisible();
+  await expectFits(shared, 'shared page with its photo');
+});

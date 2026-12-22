@@ -6,7 +6,7 @@ interface DemoAccountDialogProps {
   onClose: () => void;
   /** Leaves the demo for the sign-in screen. */
   onSignIn: () => void;
-  /** Opens the delete-all-my-recipes confirmation. */
+  /** Opens the window that deletes the chosen demo data. */
   onDeleteAllData: () => void;
 }
 
@@ -53,9 +53,14 @@ export function DemoAccountDialog({ onClose, onSignIn, onDeleteAllData }: DemoAc
           <section className="security-card">
             <h3>No account</h3>
             <p className="muted-copy">
-              You are not signed in. Demo recipes are saved only in this browser: they are never sent
-              to the recipe service, and other devices cannot see them. They stay here after you
-              leave the demo, so on a shared computer delete them first.
+              You are not signed in. Demo recipes, the meal plan and the shopping list are saved only
+              in this browser: they are never sent to the recipe service, and other devices cannot
+              see them. They stay here after you leave the demo, so on a shared computer delete them
+              first.
+            </p>
+            <p className="muted-copy">
+              Sharing a recipe by link needs an account, because the link opens the recipe from the
+              recipe service.
             </p>
             <p className="muted-copy">
               A real account starts with its own recipes. To take your demo recipes with you, close
@@ -72,15 +77,16 @@ export function DemoAccountDialog({ onClose, onSignIn, onDeleteAllData }: DemoAc
 
           <section className="security-card danger-zone">
             <h3>
-              <Trash2 size={16} className="inline-icon" /> Delete All Demo Recipes
+              <Trash2 size={16} className="inline-icon" /> Delete Demo Data
             </h3>
             <p className="muted-copy">
-              Permanently deletes every demo recipe in this browser. This cannot be undone.
+              Choose to delete the demo recipes, meal plan, shopping list, or all of them. This cannot be
+              undone.
             </p>
             <div>
               <button type="button" className="btn btn-danger-outline" onClick={onDeleteAllData}>
                 <Trash2 size={16} />
-                Delete All Demo Recipes…
+                Delete Demo Data…
               </button>
             </div>
           </section>

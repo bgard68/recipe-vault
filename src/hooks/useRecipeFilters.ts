@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { countFavorites, filterAndSortRecipes } from '../utils/recipeFilters';
 import type { Recipe, RecipeCategory, SortOption } from '../types/recipe';
 
@@ -22,6 +22,22 @@ export function useRecipeFilters(recipes: Recipe[]) {
     setFavoritesOnly(false);
   };
 
+  // A save ends long after the render its click came from, so it needs the filters as they are then.
+  const latest = useRef({ search, category, favoritesOnly, sortBy });
+  useEffect(() => {
+    latest.current = { search, category, favoritesOnly, sortBy };
+  });
+
+  /**
+   * For a recipe just added: clears the search and filters if they would hide it, as if it had not
+   * been saved. Returns true if it cleared them, so the user can be told.
+   */
+  const showRecipe = (recipe: Recipe): boolean => {
+    if (filterAndSortRecipes([recipe], latest.current).length > 0) return false;
+    clearFilters();
+    return true;
+  };
+
   /** For the end of a session: the sort order goes back to the start too. */
   const resetFilters = () => {
     clearFilters();
@@ -40,6 +56,7 @@ export function useRecipeFilters(recipes: Recipe[]) {
     filteredRecipes,
     favoriteCount,
     clearFilters,
+    showRecipe,
     resetFilters,
   };
 }

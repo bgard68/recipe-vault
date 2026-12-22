@@ -235,7 +235,7 @@ public sealed class CosmosEmulatorFixture : IAsyncLifetime
         var properties = new ContainerProperties(ContainerId, "/userId")
         {
             // TTL on, nothing expiring by default (-1), as deployed: only documents with their own
-            // ttl -- the Idempotency-Key records -- expire.
+            // ttl -- the Idempotency-Key records and pending share lookups -- expire.
             DefaultTimeToLive = -1,
             IndexingPolicy = DeployedIndexingPolicy(),
         };

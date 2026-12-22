@@ -46,6 +46,12 @@
     group is created and alerts show only in the Azure portal. Passed to the deployment
     through an environment variable, never written to a file in the repository.
 
+.PARAMETER SharingReportEmail
+    The address where readers report a shared recipe. Sharing recipes is on only when it is set.
+    Left out, the address the API has now is kept; '' removes it, which turns sharing off. Passed
+    like -AlertEmail, and never printed. Sharing paused in the portal (Sharing__Enabled) stays
+    paused either way.
+
 .EXAMPLE
     ./scripts/provision-azure.ps1 -WhatIf
     ./scripts/provision-azure.ps1
@@ -63,7 +69,12 @@ param(
     [switch]$EnableMonitoring,
 
     [ValidatePattern('^$|^[^@\s]+@[^@\s]+\.[^@\s]+$')]
-    [string]$AlertEmail = ''
+    [string]$AlertEmail = '',
+
+    # The message leaves the value out, which ValidatePattern's own would print.
+    [ValidateScript({ $_ -eq '' -or ($_.Length -le 254 -and $_ -match '\A[A-Za-z0-9._+-]{1,64}@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+\z') },
+        ErrorMessage = 'It must be a plain email address, or empty.')]
+    [string]$SharingReportEmail = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -82,6 +93,53 @@ function Read-EnvFile {
         if ($line -match '^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$') { $values[$Matches[1]] = $Matches[2].Trim('"', "'") }
     }
     $values
+}
+
+function Get-LiveSharing {
+    <#
+        The sharing settings the API has now: the report address ('' when none) and whether sharing
+        is enabled, which is true only when the setting is missing or says true, as the API reads
+        it. A failed or empty read stops the script: deploying without these values would clear the
+        address or end a pause.
+    #>
+    param([Parameter(Mandatory)][string]$ResourceGroup)
+    $live = @{ ReportEmail = ''; Enabled = $true }
+    $json = Invoke-Native az webapp list --resource-group $ResourceGroup --query '[].name' --output json
+    if (-not $json) { throw "Azure did not say which web apps are in $ResourceGroup. Nothing was deployed; re-run." }
+    $names = @($json | ConvertFrom-Json | Where-Object { $_ })
+
+    # A new install only when there is no web app at all: taking an API with an unexpected name for
+    # one would clear its settings.
+    if ($names.Count -eq 0) { return $live }
+    if ($names.Count -gt 1) { $names = @($names | Where-Object { $_ -like '*-api-*' }) }
+    if ($names.Count -ne 1) { throw "Cannot tell which web app in $ResourceGroup is the API, to keep its sharing settings. Nothing was deployed." }
+    $json = Invoke-Native az webapp config appsettings list --resource-group $ResourceGroup --name $names[0] --output json
+    if (-not $json) { throw "Azure did not return the settings of $($names[0]). Nothing was deployed; re-run." }
+    $settings = $json | ConvertFrom-Json
+
+    # az hides values as null in some commands. A deployed API always has a setting with a value.
+    if ($settings -and -not ($settings | Where-Object { $_.value })) {
+        throw "Azure returned the settings of $($names[0]) without their values. Nothing was deployed."
+    }
+
+    # Names as the API reads them: ':' means the same as '__', and case does not matter (nor to -eq).
+    $emails = @($settings | Where-Object { ($_.name -replace ':', '__') -eq 'Sharing__ReportEmail' })
+    $switches = @($settings | Where-Object { ($_.name -replace ':', '__') -eq 'Sharing__Enabled' })
+    if ($emails.Count -gt 1 -or $switches.Count -gt 1) {
+        throw 'The API has a Sharing setting twice, with its name written in two ways. Remove one in the portal, then re-run.'
+    }
+    if ($emails) { $live.ReportEmail = [string]$emails[0].value }
+    if ($switches) { $live.Enabled = ([string]$switches[0].value).Trim() -eq 'true' }
+    $live
+}
+
+function Hide-Text {
+    <# $Text with every value in $Values replaced, for output that may quote a setting. #>
+    param([AllowEmptyString()][string]$Text, [string[]]$Values)
+    foreach ($value in $Values | Where-Object { $_ }) {
+        $Text = $Text.Replace($value, '<report address>', [StringComparison]::OrdinalIgnoreCase)
+    }
+    $Text
 }
 
 # ---------------------------------------------------------------- preflight
@@ -158,6 +216,23 @@ if (-not $EnableMonitoring) {
 } else {
     Write-Info 'no -AlertEmail: alerts will show only in the Azure portal'
 }
+# The template sets every app setting, so what the API has now has to be sent again to stay.
+# Running this script never turns sharing on, except by giving -SharingReportEmail.
+$liveSharing = if ($existingGroup) { Get-LiveSharing -ResourceGroup $ResourceGroup } else { @{ ReportEmail = ''; Enabled = $true } }
+$keepReportEmail = -not $PSBoundParameters.ContainsKey('SharingReportEmail')
+$reportEmail = if ($keepReportEmail) { $liveSharing.ReportEmail } else { $SharingReportEmail }
+$env:RV_SHARING_REPORT_EMAIL = $reportEmail
+$env:RV_SHARING_ENABLED = $liveSharing.Enabled.ToString().ToLowerInvariant()
+if (-not $reportEmail) {
+    Write-Info 'no report address: sharing recipes will be off (turn it on with -SharingReportEmail)'
+} elseif ($keepReportEmail) {
+    Write-Ok 'the report address for shared recipes stays as it is'
+} else {
+    Write-Ok 'readers will report shared recipes to the -SharingReportEmail address'
+}
+if (-not $liveSharing.Enabled) {
+    Write-Info 'sharing recipes is paused and stays paused (Sharing__Enabled on the API web app)'
+}
 $deployArgs = @(
     'deployment', 'group', 'create',
     '--resource-group', $ResourceGroup,
@@ -165,11 +240,17 @@ $deployArgs = @(
     '--parameters', (Join-Path $RepoRoot 'infra/main.bicepparam')
 )
 if (-not $PSCmdlet.ShouldProcess($ResourceGroup, 'deploy infra/main.bicep')) {
-    Invoke-Native az @deployArgs --what-if | Write-Host
+    Hide-Text (Invoke-Native az @deployArgs --what-if) $reportEmail, $liveSharing.ReportEmail | Write-Host
     Write-Step 'Stopping here: -WhatIf (the Azure what-if above shows what the deployment would change)'
     return
 }
-$outputs = (Invoke-Native az @deployArgs --query properties.outputs --output json | ConvertFrom-Json)
+try {
+    $deployed = Invoke-Native az @deployArgs --query properties.outputs --output json
+} catch {
+    # Azure's message can quote what was sent, so it is shown without the address.
+    throw (Hide-Text $_.Exception.Message $reportEmail, $liveSharing.ReportEmail)
+}
+$outputs = $deployed | ConvertFrom-Json
 $webAppName = $outputs.webAppName.value
 $apiUrl = $outputs.apiUrl.value
 $swaName = $outputs.staticWebAppName.value

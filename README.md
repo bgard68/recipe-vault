@@ -15,10 +15,16 @@ Bicep templates, app settings or browser storage.
 - Search by text, or filter by tag with `#vegan`; a tag with spaces is quoted, `#"gluten free"`.
 - Paste a recipe's text, or a recipe page's source, to fill in a new recipe's form. It is read in
   your browser and saved only when you press Create Recipe.
+- Meal plan: plan recipes for a day, each with its own number of servings.
+- Shopping list: add the ingredients of a recipe or of planned recipes, add your own items, and
+  tick them off.
+- Share one recipe by a link that works without an account, and turn the link off again. Sharing is
+  off until the site's owner [sets an address for reports](docs/setup.md#shared-links-settings-and-takedown).
 - Try it without an account: the demo keeps recipes only in your browser.
 - Import and export recipes as JSON; every account starts with sample recipes, which can be
   restored or reset.
-- Delete all your recipes at once from Account, after typing `DELETE` to confirm.
+- Delete your recipes, meal plan, shopping list or all three at once from Account, after typing
+  `DELETE` to confirm.
 - Sign-up and sign-in through Microsoft Entra External ID; tokens are kept only in memory.
 - Safe under retries and races: idempotent creates and imports, and a "changed elsewhere" dialog
   instead of silently overwriting another tab's edit.

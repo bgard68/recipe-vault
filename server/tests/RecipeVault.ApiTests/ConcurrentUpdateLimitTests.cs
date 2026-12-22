@@ -14,9 +14,9 @@ using Xunit;
 namespace RecipeVault.ApiTests;
 
 /// <summary>
-/// PUT /api/recipes/{id}: one user may have only so many updates running at once, whatever
-/// addresses they come from; one more is the usual 429, and an update that has ended, saved or
-/// not, never counts against the next.
+/// PUT /api/recipes/{id}, /api/meal-plan and /api/shopping-list together: one user may have only so
+/// many updates running at once, whatever addresses they come from; one more is the usual 429, and an
+/// update that has ended, saved or not, never counts against the next.
 /// </summary>
 public sealed class ConcurrentUpdateLimitTests
 {
@@ -41,13 +41,19 @@ public sealed class ConcurrentUpdateLimitTests
     private static string TokenFor(FakeEntraTenant tenant, string userId) =>
         tenant.Token(new Dictionary<string, object> { ["oid"] = userId, ["name"] = "Test User" });
 
-    private static Task<HttpResponseMessage> SendAs(TestApi api, string token, HttpMethod method, string url, string? json = null)
+    private static Task<HttpResponseMessage> SendAs(
+        TestApi api, string token, HttpMethod method, string url, string? json = null, string? ifMatch = null)
     {
         var request = new HttpRequestMessage(method, url)
         {
             Content = json is null ? null : new StringContent(json, Encoding.UTF8, "application/json"),
         };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        if (ifMatch is not null)
+        {
+            Assert.True(request.Headers.TryAddWithoutValidation("If-Match", ifMatch));
+        }
+
         return api.Client.SendAsync(request);
     }
 
@@ -96,6 +102,35 @@ public sealed class ConcurrentUpdateLimitTests
         Assert.Equal(HttpStatusCode.OK, (await first).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await second).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await PutAs(api, token, "r-3")).StatusCode);
+    }
+
+    /// <summary>The meal plan and the shopping list are saved under the same cap as a recipe's update, not one of their own.</summary>
+    [Theory]
+    [InlineData("/api/meal-plan", """{"entries":[]}""")]
+    [InlineData("/api/shopping-list", """{"items":[]}""")]
+    public async Task Saving_a_kitchen_document_counts_against_the_same_cap(string url, string json)
+    {
+        using var tenant = new FakeEntraTenant();
+        using var api = Api(tenant, updates: 1);
+        var token = TokenFor(tenant, "user-1");
+        using var running = new SemaphoreSlim(0);
+        var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        api.Repository.BeforeGetForUpdate = (_, _) =>
+        {
+            running.Release();
+            return finish.Task;
+        };
+        var held = PutAs(api, token, "r-1");
+        Assert.True(await running.WaitAsync(Patience));
+
+        var rejected = await SendAs(api, token, HttpMethod.Put, url, json, "\"none\"");
+
+        Assert.Equal(HttpStatusCode.TooManyRequests, rejected.StatusCode);
+        Assert.Empty(api.Documents.Keys);
+
+        finish.SetResult();
+        Assert.Equal(HttpStatusCode.OK, (await held).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await SendAs(api, token, HttpMethod.Put, url, json, "\"none\"")).StatusCode);
     }
 
     /// <summary>With a cap of one, an update that kept its place would turn every later one into a 429.</summary>

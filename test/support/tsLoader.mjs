@@ -31,6 +31,11 @@ export async function resolve(specifier, context, nextResolve) {
 }
 
 export async function load(url, context, nextLoad) {
+  // A component may import its own stylesheet, which Vite bundles. No test reads styles through
+  // an import, so here it is an empty module.
+  if (url.startsWith(SRC_ROOT) && url.endsWith('.css')) {
+    return { format: 'module', source: '', shortCircuit: true };
+  }
   if (!url.startsWith(SRC_ROOT) || !/\.tsx?$/.test(url)) return nextLoad(url, context);
 
   const source = await readFile(fileURLToPath(url), 'utf8');

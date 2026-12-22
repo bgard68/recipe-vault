@@ -10,11 +10,12 @@ Everything goes into **one resource group**, the External ID tenant's resource i
 2. [Run it](#run-it)
 3. [First-time tenant admin](#first-time-tenant-admin)
 4. [After setup: deploy the app](#after-setup-deploy-the-app)
-5. [Troubleshooting](#troubleshooting)
-6. [Manual steps (what the scripts do)](#manual-steps-what-the-scripts-do)
-7. [Run the Cosmos DB tests](#run-the-cosmos-db-tests)
-8. [Cost](#cost)
-9. [Tear down](#tear-down)
+5. [Shared links: settings and takedown](#shared-links-settings-and-takedown)
+6. [Troubleshooting](#troubleshooting)
+7. [Manual steps (what the scripts do)](#manual-steps-what-the-scripts-do)
+8. [Run the Cosmos DB tests](#run-the-cosmos-db-tests)
+9. [Cost](#cost)
+10. [Tear down](#tear-down)
 
 ## Prerequisites
 
@@ -100,6 +101,7 @@ run time.
 | Azure client, tenant and subscription ids for deploys | No: identifiers, but kept as secrets because the workflows read them from there | Secrets on the `production` environment |
 | Static Web Apps deployment token | **Yes**: the only real secret | A `production` environment secret, passed from `az` to `gh` in memory (with `--body`) and never written to disk or printed. It is briefly visible in this machine's process list while `gh` runs |
 | Alert email address | Personal | An environment variable for the deployment only; never a file |
+| Report address for shared recipes (optional) | Personal, but shown to anyone who opens a shared link | The API's app settings, and an environment variable during a deployment; never a file |
 | Tenant admin password | **Yes** | Nowhere: you type it into Microsoft's sign-in page |
 
 There is no client secret, certificate, Cosmos DB key or connection string to store: sign-in uses
@@ -171,6 +173,91 @@ The manual run may be needed because changes are counted from the last successfu
 
 A revert undoes code only. For recipes that a bad deploy damaged, see [RESTORE.md](RESTORE.md).
 
+## Shared links: settings and takedown
+
+Users can share a recipe by a link that works without an account ([how it works](ARCHITECTURE.md#sharing-a-recipe-by-link)). **Sharing is off until you set an address for reports.** Every shared page has a "Report this recipe" link, which opens an email to that address with the shared link in it.
+
+**Switch sharing on** with one step: add the app setting `Sharing__ReportEmail` to the API web app. In the Azure portal that is the web app's **Settings > Environment variables > App settings**, or:
+
+```powershell
+$rg = "rg-recipevaultapp"
+$app = az webapp list --resource-group $rg --query "[0].name" --output tsv
+az webapp config appsettings set --resource-group $rg --name $app --settings "Sharing__ReportEmail=<address>" --output none
+```
+
+- **Anyone who opens a working shared link can see this address**, so use one you are willing to make public. Do not write it into a file in the repository.
+- **To change it,** run the same command with the new address. **To turn sharing off,** clear it, or set `Sharing__Enabled` to `false`, which keeps the address. Either way the existing links stop, and they work again when sharing is back on.
+- An address that is not valid also leaves sharing off. The API still starts, and logs one warning without the address.
+- Changing an app setting restarts the API.
+
+*The form of the command was checked against `az ... --help`; it has not been run.*
+
+**Provisioning again keeps the address and a pause.** Every deployment of `infra/main.bicep` sets both sharing settings. `provision-azure.ps1`, which `setup-all.ps1` also runs, therefore reads the live values first and passes them on; if it cannot read them, it stops before deploying. To set another address from there, use `provision-azure.ps1 -SharingReportEmail <address>`; an empty value (`''`) removes it, which turns sharing off. A new address does not end a pause.
+
+**A deployment without the script can change both.** If you deploy `infra/main.bicepparam` yourself, set these first, to what the API has now:
+
+- `RV_SHARING_REPORT_EMAIL`: the address. Not set or empty, the deployment clears the address and sharing is off.
+- `RV_SHARING_ENABLED`: `false` keeps sharing paused. Not set, the deployment ends a pause.
+
+The script passes the values through the same two variables and does not write the address to a file.
+
+These API settings control sharing. As app settings on the web app, write `__` for `:`.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `Sharing:ReportEmail` | empty | Where reports go. Empty or not valid: sharing is off |
+| `Sharing:Enabled` | `true` | A pause switch: `false` stops every shared link and refuses new ones. Owners can still turn a link off. Nothing stored is changed. A value that is neither `true` nor `false` also pauses sharing, with a warning in the log |
+| `RateLimiting:SharedPermitsPerMinute` | 30 | Shared links opened a minute from one address |
+| `RateLimiting:SharedPermitsPerMinuteInTotal` | 120 | Shared links opened a minute by everyone together |
+
+Provisioning again removes the two `RateLimiting` settings if you added them, which brings their defaults back: `infra/main.bicep` replaces the whole list of app settings and does not have them.
+
+### Take down a reported link
+
+*Not rehearsed. The form of the `az` commands was checked against `az ... --help` (Azure CLI 2.79.0) and the hash command was run on a made-up token; nothing here was run against Azure.*
+
+**1. If it cannot wait, turn all sharing off.** This changes the live site for everyone and restarts the API.
+
+```powershell
+$rg = "rg-recipevaultapp"
+$app = az webapp list --resource-group $rg --query "[0].name" --output tsv
+az webapp config appsettings set --resource-group $rg --name $app --settings Sharing__Enabled=false --output none
+```
+
+Open the reported link to check that it no longer works. The pause stays when you run the provisioning scripts again. A deployment without them ends it, unless `RV_SHARING_ENABLED` is `false` ([above](#shared-links-settings-and-takedown)).
+
+**2. Work out where the link is stored.** You need the whole link, which a report email contains unless the sender removed it. The database holds only a hash of its token, so this prints the partition to look in:
+
+```powershell
+$token = ((Read-Host "Shared link") -split '#share=')[-1].Trim()
+$hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($token))).ToLowerInvariant()
+"share:$hash"
+```
+
+The link opens the recipe for anyone who has it, so do not put it in a public issue.
+
+**3. Remove that one link.** In the Azure portal, open the Cosmos DB account's **Data Explorer**, database `RecipeVaultDb`, container `Recipes`. Account keys are off, so your own sign-in needs a Cosmos DB data role that can write (Built-in Data Contributor); being the subscription's owner is not enough. If you add one, the account's delete lock also covers role assignments, so removing it later needs the lock taken off first (see [Tear down](#tear-down)).
+
+1. Find the lookup, and note its `ownerId` and `recipeId`:
+   ```sql
+   SELECT * FROM c WHERE c.userId = "share:<hash>"
+   ```
+2. Delete that item. The link stops working at once.
+3. Find the owner's share record and delete it too, so the recipe no longer shows as shared:
+   ```sql
+   SELECT * FROM c WHERE c.userId = "<ownerId>" AND c.docType = "share" AND c.recipeId = "<recipeId>"
+   ```
+
+No result in step 1 means that the link is already off, or was not copied whole. The recipe itself stays in its owner's account, and the owner can make a new link. To stop that, block the account's sign-in ([how](ARCHITECTURE.md#when-an-account-is-compromised)) or leave sharing off.
+
+**4. Turn sharing back on**, if you turned it off:
+
+```powershell
+az webapp config appsettings set --resource-group $rg --name $app --settings Sharing__Enabled=true --output none
+```
+
+Then check that the reported link still does not work.
+
 ## Troubleshooting
 
 ### The sign-in window never appears
@@ -240,6 +327,8 @@ $env:RV_ENTRA_CLIENT_ID = "<client-id>"
 # Optional: $env:RV_GITHUB_REPOSITORY = "<owner>@<owner-id>/<repo>@<repo-id>" (creates the GitHub deploy identity)
 # Optional: $env:RV_ALERT_EMAIL = "<address>" (who the alerts email; never put it in main.bicepparam)
 # Optional: $env:RV_ENABLE_MONITORING = "true" (Application Insights, health check and alerts; billed, see Cost)
+# Optional: $env:RV_SHARING_REPORT_EMAIL = "<address>" (turns sharing recipes on; not set, sharing is off, also if it is on now; never put it in main.bicepparam)
+# Optional: $env:RV_SHARING_ENABLED = "false" (keeps sharing paused; not set, a pause ends)
 
 az deployment group create `
   --resource-group rg-recipevaultapp `
@@ -350,7 +439,7 @@ The site ships two pages, `/privacy.html` and `/terms.html`. They describe this 
 - `.github/workflows/cosmos-soak.yml`, started by hand, runs the Cosmos DB tests 20 times at once to measure how reliable the emulator is. It deploys nothing.
 - `.github/workflows/deploy-web.yml` builds the SPA, uploads only `dist/` to the Static Web App (`skip_api_build: true`), then smoke-checks the live site: it must answer 200 with the app shell and the same hashed script as this build within about two to three minutes, or the job fails. It has no trigger of its own; CI calls it.
 - `.github/workflows/deploy-api.yml` signs in to Azure with **OIDC (no stored Azure credential)**, publishes the API with this commit's SHA stamped into it (`-p:SourceRevisionId=<commit SHA>`), deploys it to the web app, then checks `/api/health`. The job fails unless, within five minutes, the route answers 200 with an `X-Build` header equal to this commit (so an old build still answering does not count) and `X-Store-Check: ok` (the API has reached its database since it started). `pending` means its first attempts are still running, `failed` that none has got an answer yet; the API asks again every minute, so a short database fault can still end in `ok` and a passing deploy. A build published without that property reports `X-Build: unknown`. It has no trigger of its own; CI calls it.
-- `.github/workflows/keep-warm.yml` is scheduled to ping `/api/health` every 15 minutes, meant to stop the F1 app being unloaded when idle. It is on again (re-enabled 21 December 2026), mainly as the free outage alert below. It does not reliably keep the app loaded: GitHub runs scheduled workflows on a best-effort basis, and its last two scheduled runs before it was disabled (19 December 2026) started three hours apart, far longer than F1's idle unload. The first scheduled run after it was re-enabled came 5 hours 46 minutes later. Check when it last ran with `gh run list --workflow keep-warm.yml`. Its CPU cost was measured on 21 December 2026 with Azure's per-minute `CpuTime` metric against the plan's quota of 3,600,000 ms a day (60 minutes): a health ping used about 19 ms, the app loaded but idle about 0.3 to 0.4 seconds a minute, and a cold start 20.8 seconds. Kept loaded all day, that would be roughly 7 to 10 minutes of the 60 (worked out from those one-off samples, not measured over a day). Turn it off with `gh workflow disable keep-warm.yml`. When on, it is also a free, best-effort outage alert, which can be hours late for the same reason: a run fails when the API is not healthy (200 with `"status":"ok"`, and no `X-Store-Check: failed` header, which means it has not reached its database since it started) after four tries over about four minutes, which a cold start gets through, and GitHub notifies whoever re-enabled it (or last changed its schedule) of the failed run. After a failed start the API asks its database again every minute, so the alert stops once the database answers. The first answer ends that check, so a database outage that begins later does not fail the ping. Per GitHub's docs, GitHub disables a scheduled workflow in a public repository after 60 days without repository activity; re-enable it the same way.
+- `.github/workflows/keep-warm.yml` is scheduled to ping `/api/health` every 15 minutes, meant to stop the F1 app being unloaded when idle. It is on again (re-enabled 21 December 2026), mainly as the free outage alert below. It does not reliably keep the app loaded: GitHub runs scheduled workflows on a best-effort basis, and its last two scheduled runs before it was disabled (19 December 2026) started three hours apart, far longer than F1's idle unload. The first scheduled run after it was re-enabled came 5 hours 46 minutes later. Check when it last ran with `gh run list --workflow keep-warm.yml`. Its CPU cost was measured on 21 December 2026 with Azure's per-minute `CpuTime` metric against the plan's quota of 3,600,000 ms a day (60 minutes): a health ping used about 19 ms, the app loaded but idle about 0.3 to 0.4 seconds a minute, and a cold start 20.8 seconds. Kept loaded all day, that would be roughly 7 to 10 minutes of the 60 (worked out from those one-off samples, not measured over a day). Turn it off with `gh workflow disable keep-warm.yml`. When on, it is also a free, best-effort outage alert, which can be hours late for the same reason: a run fails when the API is not healthy (200 with `"status":"ok"`, and no `X-Store-Check: failed` header, which means it has not reached its database since it started) after four tries 30 seconds apart (about 90 seconds in all when answers are fast, up to about 5.5 minutes when every try reaches its 60-second limit), which a cold start gets through, and GitHub notifies whoever re-enabled it (or last changed its schedule) of the failed run. After a failed start the API asks its database again every minute, so the alert stops once the database answers. The first answer ends that check, so a database outage that begins later does not fail the ping. Per GitHub's docs, GitHub disables a scheduled workflow in a public repository after 60 days without repository activity; re-enable it the same way.
 
 **Scheduled workflows switch themselves off.** In a public repository, GitHub disables scheduled workflows when no repository activity has occurred in 60 days ([Disabling and enabling a workflow](https://docs.github.com/en/actions/managing-workflow-runs-and-deployments/managing-workflow-runs/disabling-and-enabling-a-workflow)). Here that is `keep-warm.yml` (every 15 minutes) and the weekly CodeQL scan in `codeql.yml`; after a quiet spell, check they are still on. To turn one back on: the repository's **Actions** tab > the workflow in the left sidebar > **Enable workflow**, or `gh workflow enable <file name>` (for example `gh workflow enable codeql.yml`).
 

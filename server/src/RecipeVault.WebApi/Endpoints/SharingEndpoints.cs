@@ -1,0 +1,130 @@
+using System.Text.Json;
+using Microsoft.Extensions.Options;
+using RecipeVault.Application.Sharing;
+using RecipeVault.WebApi.Auth;
+using RecipeVault.WebApi.Hosting;
+using RecipeVault.WebApi.Http;
+
+namespace RecipeVault.WebApi.Endpoints;
+
+/// <summary>
+/// /api/recipes/{id}/share, the signed-in owner's switch for a recipe's link, and /api/shared,
+/// which opens a link without a sign-in. The link's token travels only in bodies: never in a path or
+/// query, which reach logs and telemetry.
+/// </summary>
+internal static class SharingEndpoints
+{
+    /// <summary>Largest body accepted for opening a link: it only carries the 43-character token.</summary>
+    public const int MaxSharedBodyBytes = 1024;
+
+    public const string LinkNotFoundMessage = "This link does not work. It may have been turned off.";
+    public const string SharingDisabledMessage = "Sharing is turned off for now.";
+
+    public static IServiceCollection AddRecipeVaultSharing(this IServiceCollection services)
+    {
+        services.AddOptions<SharingOptions>().BindConfiguration(SharingOptions.SectionName);
+        services.AddSingleton<RecipeSharingService>();
+        services.AddSingleton<RecipeDeletionService>();
+        services.AddSingleton<SharedRecipeReader>();
+        return services;
+    }
+
+    public static IEndpointRouteBuilder MapSharingEndpoints(this IEndpointRouteBuilder app)
+    {
+        var logger = app.ServiceProvider.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(SharingEndpoints));
+        foreach (var problem in app.ServiceProvider.GetRequiredService<IOptions<SharingOptions>>().Value.Problems())
+        {
+            logger.LogWarning("{Problem}, so sharing recipes is off.", problem);
+        }
+
+        // Sign-in is required by the fallback policy (AuthorizationSetup).
+        app.MapGet("/api/recipes/{id}/share", GetAsync);
+        app.MapPost("/api/recipes/{id}/share", TurnOnAsync).AddEndpointFilter(RefuseOtherContentAsync).WithMetadata(new UncompressedResponse());
+        app.MapDelete("/api/recipes/{id}/share", TurnOffAsync);
+
+        // The only endpoint that shows a user's data without a sign-in.
+        app.MapPost("/api/shared", OpenAsync)
+            .AllowAnonymous()
+            .RequireJsonBody()
+            .RequireRateLimiting(RateLimitingSetup.SharedPolicy);
+        return app;
+    }
+
+    /// <summary>For a recipe that is not the caller's: false, the same as for one that does not exist.</summary>
+    private static async Task<IResult> GetAsync(string id, HttpContext context, RecipeSharingService sharing, CancellationToken cancellationToken)
+    {
+        var user = ClientUser.SignedIn(context.User);
+        return Results.Json(new { shared = await sharing.IsSharedAsync(user.UserId, id, cancellationToken) });
+    }
+
+    private static async Task<IResult> TurnOnAsync(
+        string id,
+        HttpContext context,
+        RecipeSharingService sharing,
+        IOptionsMonitor<SharingOptions> options,
+        CancellationToken cancellationToken)
+    {
+        var user = ClientUser.SignedIn(context.User);
+        if (!options.CurrentValue.IsOn(out _))
+        {
+            return ApiResults.Error(StatusCodes.Status403Forbidden, SharingDisabledMessage);
+        }
+
+        var result = await sharing.TurnOnAsync(user.UserId, id, cancellationToken);
+        return result.Status switch
+        {
+            ShareLinkStatus.Created => Results.Json(new { token = result.Token }),
+            ShareLinkStatus.NotFound => ApiResults.RecipeNotFound(),
+            _ => ApiResults.Error(StatusCodes.Status409Conflict, RecipeSharingService.ConflictMessage),
+        };
+    }
+
+    private static async Task<IResult> TurnOffAsync(string id, HttpContext context, RecipeSharingService sharing, CancellationToken cancellationToken)
+    {
+        var user = ClientUser.SignedIn(context.User);
+        await sharing.TurnOffAsync(user.UserId, id, cancellationToken);
+        return Results.NoContent();
+    }
+
+    /// <summary>
+    /// One 404 for everything that is not a working link, a body that holds no readable token included,
+    /// so the answer says nothing about why.
+    /// </summary>
+    private static async Task<IResult> OpenAsync(
+        HttpContext context,
+        SharedRecipeReader reader,
+        IOptionsMonitor<SharingOptions> options,
+        CancellationToken cancellationToken)
+    {
+        if (options.CurrentValue.IsOn(out var reportEmail))
+        {
+            var body = await JsonBodyReader.ReadAsync(context.Request, MaxSharedBodyBytes, cancellationToken);
+            if (body.IsOk && await reader.ReadAsync(TokenOf(body.Body), cancellationToken) is { } recipe)
+            {
+                return Results.Json(new { recipe, reportEmail });
+            }
+        }
+
+        return ApiResults.Error(StatusCodes.Status404NotFound, LinkNotFoundMessage);
+    }
+
+    /// <summary>
+    /// Turning sharing on takes no body. One that is sent anyway must be JSON, as everywhere in this
+    /// API, which keeps out another site's form where no token is needed (see <see cref="JsonContentType"/>).
+    /// </summary>
+    private static ValueTask<object?> RefuseOtherContentAsync(EndpointFilterInvocationContext invocation, EndpointFilterDelegate next)
+    {
+        var request = invocation.HttpContext.Request;
+        return request.ContentType is null || request.HasJsonContentType()
+            ? next(invocation)
+            : ValueTask.FromResult<object?>(
+                ApiResults.Error(StatusCodes.Status415UnsupportedMediaType, JsonContentType.UnsupportedMessage));
+    }
+
+    private static string? TokenOf(JsonElement body) =>
+        body.ValueKind == JsonValueKind.Object
+        && body.TryGetProperty("token", out var token)
+        && token.ValueKind == JsonValueKind.String
+            ? token.GetString()
+            : null;
+}

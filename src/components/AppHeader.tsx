@@ -12,8 +12,10 @@ import {
   Upload,
 } from 'lucide-react';
 import type { ChangeEvent, RefObject } from 'react';
+import type { AppView } from '../hooks/useAppView';
 import type { StorageMode } from '../types/recipe';
 import { DemoBar } from './DemoBar';
+import { ViewNav } from './ViewNav';
 
 const STORAGE_LABELS: Record<StorageMode, string> = {
   cosmos: 'Azure Cosmos DB (Free Tier)',
@@ -42,6 +44,8 @@ interface AppHeaderProps {
   onAccount: () => void;
   onSignOut: () => void;
   onNewRecipe: () => void;
+  view: AppView;
+  onViewChange: (view: AppView) => void;
 }
 
 export function AppHeader({
@@ -59,6 +63,8 @@ export function AppHeader({
   onAccount,
   onSignOut,
   onNewRecipe,
+  view,
+  onViewChange,
 }: AppHeaderProps) {
   return (
     <header className="top-nav no-print">
@@ -157,6 +163,7 @@ export function AppHeader({
         </div>
       </div>
       {isDemo && <DemoBar onSignIn={onSignOut} />}
+      <ViewNav view={view} onChange={onViewChange} />
     </header>
   );
 }

@@ -17,10 +17,10 @@ export interface VersionedRecipes {
   etags: Map<string, string>;
 }
 
-/** The outcome of deleting all of a user's recipes. */
+/** The outcome of deleting the parts of a user's data that they chose. */
 export interface DeleteAllResult {
   /**
-   * How many were deleted; null when the API sent no usable count, or when the request was
+   * How many recipes were deleted; null when the API sent no usable count, or when the request was
    * resent, so the count would cover only the last attempt.
    */
   deletedCount: number | null;

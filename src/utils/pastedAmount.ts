@@ -1,7 +1,8 @@
 import type { Ingredient } from '../types/recipe';
 import { makeId, parseIngredientLine } from './format';
 
-// Reads the amounts in pasted ingredient lines. Input is cleaned text (pastedText.ts). The app
+// Reads the amounts in pasted ingredient lines, for the paste reader (cleaned text, pastedText.ts)
+// and the form's quick-paste list (what the user typed, with single spaces). The app
 // scales amounts, so a half-read one is worse than none: whatever is not read in full stays in
 // the item, where the user sees the line as it was written.
 
@@ -130,7 +131,7 @@ function hasSecondMeasure(rest: string): boolean {
 }
 
 /**
- * One ingredient. The split itself is the quick-paste list's (parseIngredientLine); this adds what
+ * One ingredient. The split itself is parseIngredientLine's; this adds what
  * a copied page has and that does not read: fraction characters, ranges, and long unit names.
  */
 export function parsePastedIngredient(line: string): Ingredient {

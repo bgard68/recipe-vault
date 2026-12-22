@@ -143,7 +143,7 @@ const ACTIONS = {
     busy: (r) => r.restore.restoringSamples,
   },
   'a delete-all': {
-    run: (r) => r.deleteAll.handleDeleteAll('DELETE'),
+    run: (r) => r.deleteAll.handleDeleteAll('DELETE', ['recipes']),
     busy: (r) => r.deleteAll.deletingAll,
   },
 };

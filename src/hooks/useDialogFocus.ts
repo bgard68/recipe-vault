@@ -28,8 +28,9 @@ function focusedOutside(active: Element | null, panel: HTMLElement): HTMLElement
 }
 
 function visibleFocusables(panel: HTMLElement): HTMLElement[] {
+  // :disabled as well: a control in a disabled fieldset has no `disabled` attribute of its own.
   return Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
-    (el) => el.getClientRects().length > 0
+    (el) => el.getClientRects().length > 0 && !el.matches(':disabled')
   );
 }
 
@@ -65,7 +66,7 @@ export function useDialogFocus(panelRef: RefObject<HTMLElement | null>): void {
 
     const active = document.activeElement;
     // Where focus goes back on close. When one dialog hands over to another (the Security
-    // dialog's "Delete all" button closes it and opens the delete-all dialog), the opener was
+    // dialog's "Delete My Data" button closes it and opens the delete dialog), the opener was
     // removed in the same update. React runs the closing dialog's cleanup, which returned focus
     // to its own opener, before this effect, so that element (still on the page) is used.
     const returnTo = opener?.isConnected ? opener : focusedOutside(active, panel);

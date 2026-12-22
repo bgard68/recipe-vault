@@ -66,17 +66,18 @@ Clean Architecture, enforced by tests (`LayerDependencyTests`, `ApplicationPortA
 
 | Project | Holds | Depends on |
 | --- | --- | --- |
-| `RecipeVault.Domain` | `Recipe`, its input, rules and limits; links; timestamps | nothing |
-| `RecipeVault.Application` | `RecipeService`, the per-user cap, idempotency, the store interfaces | Domain |
+| `RecipeVault.Domain` | `Recipe`, its input, rules and limits; links; timestamps; the meal plan and shopping list with their rules | nothing |
+| `RecipeVault.Application` | `RecipeService`, the per-user cap, idempotency, the meal plan and shopping list service, sharing, the store interfaces | Domain |
 | `RecipeVault.Infrastructure` | Cosmos DB store, local JSON file store, sample recipes, batch limit | Application |
 | `RecipeVault.WebApi` | Endpoints, sign-in, rate limiting, CORS, error handling, telemetry | Application, Infrastructure |
 
 The web project never touches the Cosmos DB SDK, and Infrastructure never touches ASP.NET Core.
 The web project also never uses the Application's store interfaces (`IRecipeRepository`,
 `IIdempotencyStore`, `ISampleRecipeSource`) directly, only its services: `RecipeService`,
-`IdempotentRecipeService`, `RecipePageService` (the paged list) and `UserDataService` (delete all
-my data). So no endpoint can skip validation, the per-user cap, the version
-checks or the Idempotency-Key protocol. A create and an import run through one flow in both
+`IdempotentRecipeService`, `RecipePageService` (the paged list), `UserDataService` (delete my data),
+`UserDocumentService` (the meal plan and the shopping list), and `RecipeSharingService`,
+`RecipeDeletionService` and `SharedRecipeReader` (sharing). So no endpoint can skip validation, the
+per-user cap, the version checks or the Idempotency-Key protocol. A create and an import run through one flow in both
 `RecipeService` and `IdempotentRecipeService` (`RecipeAddition`), so the two cannot drift apart.
 
 **Choosing the store:** if `Cosmos:Endpoint` is set, the API uses Cosmos DB through
@@ -99,9 +100,9 @@ in **local preview mode**: against the local API if it is running, or entirely i
 not.
 
 **The demo.** With Entra settings, `/?demo` (or "Try the demo" on the sign-in screen, which loads
-that address) opens the app without an account (`src/api/authDemo.ts`). Its recipes are in their own
-list in that browser's `localStorage`. It holds no token and sends nothing to the API or Microsoft,
-not even the health check that wakes the API; `useSession` fixes its storage to the browser. Fonts
+that address) opens the app without an account (`src/api/authDemo.ts`). Its recipes, meal plan and
+shopping list are in that browser's `localStorage`, under keys of their own. It has no sharing. It holds no token and sends nothing to the API or
+Microsoft, not even the health check that wakes the API; `useSession` fixes its storage to the browser. Fonts
 and recipe photos still load from their own sites. A bar says where the recipes are and offers
 sign-in. A reload stays in the demo; leaving it takes `demo` out of the address. MSAL keeps accounts
 only in memory, so loading `/?demo` starts the demo even for someone who was signed in a moment
@@ -118,10 +119,15 @@ API without paging) and merges the pages and their ETags (`src/api/recipeListPag
 the API already sent fails the load rather than looping. The list is newest `updatedAt` first,
 so a recipe edited or added on another device while the pages are read can move ahead of the
 continuation and be missed until the next load; this is not detected (it would cost an extra
-read on every load). "Delete all my recipes" (Account, then type `DELETE`) sends
-`DELETE /api/me/data` with `X-Confirm-Delete-All: delete-all-my-recipes`, each attempt allowed
-the 90-second wake-up budget; in browser-only preview it empties that user's local list. The
-server deletes one recipe at a time and can stop part-way (a 429 or a timeout), so a failed
+read on every load).
+
+**Deleting data from the app.** "Delete my data" (Account, then tick the recipes, the meal plan, the
+shopping list or everything, and type `DELETE`) sends `DELETE /api/me/data?parts=...` with
+`X-Confirm-Delete-All: delete-chosen-data`, each attempt allowed the 90-second wake-up budget; in
+browser-only mode (the demo and the local preview) it removes the same parts from local storage. A
+chosen meal plan or shopping list sends no saves while the delete runs, and a save already under way
+is waited for (`deleteWithDocuments`). The rest of this paragraph applies when the recipes are chosen.
+The server deletes one recipe at a time and can stop part-way (a 429 or a timeout), so a failed
 delete reloads the list to show what is left, and the success message gives a count only when
 one uninterrupted request did the whole run. The delete is not sent while the app is still
 waiting on a create, edit, duplicate, import or sample restore: the dialog's button waits
@@ -175,6 +181,155 @@ The paste is untrusted:
 It only fills in the form, asking before it replaces anything the user typed. Nothing is saved until
 the user checks it and presses Create Recipe.
 
+## Meal plan and shopping list
+
+Each user has at most one meal plan and one shopping list. Each is one document, read and replaced
+whole, with a version (`UserDocumentService`, `KitchenEndpoints`, `src/api/kitchenHttp.ts`).
+
+- **Reading** returns the document and its version in `ETag`. If it was never saved, that is an empty
+  document and `ETag: "none"`.
+- **Saving** needs `If-Match`: the version the change was made to, or `"none"` for a first save.
+  Without it the answer is 428, and `*` or a list of versions is a 400, because either could
+  overwrite a change nobody saw.
+- **If the stored version is another one**, nothing is written and the answer is 412 with the current
+  version (`"none"` if there is no document). Of two saves made to the same version, one succeeds.
+
+**Applying changes again.** The web app keeps a change as a function of the document, not as a new
+document. After a 412 it loads the current version and applies the change to that, so a change made in
+another tab or on another device is kept. A 412 can also mean that the app's own save was stored and
+only the answer was lost. So if the current document is exactly what the app sent, it counts as saved;
+otherwise the change is applied again (`src/api/userDocumentStore.ts`). Changes are written so that
+applying one twice does no harm: the id of a new entry is made when the user clicks, and new values
+are absolute ("6 servings", not "one more"). A save starts again up to four times on a newer version;
+then the app shows a problem and tries again later.
+
+**When a change no longer fits.** If the newer version is full, what still fits is saved, and the message
+says how many of the user's new entries or items were not added and names up to four of them
+(`src/utils/documentLosses.ts`). A change that cannot be made on the newer version is dropped with a
+message.
+
+**When a change is saved.** A change shows at once and is sent one second after the last one, one request
+at a time for each document. Leaving the view, hiding the page or coming back online sends it at once.
+After a failed save the app waits 5 seconds, then twice as long each time, up to a minute
+(`src/utils/documentSaveTimer.ts`). After an answer that the same request cannot change, such as a 400
+or a 413, it does not try again by itself; the next change or a "send at once" above does.
+
+**When the sign-in cannot be renewed,** a request ends in a 401. A 401 on either document does not end the
+session while one of them has an unsaved change (`src/hooks/useKitchen.ts`), because a renewal can fail
+once and work the next time. The change stays on screen, and the app says that it is not saved. The save
+is not tried again by a timer, because a renewal may need a pop-up, which a browser allows only after a
+click. With nothing unsaved in either document, a 401 ends the session. A 401 while the recipe list loads
+always ends it, and that drops unsaved changes.
+
+**When the page is closed.** Saves are sent with `keepalive`, which asks the browser to finish them after
+the page is gone. Browsers allow 64 KiB of such requests at a time, so the two documents share a limit of
+64,000 bytes (`src/api/kitchenHttp.ts`); a save that does not fit is sent the ordinary way. Closing the
+page with something unsaved sends it at once. The app has the browser ask before leaving only if a change
+could still be lost, for example because the save is too large for `keepalive`, waits behind another
+request, or has failed before (`src/hooks/useUserDocument.ts`). Known limit: a save is counted as sent
+before its token is there. If the page is closed while the token is being renewed, that change is lost and
+the browser does not ask.
+
+**Signing out with something unsaved** first tries to save it, for a short time. If that does not work,
+the user is told and stays signed in; signing out again leaves without the change
+(`src/hooks/useSignOutWhenSaved.ts`).
+
+**Known limit.** If a save was stored but its answer was lost, and another device has saved since, the app
+cannot tell that its own change is already in. It applies the change again, so a value it set replaces the
+one the other device set later on the same row: an item they unticked is ticked again. Rows are not
+doubled or lost by this, with one exception: in a full meal plan, if the unsaved changes add a recipe,
+remove it and add another, applying them again can remove one more entry from over 8 weeks ago. The app says so.
+
+**Amounts** (`src/utils/scaleIngredient.ts`, `shoppingCombine.ts`). A wrong amount is worse than none, so
+the web app scales and adds up only what it can read with certainty:
+
+- **In the recipe window and on a shared page,** other servings scale the amount, both ends of a range
+  ("2-3" becomes "4-6"), and a second measure in brackets if it is certainly the same amount. An amount that
+  cannot be scaled safely stays as written, with "(not scaled)" after the row. If only another quantity in
+  the row stayed, the note is "(other amounts not scaled)".
+- **On the shopping list,** an ingredient that cannot be multiplied safely keeps its text with the number of
+  times in front: "2 x 1 cup plus 2 tbsp flour". Such a row is not added to another one.
+- **Rows for the same thing are shown as one,** with their total, only if both amounts are single numbers
+  and their units convert exactly (cups and spoons, pounds and ounces, grams and kilograms, milliliters and
+  liters) or are the same. Ranges are not added up. Rows without any amount, such as "salt", are shown once.
+  Ticked and unticked rows stay apart.
+  What each click added is stored as lines of its own; the total is made on screen (`shoppingList.ts`).
+
+An entry keeps a copy of the recipe's title, so the plan can still show it after the recipe is
+deleted. Limits: 200 planned recipes, 300 shopping items and 256 KiB a request; the rest are in
+[DATABASE.md](DATABASE.md#limits). Input over a limit is refused with a 400, never cut short. When the
+plan is full, the web app makes room by removing the oldest entries from more than 8 weeks ago, and
+says so.
+
+## Sharing a recipe by link
+
+A signed-in user can make a link to one recipe: `https://<site>/#share=<token>`. Whoever has the link
+can read the recipe without an account, as it is at that moment, later edits included.
+
+- **What it shows** is a fixed list of fields (`SharedRecipe.cs`): title, description, category,
+  difficulty, times, servings, tags, ingredients, steps, and the photo and source addresses. The notes,
+  rating, favorite mark, dates, ids and owner are not in the answer.
+- **The token** is 32 random bytes from a cryptographic generator, 43 characters long. The browser does
+  not send the part of an address after `#` to a server, and the shared page sends the token to the API
+  in a request body, so it is in no request address and no request log line of the API. Anyone the link
+  is passed on to can use it, and it stays in the browser's history.
+- **Only a SHA-256 hash of the token is stored.** Someone who reads the database, a backup or a log
+  cannot make a working link from it. The price is that the app cannot show a link a second time; the
+  owner can make a new one, which ends the old one. A plain hash is enough, because 256 random bits
+  cannot be guessed.
+
+**Making a link** (`RecipeSharingService`) writes two small documents
+([fields](DATABASE.md#share-record)): a *share record* in the owner's partition, which says which link
+works, and a *lookup* in a partition named after the token's hash, which leads from the link to the
+owner. The lookup is first written as pending, with an expiry of one hour. Any earlier link's lookup is
+deleted, so that link stops here, and the share record is written with the new hash. If the recipe is
+still there, the expiry is then removed, and only after that is the token returned.
+
+**Why the lookup starts as pending:** a lookup can be found only by its hash, and the hash is kept only
+in the share record. If the API stopped between the two writes, a permanent lookup could be left that
+nothing can find to delete. A pending one deletes itself.
+
+**Opening a link** (`SharedRecipeReader`): the API hashes the token, reads the lookup in the partition
+named after the hash, then the owner's share record, which must hold the same hash, then the recipe,
+which must have the creation time in that record. It then reads the share record once more, so a link
+turned off meanwhile shows nothing. That is four point reads for a working link, one for an unknown
+token and none for a malformed one. A malformed, unknown, replaced or turned-off token, a deleted
+recipe and sharing being off all give the same 404.
+
+**How a link ends:** the owner turns sharing off, makes a new link, deletes the recipe, deletes all
+their recipes, or, for a shared sample, resets the samples to the originals.
+
+**Sharing is off by default.** It is on only while `Sharing:ReportEmail` holds a valid address and
+`Sharing:Enabled` is `true`, its default. A mistake in either setting turns sharing off with a warning
+in the log, and does not stop the API. While it is off, no link opens and no new one can be made, but a link
+can still be turned off. The stored records stay, so the links work again once sharing is back on
+([setup](setup.md#shared-links-settings-and-takedown)). The address is a setting, not in the repository.
+`POST /api/shared` returns it with the recipe, and the shared page checks it and makes a "Report this
+recipe" email link of it. The message it opens contains the shared link, so whoever handles the report
+knows which one it is.
+
+**Partial failures.** The lookup and the share record are in different partitions and cannot change in
+one step, so `RecipeSharingService` keeps one rule: a lookup that does not expire is always named by its
+owner's record.
+
+| Action | Order | If it stops part-way |
+| --- | --- | --- |
+| Make a link | Add the new lookup with a one-hour expiry; delete the old lookup; write the share record; remove the expiry | The old link may already have stopped. The new token was not returned, so nobody has that link, and its lookup expires. The recipe may show as shared without a working link; making a link again or turning sharing off puts that right |
+| Turn sharing off | Delete the lookup; delete the share record | The link stopped at the first step. The recipe still shows as shared, and turning it off again finishes the job |
+| Delete a recipe | Delete the recipe; then turn its sharing off | The link stopped with the recipe. Records can be left; the same delete again removes them, and so does deleting all recipes |
+| Delete all recipes | Turn all sharing off; delete the recipes; turn off any sharing added meanwhile | Repeat it, as for any delete that stopped |
+
+Share records are written and deleted only at the version that was read. A request that loses to another
+one tries again, up to five times in all, and then gives up: a 409 when making a link, a 503 when turning
+it off, rather than say "off" when it may not be. Making a link also answers 409 if another request
+replaced or ended it before it was finished. The user can simply try again.
+
+**The shared page** (`SharedRecipePage.tsx`) loads without MSAL, so it starts no sign-in, and stores
+nothing in the browser. It asks search engines not to list it. It loads the photo only after a click on
+"Show photo", next to the name of the site the photo comes from, because that site then sees the
+visit. A share link pasted into a tab where the app is running is offered in a new tab: opening it in
+place would end the session, which is only in that page's memory.
+
 ## API
 
 | Method | Route | Does |
@@ -189,9 +344,14 @@ the user checks it and presses Create Recipe.
 | DELETE | `/api/recipes/{id}` | Delete; accepts `If-Match` |
 | POST | `/api/recipes/import` | Import up to 100 recipes at once, all or nothing; accepts `Idempotency-Key` |
 | POST | `/api/recipes/samples/restore` | Restore missing samples, or reset them |
-| DELETE | `/api/me/data` | Delete all the user's recipes and idempotency records; needs `X-Confirm-Delete-All: delete-all-my-recipes` |
+| GET, PUT | `/api/meal-plan`, `/api/shopping-list` | The user's [meal plan or shopping list](#meal-plan-and-shopping-list); PUT needs `If-Match` |
+| GET | `/api/recipes/{id}/share` | Whether the recipe is [shared](#sharing-a-recipe-by-link); the link itself cannot be read back |
+| POST | `/api/recipes/{id}/share` | Make a new link, which replaces an earlier one; returns its token. 403 while sharing is off, 409 if another request changed the sharing at the same time |
+| DELETE | `/api/recipes/{id}/share` | Turn sharing off; 204, also when it was off |
+| POST | `/api/shared` | Open a shared link (anonymous): `{ "token": "..." }` in the body; returns `recipe` and `reportEmail`, or 404 if the link does not work |
+| DELETE | `/api/me/data` | Delete the user's recipes, meal plan, shopping list or several of these, chosen with `parts` (below); needs the header `X-Confirm-Delete-All` |
 
-Every route except the first two requires sign-in, by a fallback policy, so a new endpoint is
+Every route except the health check, the sign-in status and `/api/shared` requires sign-in, by a fallback policy, so a new endpoint is
 protected unless it opts out. Errors are `{ "error": "..." }`. Every `/api` response is
 `Cache-Control: no-store`. JSON responses are compressed with Brotli or gzip when the caller's
 `Accept-Encoding` allows, at the fastest level to spare F1's CPU quota (`CompressionSetup.cs`).
@@ -208,8 +368,11 @@ more:
 - `X-Build`: the commit SHA the API was built from, or `unknown` when the build was not given one
   (`BuildInfo.cs`).
 
-**Request bodies.** A create, update, import or samples restore must be sent as JSON
-(`application/json` or a `+json` type), or it is a 415; an anonymous caller gets the 401 first. A
+**Request bodies.** A create, update, import, samples restore, meal plan or shopping list save, or
+opening of a shared link must be sent as JSON
+(`application/json` or a `+json` type), or it is a 415; where sign-in is required, an anonymous caller
+gets the 401 first. Making a link needs no body, but one sent as another type is a 415 too. What follows
+does not apply to opening a shared link, where a body that cannot be used is the usual 404. A
 body that is not valid JSON is a 400, and so is one with text that is not valid Unicode (half of a
 surrogate pair, or bytes that are not UTF-8). A body over its size limit is a 413, and so is an
 update whose recipe would be over 1.8 MB as stored; see [DATABASE.md](DATABASE.md#limits).
@@ -232,12 +395,19 @@ Over a list that does not change, every recipe comes exactly once. Cosmos DB's t
 under 200 characters on the emulator, about 250 wrapped (`CosmosRecipePagesTests`); a store token
 too long to hand out would be a 503, never a list cut short.
 
-**Deleting all data.** `DELETE /api/me/data` with the header `X-Confirm-Delete-All:
-delete-all-my-recipes` (400 without it, exactly) deletes every recipe and idempotency record of
-the signed-in user and nothing else, and answers `{ "deletedCount": n }`, n the recipes this call
-deleted. It is safe to repeat: a second call answers 0. The samples marker stays, so the samples
-do not come back on the next list. It shares the import rate limit, per address and per user,
-and logs only the counts (`UserDataService`, `AccountEndpoints`, `CosmosUserDataEraser`).
+**Deleting data.** `DELETE /api/me/data?parts=...` with the header `X-Confirm-Delete-All:
+delete-chosen-data` deletes the signed-in user's data named in `parts`:
+one or more of `recipes`, `mealPlan` and `shoppingList`, separated by commas, each at most once. An
+empty, unknown or repeated name is a 400 and nothing is deleted. `recipes` covers the recipes, their
+shared links and the idempotency records. Sharing is ended before the recipes are deleted, so that no link
+outlives them, and once more after, for a link made meanwhile. Without `parts` the call does the same as `recipes`, because
+a tab opened before the choice existed promised its user only that; its header value is the older
+`delete-all-my-recipes`. The wrong value, or none, is a 400 and nothing is deleted. The two values
+differ because an older API ignores `parts` and would delete the recipes of someone who chose only the
+shopping list; it refuses the new value. The answer has `deletedCount`, the number of recipes this
+call deleted, and, when `parts` was sent, `deletedParts`. It is not atomic, and it is safe to repeat:
+a second call answers 0. The samples marker stays, so the samples do not come back on the next list. It shares the import rate limit, per address and per user,
+and logs only the chosen parts, the counts and a trace id (`UserDataService`, `AccountEndpoints`, `CosmosUserDataEraser`).
 
 ## Idempotency
 
@@ -247,7 +417,7 @@ then not save it twice.
 1. The web app sends an `Idempotency-Key` (16-64 characters) with every create, duplicate and
    import request. A retry, or a second click on the same input, sends the same key. A new
    recipe's key and a duplicate's key are kept until the recipe is saved; an import has one key
-   per chunk, kept until the whole file is in. After "Delete all my recipes" every key is
+   per chunk, kept until the whole file is in. After all recipes are deleted every key is
    forgotten, so saving the same content again is a new action. Keys are only in the page's
    memory, so a reload loses them.
 2. The API claims the key by writing an idempotency record **create-only**. Cosmos DB lets only
@@ -310,14 +480,15 @@ requests and renewals are refused as after a sign-out, but opens no Microsoft si
 ## Cancellation and timeouts
 
 **Server.** Every endpoint passes the request's cancellation token down to Cosmos DB, to body
-reading and to the file store, so a request the client abandons stops work. Two steps
+reading and to the file store, so a request the client abandons stops work. Three steps
 deliberately ignore cancellation, because finishing them is what keeps the data consistent:
 
+- Ending the sharing of a recipe that was just deleted, so no share records are left behind.
 - Releasing an idempotency claim after a failed or cancelled save, so the client's retry can
   proceed.
 - Marking a claim completed after the save succeeded, so a hang-up does not leave it pending.
 
-If even those fail, a pending claim counts as abandoned after 60 seconds and can be taken over.
+If the last two fail, a pending claim counts as abandoned after 60 seconds and can be taken over.
 When the store is too busy or unavailable to mark the claim completed, the recipes are already
 saved, so the request still answers with them and the API logs a warning. A repeat with the same
 key gets 409 until the 60 seconds are up, then a replay of the saved result. The one exception: if
@@ -346,7 +517,8 @@ nothing. Delete-all can answer 429 after doing work, because it can stop part-wa
 resend, and the resend deletes what is left. A 500 is never retried. Loading the recipe list is
 cancelled (request and retry waits) when a newer load starts, when delete-all succeeds,
 on sign-out and when the list goes away. An import is cancelled the same way when the session
-changes or the app closes. Other requests are not cancelled; a reply for an earlier
+changes or the app closes, and so are loads of the meal plan, the shopping list and a shared recipe
+that are no longer needed. Other requests are not cancelled; a reply for an earlier
 session is dropped instead. A 404 on a resent `DELETE` counts as our own earlier delete only if an
 earlier attempt could have reached the endpoint (no answer, or a 502/503/504); after only 429s
 the recipe was deleted elsewhere, and the user is told.
@@ -368,6 +540,12 @@ held to the address limit alone. Both answer with the same JSON 429 and `Retry-A
 user id is only an in-memory counter key, never logged. Settings: `RateLimiting:PermitsPerMinute`,
 `ImportsPerMinute`, `UserPermitsPerMinute`, `UserImportsPerMinute` (`RateLimitingSetup.cs`).
 
+Opening shared links has two more limits, because it needs no sign-in: 30 a minute per address
+(`RateLimiting:SharedPermitsPerMinute`) and 120 a minute for everyone together
+(`RateLimiting:SharedPermitsPerMinuteInTotal`). Requests refused for their address do not count towards
+the total. A burst from many addresses can still use up the total, and then shared links answer 429
+for everyone until the minute is over; the rest of the app is not held to that limit.
+
 One user can also have at most 4 recipe lists (`GET /api/recipes`, paged or not) running at the
 same moment (`RateLimiting:UserConcurrentLists`), because a list without `limit` holds every recipe
 the user has in memory. One more gets the same JSON 429, with `Retry-After: 1`. The web app loads
@@ -375,8 +553,8 @@ its pages one after another, so it uses one per open tab.
 
 Updates (`PUT /api/recipes/{id}`) have a cap of the same kind: at most 16 running at once per user
 (`RateLimiting:UserConcurrentUpdates`), because each can hold a body of up to 1 MiB in memory. One
-more gets the same 429 before its body is read, and the web app sends it again after a second. A
-tab has at most one form save and one favorite or rating change per recipe in flight, so reaching
+more gets the same 429 before its body is read, and the web app sends it again after a second. Saves
+of the meal plan and the shopping list count towards the same 16. For recipes, a tab has at most one form save and one favorite or rating change per recipe in flight, so reaching
 16 takes a run of quick clicks on many recipes while the store is slow. A body's buffer starts at
 16 KiB and grows as bytes arrive, so a request that has sent little holds little
 (`JsonBodyReader.cs`).
@@ -397,8 +575,11 @@ the second means something reached the app around the front end and could forge 
 - **Token renewal and sign-out:** if a renewal pop-up comes back with a different account, the web
   app refuses its token, does not send the request and tells the user. If signing out of Microsoft
   fails, the sign-in screen says that the Microsoft account may still be signed in on this browser.
-- **Isolation:** every query and read is scoped to the signed-in user's partition, so one user
-  cannot reach another's recipes.
+  After an expired session it says the same about a shared computer.
+- **Isolation:** a signed-in user's queries, reads and writes are scoped to that user's partition, so
+  one user cannot reach another's recipes. The exception is a recipe its owner has shared: whoever has
+  the link can read that one recipe ([Sharing](#sharing-a-recipe-by-link)). A user id in the form of a
+  lookup's partition (`share:...`) is refused at sign-in.
 - **No secrets:** Cosmos DB keys are disabled; the API uses its managed identity; deploys use
   GitHub OIDC; the one deploy token lives in a secret on the `production` environment, which
   only `main` can use. See the [README](../README.md#zero-plaintext-secrets-checklist).
@@ -412,9 +593,10 @@ the second means something reached the app around the front end and could forge 
   The same `AppServiceHost` check decides both this and the bypass.
 - **Compression and BREACH:** responses are compressed over HTTPS too. BREACH needs a request
   that carries the victim's credentials automatically (cookies) and a secret in the response;
-  the API is signed in with a bearer token the web app's script sends, has no cookies, and
-  returns no tokens or keys. A cookie-authenticated endpoint or a response echoing a secret
-  would have to be excluded from compression.
+  the API is signed in with a bearer token the web app's script sends, and has no cookies. The one
+  response that holds a secret, a new shared link's token, is left out of compression
+  (`CompressionSetup.cs`). A cookie-authenticated endpoint or another response with a secret
+  would have to be left out too.
 
 Report a vulnerability through [SECURITY.md](../SECURITY.md).
 
@@ -424,8 +606,10 @@ The app holds no passwords, so a compromised account means someone else can sign
 or holds a token of theirs.
 
 **What an attacker could have done:** anything the user can do to their own recipes — read and
-export them all, edit or delete them, and import new ones up to the 1,000-recipe cap. Nothing
-outside that user's partition.
+export them all, edit or delete them, import new ones up to the 1,000-recipe cap, and make links to
+them. The same goes for the meal plan and the shopping list, which cannot be shared. Not another
+user's data. A link the attacker made keeps working after the sessions are revoked, so once the
+account is back, the user should turn sharing off for each recipe that shows as shared.
 
 1. **Stop new sign-ins and token renewals.** In the Entra admin center for the External ID
    tenant: **Users > (the user) > Revoke sessions**, or Microsoft Graph

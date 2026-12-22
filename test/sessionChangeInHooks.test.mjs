@@ -221,7 +221,7 @@ test('a samples restore that fails after the session changed shows the next user
 test('a delete-all that fails after sign-out does not show in the dialog the next user opened', async () => {
   const view = setup();
   act(() => view.result.current.deleteAll.openDeleteAll());
-  const { done } = await start(() => view.result.current.deleteAll.handleDeleteAll('DELETE'));
+  const { done } = await start(() => view.result.current.deleteAll.handleDeleteAll('DELETE', ['recipes']));
   // As App.tsx's sign-out does; then the next user opens the dialog.
   act(() => view.result.current.deleteAll.closeDeleteAll());
   view.changeSession();

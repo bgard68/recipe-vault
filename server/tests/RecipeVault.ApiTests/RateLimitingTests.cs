@@ -122,6 +122,8 @@ public sealed class RateLimitingTests
     [Theory]
     [InlineData("RateLimiting:PermitsPerMinute")]
     [InlineData("RateLimiting:ImportsPerMinute")]
+    [InlineData("RateLimiting:SharedPermitsPerMinute")]
+    [InlineData("RateLimiting:SharedPermitsPerMinuteInTotal")]
     public async Task A_budget_that_is_not_positive_fails_startup_validation(string key)
     {
         // Runs the same check the host runs when it starts (ValidateOnStart registers it with

@@ -1,6 +1,7 @@
+import { parsePastedIngredient } from './pastedAmount';
 import { PASTE_LIMITS, RECIPE_LIMITS } from './pastedLimits';
 import { emptyParts, isGroupHeading, isIngredientGroup, type PastedParts } from './pastedParts';
-import { cleanFieldLines, cleanText } from './pastedText';
+import { cleanFieldLines, cleanMarkupLines, cleanText } from './pastedText';
 import { parseMinutes, parseServings } from './pastedTimes';
 
 // Reads a schema.org Recipe from untrusted JSON-LD. Parsed objects are only ever read, by the
@@ -146,10 +147,20 @@ function addLines(parts: PastedParts, field: 'ingredients' | 'steps', lines: str
   }
 }
 
+/**
+ * The ingredients in one text of a list. That is one, line breaks and all, unless its markup makes
+ * lines that each have an amount of their own: any other line may go on with the one before it.
+ */
+function listedIngredients(raw: string): string[] {
+  const lines = cleanMarkupLines(raw);
+  if (lines.length > 1 && lines.every((line) => parsePastedIngredient(line).amount !== '')) return lines;
+  return [cleanText(raw)].filter(Boolean);
+}
+
 function readIngredients(parts: PastedParts, value: unknown, budget: NodeBudget): void {
   const max = RECIPE_LIMITS.MaxIngredients + 1;
-  // One text may hold the whole list; in a list, each text is one ingredient, line breaks and all.
-  const linesOf = Array.isArray(value) && value.length > 1 ? (raw: string) => [cleanText(raw)].filter(Boolean) : cleanFieldLines;
+  // One text may hold the whole list; in a list, each text is usually one ingredient.
+  const linesOf = Array.isArray(value) && value.length > 1 ? listedIngredients : cleanFieldLines;
   for (const item of items(value, budget)) {
     if (parts.ingredients.length >= max) return;
     const inner = innerItems(item);

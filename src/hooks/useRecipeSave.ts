@@ -1,8 +1,10 @@
 import { useRef, useState } from 'react';
+import { getCurrentSession } from '../api/authSessionStore';
 import type { VersionedRecipe } from '../api/recipesApi';
 import { errorMessage, isAlreadyGone, isPreconditionFailed, reportError } from '../utils/errors';
 import type { Recipe, RecipeInput } from '../types/recipe';
 import { withSavedFirst } from '../utils/recipeList';
+import { trackWrite } from '../utils/writesInFlight';
 import {
   DEFAULT_RECIPE_API,
   finishKeyedCreate,
@@ -12,6 +14,18 @@ import {
 } from './recipeMutationContext';
 import { useSessionRuns } from './useSessionRuns';
 import { useSubmissionKey } from './useSubmissionKey';
+
+export interface RecipeSaveContext extends RecipeMutationContext {
+  /**
+   * Called with each recipe just created or copied, before its message. Returns true if it cleared
+   * a search or filters that hid the recipe (useRecipeFilters' showRecipe).
+   */
+  onCreated?: (recipe: Recipe) => boolean;
+}
+
+/** The message for a new recipe, which says so when the search and filters had to be cleared. */
+export const createdMessage = (message: string, filtersCleared = false): string =>
+  filtersCleared ? `${message}. The search and filters were cleared to show it.` : message;
 
 /** A form save refused because the recipe changed elsewhere since the form was opened. */
 export interface SaveConflict {
@@ -32,7 +46,7 @@ type SaveWork = (isCurrent: () => boolean) => Promise<boolean>;
  * `saving` is true while a save runs and always ends, whether it succeeds, fails or times out, or
  * its session ends first.
  */
-export function useRecipeSave(ctx: RecipeMutationContext) {
+export function useRecipeSave(ctx: RecipeSaveContext) {
   const { storageMode, captureSession, notify, setRecipes, setSelectedRecipe, versions } = ctx;
   const api = ctx.api ?? DEFAULT_RECIPE_API;
   const [conflict, setConflict] = useState<SaveConflict | null>(null);
@@ -69,7 +83,9 @@ export function useRecipeSave(ctx: RecipeMutationContext) {
     async (isCurrent) => {
       let saved: VersionedRecipe;
       try {
-        saved = await api.updateRecipe(editing.id, input, editing, storageMode, ifMatch);
+        saved = await trackWrite(getCurrentSession()?.userId, () =>
+          api.updateRecipe(editing.id, input, editing, storageMode, ifMatch)
+        );
       } catch (err) {
         // A 412 is not a failure to report: the form stays open and the user chooses.
         if (!isPreconditionFailed(err)) throw err;
@@ -88,7 +104,10 @@ export function useRecipeSave(ctx: RecipeMutationContext) {
     (input: RecipeInput): SaveWork =>
     async (isCurrent) => {
       const created = await finishKeyedCreate(
-        () => api.createRecipe(input, storageMode, () => submissionKey.keyFor(input)),
+        () =>
+          trackWrite(getCurrentSession()?.userId, () =>
+            api.createRecipe(input, storageMode, () => submissionKey.keyFor(input))
+          ),
         submissionKey.reset,
         isCurrent
       );
@@ -96,7 +115,7 @@ export function useRecipeSave(ctx: RecipeMutationContext) {
       versions.set(created.recipe.id, created.etag);
       // A repeated save can answer with a recipe that a reload has already listed.
       setRecipes((prev) => withSavedFirst(prev, [created.recipe]));
-      notify('Recipe saved');
+      notify(createdMessage('Recipe saved', ctx.onCreated?.(created.recipe)));
       return true;
     };
 
@@ -189,7 +208,7 @@ export function useRecipeSave(ctx: RecipeMutationContext) {
     keepMyChanges,
     loadTheirVersion,
     dismissConflict,
-    /** After "delete all my recipes": saving the same new recipe again is a new action. */
+    /** After all recipes were deleted: saving the same new recipe again is a new action. */
     forgetSubmission: submissionKey.reset,
   };
 }

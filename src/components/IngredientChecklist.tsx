@@ -1,8 +1,8 @@
 import { Check } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { Ingredient } from '../types/recipe';
-import { scaleAmount } from '../utils/format';
 import { occurrenceKeys } from '../utils/listKeys';
+import { scaleIngredient } from '../utils/scaleIngredient';
 
 interface IngredientChecklistProps {
   recipeId: string;
@@ -58,7 +58,8 @@ export function IngredientChecklist({
           {ingredients.map((ing, index) => {
             const rowKey = rowKeys[index];
             const isChecked = checked.has(rowKey);
-            const amount = scaleAmount(ing.amount, scaleFactor);
+            const { amount, item, unscaled } = scaleIngredient(ing, scaleFactor);
+            const scaledPart = amount !== ing.amount.trim();
             return (
               <li key={rowKey}>
                 <label className={`check-item ${isChecked ? 'is-checked' : ''}`}>
@@ -75,7 +76,8 @@ export function IngredientChecklist({
                         {[amount, ing.unit].filter(Boolean).join(' ')}{' '}
                       </strong>
                     )}
-                    {ing.item}
+                    {item}
+                    {unscaled && <em> ({scaledPart ? 'other amounts not scaled' : 'not scaled'})</em>}
                   </span>
                 </label>
               </li>

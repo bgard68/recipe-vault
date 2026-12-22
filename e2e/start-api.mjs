@@ -65,6 +65,9 @@ const child = spawn(
       RateLimiting__ImportsPerMinute: '600',
       RateLimiting__UserPermitsPerMinute: '6000',
       RateLimiting__UserImportsPerMinute: '600',
+      // Opening a shared link has its own two budgets, 30 a minute per address and 120 in total.
+      RateLimiting__SharedPermitsPerMinute: '600',
+      RateLimiting__SharedPermitsPerMinuteInTotal: '600',
     },
   }
 );

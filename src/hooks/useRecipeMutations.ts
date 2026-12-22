@@ -1,3 +1,4 @@
+import { getCurrentSession } from '../api/authSessionStore';
 import {
   errorMessage,
   isAlreadyGone,
@@ -9,6 +10,7 @@ import {
 import type { Recipe, RecipeInput } from '../types/recipe';
 import { droppedLinksNote, withoutHttpLinks } from '../utils/format';
 import { withSavedFirst } from '../utils/recipeList';
+import { trackWrite } from '../utils/writesInFlight';
 import {
   CHANGED_ELSEWHERE_MESSAGE,
   DEFAULT_RECIPE_API,
@@ -16,16 +18,15 @@ import {
   removeDeletedElsewhere,
   removeRecipe,
   showLatest,
-  type RecipeMutationContext,
 } from './recipeMutationContext';
-import { useRecipeSave } from './useRecipeSave';
+import { createdMessage, useRecipeSave, type RecipeSaveContext } from './useRecipeSave';
 import { useSessionRuns } from './useSessionRuns';
 import { useSubmissionKeys } from './useSubmissionKeys';
 
 /** Asked before deleting a recipe that changed since it was loaded. */
 export const DELETE_CHANGED_PROMPT = 'This recipe changed since you loaded it. Delete it anyway?';
 
-interface UseRecipeMutationsOptions extends RecipeMutationContext {
+interface UseRecipeMutationsOptions extends RecipeSaveContext {
   /** Asks the user a yes/no question; window.confirm by default, replaceable for tests. */
   confirm?: (message: string) => boolean;
 }
@@ -52,7 +53,7 @@ export function useRecipeMutations(options: UseRecipeMutationsOptions) {
   // Kept per session, as the sample recipes have the same id in every account: one person's
   // unfinished change must not disable the next person's.
   const quickUpdates = useSessionRuns(captureSession);
-  // The copies being saved, by the recipe copied: "Delete all my recipes" waits for them.
+  // The copies being saved, by the recipe copied: deleting all recipes waits for them.
   const duplicates = useSessionRuns(captureSession);
   const duplicateKeys = useSubmissionKeys();
 
@@ -156,7 +157,10 @@ export function useRecipeMutations(options: UseRecipeMutationsOptions) {
     // Made only if the API is called, and kept until the copy is known to be saved: Duplicate
     // clicked again after a timeout finishes this copy instead of making a second one.
     const copy = await finishKeyedCreate(
-      () => api.createRecipe(input, storageMode, () => duplicateKeys.keyFor(recipe.id, input)),
+      () =>
+        trackWrite(getCurrentSession()?.userId, () =>
+          api.createRecipe(input, storageMode, () => duplicateKeys.keyFor(recipe.id, input))
+        ),
       () => duplicateKeys.forget(recipe.id, input),
       isCurrent
     );
@@ -166,7 +170,7 @@ export function useRecipeMutations(options: UseRecipeMutationsOptions) {
     // Show the copy only in place of the original: the user may have closed it, opened another
     // recipe or the form while the copy was being saved, and that must not be covered.
     setSelectedRecipe((cur) => (cur?.id === recipe.id ? copy.recipe : cur));
-    notify(`Recipe duplicated${droppedLinksNote(dropped)}`);
+    notify(createdMessage(`Recipe duplicated${droppedLinksNote(dropped)}`, options.onCreated?.(copy.recipe)));
   };
 
   /**
@@ -223,7 +227,7 @@ export function useRecipeMutations(options: UseRecipeMutationsOptions) {
     }
   };
 
-  /** After "delete all my recipes": saving the same content again is a new action. */
+  /** After all recipes were deleted: saving the same content again is a new action. */
   const forgetSubmissions = () => {
     save.forgetSubmission();
     duplicateKeys.reset();

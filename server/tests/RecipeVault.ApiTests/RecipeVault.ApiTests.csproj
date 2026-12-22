@@ -27,6 +27,8 @@
     <Compile Include="../RecipeVault.UnitTests/InMemoryRecipeRepository.cs" Link="InMemoryRecipeRepository.cs" />
     <Compile Include="../RecipeVault.UnitTests/TestSampleRecipes.cs" Link="TestSampleRecipes.cs" />
     <Compile Include="../RecipeVault.UnitTests/InMemoryIdempotencyStore.cs" Link="InMemoryIdempotencyStore.cs" />
+    <Compile Include="../RecipeVault.UnitTests/InMemoryRecipeShareStore.cs" Link="InMemoryRecipeShareStore.cs" />
+    <Compile Include="../RecipeVault.UnitTests/InMemoryUserDocumentStore.cs" Link="InMemoryUserDocumentStore.cs" />
   </ItemGroup>
 
 </Project>

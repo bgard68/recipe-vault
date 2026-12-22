@@ -10,6 +10,8 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Testing;
 using RecipeVault.Application.Idempotency;
 using RecipeVault.Application.Recipes;
+using RecipeVault.Application.Sharing;
+using RecipeVault.Application.UserDocuments;
 using RecipeVault.Infrastructure.Cosmos;
 using RecipeVault.Tests;
 
@@ -42,6 +44,7 @@ internal sealed class TestApi : IDisposable
             ["Entra:ApiAudience"] = "",
             ["Cosmos:Endpoint"] = "",
             ["WEBSITE_SITE_NAME"] = "",
+            ["Sharing:ReportEmail"] = "",
         };
         foreach (var (key, value) in settings)
         {
@@ -77,6 +80,12 @@ internal sealed class TestApi : IDisposable
                     s.AddSingleton<IRecipeEraser>(Repository);
                     s.RemoveAll<IIdempotencyEraser>();
                     s.AddSingleton<IIdempotencyEraser>(IdempotencyStore);
+                    s.RemoveAll<IRecipeShareStore>();
+                    s.AddSingleton<IRecipeShareStore>(ShareStore);
+
+                    // The meal plan and the shopping list.
+                    s.RemoveAll<IUserDocumentStore>();
+                    s.AddSingleton<IUserDocumentStore>(Documents);
                 }
 
                 // No samples unless a test asks for them, so the list holds only what a test adds.
@@ -97,6 +106,10 @@ internal sealed class TestApi : IDisposable
     public InMemoryRecipeRepository Repository { get; } = new();
 
     public InMemoryIdempotencyStore IdempotencyStore { get; } = new();
+
+    public InMemoryRecipeShareStore ShareStore { get; } = new();
+
+    public InMemoryUserDocumentStore Documents { get; } = new();
 
     /// <summary>The samples new accounts get; empty unless a test sets them.</summary>
     public TestSampleRecipes Samples { get; } = new();

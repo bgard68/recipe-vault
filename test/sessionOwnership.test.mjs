@@ -100,7 +100,7 @@ async function switchTo(who) {
 }
 
 const WRITES = [
-  { name: 'delete-all', send: () => deleteAllMyData('cosmos'), method: 'DELETE', url: /\/api\/me\/data$/, done: { deletedCount: 2 } },
+  { name: 'delete-all', send: () => deleteAllMyData('cosmos', ['recipes']), method: 'DELETE', url: /\/api\/me\/data\?parts=recipes$/, done: { deletedCount: 2, deletedParts: ['recipes'] } },
   { name: 'a create', send: () => createRecipe(RECIPE, 'cosmos', () => KEY), method: 'POST', url: /\/api\/recipes$/, done: { id: 'r1', ...RECIPE } },
 ];
 
@@ -170,7 +170,7 @@ test('the check does not rely on the token source: a token that arrives after th
     retry: { fetch: () => api.add({}) },
   });
   await signInAs(ALICE);
-  const refused = assert.rejects(deleteAllMyData('cosmos'), STOPPED);
+  const refused = assert.rejects(deleteAllMyData('cosmos', ['recipes']), STOPPED);
   const wait = await tokens.nth(1);
   await switchTo(BOB);
   wait.answer('whoever is signed in now');
@@ -180,7 +180,7 @@ test('the check does not rely on the token source: a token that arrives after th
 
 test('a backoff wait after a dropped connection is checked too', async () => {
   await signInAs(ALICE);
-  const refused = assert.rejects(deleteAllMyData('cosmos'), MAY_BE_DONE);
+  const refused = assert.rejects(deleteAllMyData('cosmos', ['recipes']), MAY_BE_DONE);
   (await api.nth(1)).fail(new TypeError('Failed to fetch'));
   const wait = await sleeps.nth(1);
   await switchTo(BOB);
@@ -191,7 +191,7 @@ test('a backoff wait after a dropped connection is checked too', async () => {
 
 test('a sign-out while the token is renewed after a retried write does not say that it was stopped', async () => {
   await signInAs(ALICE);
-  const refused = assert.rejects(deleteAllMyData('cosmos'), MAY_BE_DONE);
+  const refused = assert.rejects(deleteAllMyData('cosmos', ['recipes']), MAY_BE_DONE);
   (await api.nth(1)).answer(json({ error: 'Busy' }, 503));
   (await sleeps.nth(1)).answer();
   const second = await api.nth(2);
@@ -208,7 +208,7 @@ test('a sign-out while the token is renewed after a retried write does not say t
 
 test('signing back in as the same person does not revive a request from before the sign-out', async () => {
   await signInAs(ALICE);
-  const refused = assert.rejects(deleteAllMyData('cosmos'), STOPPED);
+  const refused = assert.rejects(deleteAllMyData('cosmos', ['recipes']), STOPPED);
   const first = await api.nth(1);
   await switchTo(ALICE);
   first.answer(json({ error: 'Unauthorized' }, 401));
@@ -261,7 +261,7 @@ test('local preview, which has no account, sends without a token and still retri
 
 test('local preview: a request from before the sign-out is not sent again after it', async () => {
   enterLocalPreview('Kitchen', 'local-file');
-  const refused = assert.rejects(deleteAllMyData('local-file'), MAY_BE_DONE);
+  const refused = assert.rejects(deleteAllMyData('local-file', ['recipes']), MAY_BE_DONE);
   (await api.nth(1)).answer(json({ error: 'Busy' }, 503));
   const wait = await sleeps.nth(1);
   await signOut();

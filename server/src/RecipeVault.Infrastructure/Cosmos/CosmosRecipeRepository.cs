@@ -28,7 +28,7 @@ public sealed class CosmosRecipeRepository(Container container, TimeProvider clo
 
     public async Task<IReadOnlyList<VersionedRecipe>> ListVersionedByUserAsync(string userId, CancellationToken cancellationToken)
     {
-        // Recipes have no docType; the samples marker and key records do, so they are never listed as recipes.
+        // Recipes have no docType; every other kind of document does, so none is listed as a recipe.
         var query = new QueryDefinition(
                 "SELECT * FROM c WHERE c.userId = @userId AND NOT IS_DEFINED(c.docType) ORDER BY c.updatedAt DESC")
             .WithParameter("@userId", userId);

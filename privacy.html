@@ -9,6 +9,7 @@
   <body>
     <header>
       <a href="/">Back to RecipeVault</a>
+      <a href="/?demo">Back to the demo</a>
     </header>
 
     <main>
@@ -36,6 +37,16 @@
           themselves are not uploaded, only their web addresses.
         </li>
         <li>
+          <strong>Your meal plan and shopping list.</strong> For each planned recipe: the day, the
+          recipe's ID and title, and the servings. For each shopping item: the amount, unit and name,
+          whether it is ticked, and the titles of the recipes it is for.
+        </li>
+        <li>
+          <strong>Sharing records.</strong> If you share a recipe, the database notes your user ID,
+          the recipe's ID and when the recipe was created, with a scrambled code (hash) of the link.
+          The link itself is not stored, so the app cannot show it to you again.
+        </li>
+        <li>
           <strong>Small housekeeping records.</strong> One notes when the sample recipes were added
           to your account, so they are not added again. Others stop a repeated save or import from
           adding recipes twice. They hold scrambled codes (hashes) and recipe IDs, not the
@@ -44,20 +55,59 @@
         <li>
           <strong>Your IP address.</strong> Your browser sends it with every request. The recipe
           service uses it, and your user ID, in memory to limit how many requests one person can
-          make in a minute.
+          make in a minute. This includes people who open a shared link, by IP address.
         </li>
         <li>
           <strong>Technical log lines.</strong> The recipe service writes a line when it
-          starts or stops, when something goes wrong, or when someone deletes all their recipes. A line can hold the type of request, its
+          starts or stops, when something goes wrong, or when someone deletes their data. A line can hold the type of request, its
           address (which can include a recipe's ID), a tracking number for that request, counts and
           error details. The app does not add your name, email address or user ID to these lines.
           An unexpected error's own text could include part of the request that caused it.
         </li>
       </ul>
       <p>
-        Please don't put sensitive information in a recipe. The person who runs the app can reach
-        the stored recipes when it is needed, for example to repair data from a backup.
+        Please don't put sensitive information in a recipe, meal plan or shopping list. The person
+        who runs the app can reach the stored data when it is needed, for example to repair data from
+        a backup or to turn off a reported link.
       </p>
+
+      <h2>When you share a recipe</h2>
+      <p>
+        Recipes are not shared unless you make a link. Anyone who has the link can then see that
+        recipe without signing in, and can pass the link on. Sharing can be switched off for the whole
+        site. While it is off, no new links can be made and existing ones do not open.
+      </p>
+      <ul>
+        <li>
+          <strong>What the link shows:</strong> the title, description, category, difficulty, times,
+          servings, tags, ingredients and steps, and the web addresses of the photo and the source. If
+          you edit the recipe later, the link shows the changes.
+        </li>
+        <li>
+          <strong>What it does not show:</strong> your notes, rating and favorite mark, your name,
+          email address and user ID, and your other recipes, meal plan and shopping list. What you
+          write in the recipe's own text is shown as it is.
+        </li>
+        <li>
+          <strong>How to end it:</strong> turn sharing off for the recipe, or delete the recipe.
+          Making a new link also ends the old one. This cannot take back copies that people have
+          already made.
+        </li>
+        <li>
+          <strong>If you open a shared link:</strong> your browser sends the recipe service your IP
+          address and the code in the link. You need no account, and the page keeps nothing in your
+          browser's storage. The link stays in your browser's history. The photo loads only if you
+          choose “Show photo”; the site it is on then sees your IP address. The source's site is
+          contacted only if you open its link. Like the app, the page loads its fonts from Google.
+        </li>
+        <li>
+          <strong>If you report a shared recipe:</strong> a shared page has a “Report this recipe”
+          link, which opens an email in your own email app. The message includes the recipe's title
+          and the shared link, so that the recipe can be found. Nothing is sent until you send it. The person who runs the app
+          then receives your email address and whatever you write, and uses them to deal with the
+          report.
+        </li>
+      </ul>
 
       <h2>Where it is stored, and who handles it</h2>
       <p>
@@ -82,7 +132,8 @@
         <li>
           <strong>Photo addresses.</strong> When a recipe has a photo link, your browser loads the
           picture straight from that site, which then sees your IP address and that the request came
-          from RecipeVault. This includes links in recipes you import or paste.
+          from RecipeVault. This includes links in recipes you import or paste. A recipe opened
+          through a shared link is different: its photo waits for a click (see above).
         </li>
         <li>
           <strong>Source links.</strong> The original recipe's site is only contacted if you open
@@ -110,17 +161,27 @@
           then save is stored.
         </li>
         <li>
-          <strong>In the demo</strong>, which needs no account, recipes are kept in that browser's
-          local storage and are never sent to the recipe service. Clearing the site's data in your
-          browser removes them. The demo still loads fonts and photos as described above.
+          <strong>In the demo</strong>, which needs no account, recipes, the meal plan and the
+          shopping list are kept in that browser's local storage and are never sent to the recipe
+          service. They stay there after you leave the demo. Clearing the site's data in your browser
+          removes them. Demo recipes cannot be shared by link. The demo still loads fonts and photos as described above.
         </li>
       </ul>
 
       <h2>How long it is kept</h2>
       <ul>
-        <li>Recipes stay until you delete them.</li>
         <li>
-          <strong>Deleted recipes stay in backups for up to 7 days.</strong> The database is backed
+          Recipes, the meal plan and the shopping list stay until you delete them. When the meal plan
+          is full, the app removes its oldest entries from more than 8 weeks ago to make room, and
+          says so.
+        </li>
+        <li>
+          Sharing records are deleted when you turn sharing off or delete the recipe. If that is
+          interrupted, a record can stay until you repeat it or delete all your recipes. A link does
+          not work once its recipe is deleted.
+        </li>
+        <li>
+          <strong>Deleted data stays in backups for up to 7 days.</strong> The database is backed
           up continuously so it can be put back to any moment in the last 7 days. If a backup has to be
           restored to repair data, that temporary copy can last until the repair is finished.
         </li>
@@ -138,16 +199,22 @@
       <ul>
         <li>
           <strong>Export:</strong> once your recipes have loaded, use the export button at the top
-          of the app to download them as a JSON file.
-        </li>
-        <li><strong>Delete one recipe:</strong> open it and delete it.</li>
-        <li>
-          <strong>Delete all recipes:</strong> open your account window, choose “Delete All My
-          Recipes” and type <strong>DELETE</strong>. This removes every recipe and the 24-hour
-          records. It cannot be undone, so export first if you may want them back.
+          of the app to download them as a JSON file. The file does not include your meal plan or
+          shopping list.
         </li>
         <li>
-          <strong>What that leaves:</strong> your Microsoft sign-in account for RecipeVault; the
+          <strong>Delete one recipe:</strong> open it and delete it. Its shared link stops too. Your
+          meal plan and shopping list keep its title where you used it, until you remove those entries.
+        </li>
+        <li>
+          <strong>Delete your data:</strong> open your account window and choose “Delete My Data…”.
+          Tick your recipes, meal plan, shopping list, or everything, and type
+          <strong>DELETE</strong>. Deleting the recipes also removes their shared links and the 24-hour
+          records. If you keep the meal plan or shopping list, it still shows the names of the deleted
+          recipes. This cannot be undone, so export first if you may want your recipes back.
+        </li>
+        <li>
+          <strong>What deleting everything leaves:</strong> your Microsoft sign-in account for RecipeVault; the
           record, stored under your user ID, of when the sample recipes were added; and, for up to 7
           days, the backups described above.
         </li>
@@ -155,7 +222,7 @@
 
       <h2>Deleting your whole account</h2>
       <p>
-        The app has no button for this yet. Delete all your recipes first, then open an issue on the
+        The app has no button for this yet. Delete everything first, as above, then open an issue on the
         page under “Contact” saying only that you want your RecipeVault account deleted. Don't
         write your email address, name or user ID there. A private way to confirm which account is
         yours has to be agreed before anything is deleted.

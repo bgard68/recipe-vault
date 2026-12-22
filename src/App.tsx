@@ -5,6 +5,8 @@ import { AppHeader } from './components/AppHeader';
 import { AuthScreen } from './components/AuthScreen';
 import { DeleteAllDataDialog } from './components/DeleteAllDataDialog';
 import { DemoAccountDialog } from './components/DemoAccountDialog';
+import { MealPlanView } from './components/MealPlanView';
+import { PlanRecipeDialog } from './components/PlanRecipeDialog';
 import { RecipeDetailModal } from './components/RecipeDetailModal';
 import { RecipeFormModal } from './components/RecipeFormModal';
 import { RecipeGrid } from './components/RecipeGrid';
@@ -12,8 +14,12 @@ import { RecipeToolbar } from './components/RecipeToolbar';
 import { RestoreSamplesDialog } from './components/RestoreSamplesModal';
 import { SaveConflictDialog } from './components/SaveConflictDialog';
 import { SecurityModal } from './components/SecurityModal';
+import { ShareRecipeDialog } from './components/ShareRecipeDialog';
+import { ShoppingListView } from './components/ShoppingListView';
+import { useAppView } from './hooks/useAppView';
 import { useDeleteAllData } from './hooks/useDeleteAllData';
 import { useImportExport } from './hooks/useImportExport';
+import { useKitchen } from './hooks/useKitchen';
 import { useRecipeFilters } from './hooks/useRecipeFilters';
 import { useRecipeForm } from './hooks/useRecipeForm';
 import { useRecipeMutations } from './hooks/useRecipeMutations';
@@ -23,6 +29,7 @@ import { useSession } from './hooks/useSession';
 import { useSessionEnd } from './hooks/useSessionEnd';
 import { useTheme } from './hooks/useTheme';
 import { useToast } from './hooks/useToast';
+import { useViewBehindWindow } from './hooks/useViewBehindWindow';
 import type { Recipe } from './types/recipe';
 import { anyWriteInFlight } from './utils/writesInFlight';
 
@@ -34,12 +41,19 @@ export function App() {
   const { recipes, setRecipes, versions, loading, loadError, fetchUserRecipes, clearRecipes, cancelLoad } =
     useRecipes(auth);
   const filters = useRecipeFilters(recipes);
+  const { view, viewName, mainRef, changeView, resetView } = useAppView();
+  const recipesReady = !loading && loadError === null;
+  const kitchen = useKitchen({ auth, view, recipes: recipesReady ? recipes : null, notify: showToast });
 
   const [showSecurity, setShowSecurity] = useState(false);
   const [selectedRecipe, setSelectedRecipe] = useState<Recipe | null>(null);
 
+  const { showForm, editingRecipe, openForm, closeForm } = useRecipeForm((recipe) => mutations.startEditing(recipe));
+  const windowOpen = selectedRecipe !== null || showForm || kitchen.dialog !== null;
+  const showCreated = useViewBehindWindow({ view, windowOpen, mainRef, resetView, showRecipe: filters.showRecipe });
+
   const recipeContext = { storageMode, captureSession, notify: showToast, setRecipes, setSelectedRecipe, versions };
-  const mutations = useRecipeMutations(recipeContext);
+  const mutations = useRecipeMutations({ ...recipeContext, onCreated: showCreated });
   const restore = useRestoreSamples(recipeContext);
   const importExport = useImportExport({
     recipes,
@@ -61,14 +75,14 @@ export function App() {
       restoringSamples: restore.restoringSamples,
     }),
     listLoading: loading,
+    recipeCount: recipesReady ? recipes.length : null,
+    documents: { mealPlan: kitchen.mealPlan, shoppingList: kitchen.shoppingList },
     onDeleted: () => {
       cancelLoad();
       mutations.forgetSubmissions();
       importExport.forgetSubmissions();
     },
   });
-
-  const { showForm, editingRecipe, openForm, closeForm } = useRecipeForm(mutations.startEditing);
 
   const openDeleteAll = () => {
     setShowSecurity(false);
@@ -86,10 +100,12 @@ export function App() {
     restore.closeRestoreSamples();
     deleteAll.closeDeleteAll();
     clearRecipes();
+    kitchen.reset();
+    resetView();
   });
 
   /** Also leaves the demo: both end on the sign-in screen. useSessionEnd above cleans up. */
-  const handleSignOut = () => auth.endSession();
+  const handleSignOut = () => kitchen.signOutWhenSaved(auth.endSession);
 
   if (!authReady) {
     return (
@@ -136,35 +152,51 @@ export function App() {
         onAccount={() => setShowSecurity(true)}
         onSignOut={() => void handleSignOut()}
         onNewRecipe={() => openForm(null)}
+        view={view}
+        onViewChange={changeView}
       />
 
-      <main className="main-content no-print">
-        <RecipeToolbar
-          displayName={session.displayName}
-          recipeCount={recipes.length}
-          favoriteCount={filters.favoriteCount}
-          search={filters.search}
-          onSearchChange={filters.setSearch}
-          category={filters.category}
-          onCategoryChange={filters.setCategory}
-          favoritesOnly={filters.favoritesOnly}
-          onToggleFavoritesOnly={filters.toggleFavoritesOnly}
-          sortBy={filters.sortBy}
-          onSortChange={filters.setSortBy}
-        />
+      <main className="main-content no-print" ref={mainRef} tabIndex={-1} aria-label={viewName}>
+        {view === 'recipes' && (
+          <>
+            <RecipeToolbar
+              displayName={session.displayName}
+              recipeCount={recipes.length}
+              favoriteCount={filters.favoriteCount}
+              search={filters.search}
+              onSearchChange={filters.setSearch}
+              category={filters.category}
+              onCategoryChange={filters.setCategory}
+              favoritesOnly={filters.favoritesOnly}
+              onToggleFavoritesOnly={filters.toggleFavoritesOnly}
+              sortBy={filters.sortBy}
+              onSortChange={filters.setSortBy}
+            />
 
-        <RecipeGrid
-          loading={loading}
-          loadError={loadError}
-          recipes={filters.filteredRecipes}
-          totalCount={recipes.length}
-          writesInFlight={deleteAll.waitingForWrites}
-          onRetry={() => session && void fetchUserRecipes(session.storage)}
-          onAddFirst={() => openForm(null)}
-          onClearFilters={filters.clearFilters}
-          onOpen={setSelectedRecipe}
-          onToggleFavorite={(r) => void mutations.handleToggleFavorite(r)}
-        />
+            <RecipeGrid
+              loading={loading}
+              loadError={loadError}
+              recipes={filters.filteredRecipes}
+              totalCount={recipes.length}
+              writesInFlight={deleteAll.waitingForWrites}
+              onRetry={() => session && void fetchUserRecipes(session.storage)}
+              onAddFirst={() => openForm(null)}
+              onClearFilters={filters.clearFilters}
+              onOpen={setSelectedRecipe}
+              onToggleFavorite={(r) => void mutations.handleToggleFavorite(r)}
+            />
+          </>
+        )}
+        {view === 'meal-plan' && (
+          <MealPlanView
+            plan={kitchen.mealPlan}
+            recipes={recipes}
+            recipesReady={recipesReady}
+            onOpenRecipe={setSelectedRecipe}
+            onAddToShoppingList={kitchen.addToShoppingList}
+          />
+        )}
+        {view === 'shopping-list' && <ShoppingListView list={kitchen.shoppingList} notify={showToast} />}
       </main>
 
       <AppFooter isDemo={auth.isDemo} />
@@ -182,7 +214,26 @@ export function App() {
           onDelete={mutations.handleDelete}
           onToggleFavorite={(r) => void mutations.handleToggleFavorite(r)}
           onRate={(r, rating) => void mutations.handleRate(r, rating)}
+          // A link opens the recipe from the recipe service, which has no copy of a browser's own.
+          onShare={storageMode === 'browser-local' ? undefined : kitchen.openShare}
+          onAddToShoppingList={kitchen.addRecipe}
+          addToListDisabled={kitchen.listLoading}
+          onPlan={kitchen.openPlan}
         />
+      )}
+
+      {/* Beside the recipe window, not in it: a click on their backdrop must not close it too. */}
+      {kitchen.dialog?.kind === 'plan' && (
+        <PlanRecipeDialog
+          recipe={kitchen.dialog.recipe}
+          servings={kitchen.dialog.servings}
+          plan={kitchen.mealPlan}
+          onClose={kitchen.closeDialog}
+          notify={showToast}
+        />
+      )}
+      {kitchen.dialog?.kind === 'share' && (
+        <ShareRecipeDialog recipe={kitchen.dialog.recipe} onClose={kitchen.closeDialog} />
       )}
 
       {showForm && (
@@ -226,11 +277,10 @@ export function App() {
       <RestoreSamplesDialog restore={restore} isDemo={auth.isDemo} />
       <DeleteAllDataDialog state={deleteAll} isDemo={auth.isDemo} />
 
-      {toast && (
-        <div className="toast no-print" role="status">
-          {toast}
-        </div>
-      )}
+      {/* Always in the page, or a screen reader may miss its text. */}
+      <div className="toast no-print" role="status">
+        {toast}
+      </div>
     </div>
   );
 }

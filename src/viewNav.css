@@ -1,0 +1,54 @@
+/* The row under the header that switches between the views (ViewNav.tsx). Colours and the rest of
+   the app are in styles.css. */
+.view-nav {
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 0 24px;
+  display: flex;
+}
+
+.view-nav button {
+  min-height: 44px;
+  padding: 0 16px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+/* Lines the first word up with the page title above and below it. */
+.view-nav button:first-child {
+  margin-left: -16px;
+}
+
+.view-nav button:hover {
+  color: var(--text);
+}
+
+/* An underline, not a border or background, because forced colours keep it. */
+.view-nav button[aria-current='page'] {
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: var(--accent);
+  text-decoration-thickness: 3px;
+  text-underline-offset: 8px;
+}
+
+.view-nav button:focus-visible {
+  outline-offset: -2px;
+}
+
+@media (max-width: 720px) {
+  .view-nav {
+    padding: 0 16px;
+  }
+  .view-nav button {
+    flex: 1 1 auto;
+    padding: 0 6px;
+    white-space: nowrap;
+  }
+  .view-nav button:first-child {
+    margin-left: 0;
+  }
+}

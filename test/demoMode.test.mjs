@@ -148,7 +148,8 @@ test('nothing is sent from the link through create, edit, import, delete-all and
   await screen.findByText('Imported Pie');
 
   click('Account');
-  click(/Delete All Demo Recipes/);
+  click(/Delete Demo Data/);
+  fireEvent.click(await screen.findByRole('checkbox', { name: /^Recipes/ }));
   fireEvent.change(await screen.findByRole('textbox', { name: /DELETE/ }), { target: { value: 'DELETE' } });
   await waitFor(() => assert.equal(document.querySelector('.modal-panel button[type="submit"]').disabled, false));
   fireEvent.submit(document.querySelector('.modal-panel form'));

@@ -2,6 +2,7 @@ import { parsePastedIngredient } from './pastedAmount';
 import { fitsWaiting, isClearInSteps, mayWait, named, nameOf, readLabelled, setValue } from './pastedLabels';
 import { PASTE_LIMITS, RECIPE_LIMITS } from './pastedLimits';
 import { emptyParts, isGroupHeading, isIngredientGroup, type PastedParts } from './pastedParts';
+import { endWithoutSignOff, isCardButtons, isExclaimedTitle, isGreeting } from './pastedSurroundings';
 import { cleanLines } from './pastedText';
 
 // Reads a recipe from text copied off a page, one line at a time, by its headings and labels.
@@ -69,10 +70,12 @@ class PlainTextReader {
   /** Where the text now being ignored began, and whether only small print said to ignore it. */
   private ignoredFrom: Section = 'intro';
   private afterSmallPrint = false;
+  /** The paste began as an email does: 'Hi Sam,'. */
+  private greeted = false;
   private readonly introLines: string[] = [];
 
   readLine(line: string): void {
-    if (PAGE_LINES.has(nameOf(line))) return;
+    if (PAGE_LINES.has(nameOf(line)) || isCardButtons(line)) return;
     if (this.pending) {
       const label = this.pending;
       this.pending = undefined;
@@ -110,6 +113,10 @@ class PlainTextReader {
 
   finish(): PastedParts {
     if (this.pending) this.addUnread(this.pending);
+    // Taken for chat above, as it may have been, but nothing else was the title. The last such
+    // line, because the title comes after the chat: 'Merry Christmas!', then 'Plum Pie!'.
+    const exclaimed = this.parts.title ? -1 : this.introLines.map(isExclaimedTitle).lastIndexOf(true);
+    if (exclaimed >= 0) [this.parts.title] = this.introLines.splice(exclaimed, 1);
     const sentences = this.introLines.filter((line) => line.length >= 25);
     if (sentences.length === 1) this.parts.description = sentences[0];
     else if (sentences.length > 1) this.parts.storyLeftOut = true;
@@ -219,16 +226,23 @@ class PlainTextReader {
     while (end > 0 && '* '.includes(line[end - 1])) end--;
     const text = line.slice(0, end).replace(/^[#* ]+/, '');
     if (!text) return;
-    if (this.parts.title) this.introLines.push(text);
+    if (!this.parts.title && isGreeting(text)) {
+      this.greeted = true;
+      return;
+    }
+    // After a greeting, 'Here is the pie you asked about.' is the email's chat, not the title.
+    const isChat = this.greeted && /[.!?:,]$/.test(text);
+    if (this.parts.title || isChat) this.introLines.push(text);
     else this.parts.title = text;
   }
 }
 
 export function readPlainText(input: string): PastedParts {
   const lines = cleanLines(input);
+  const end = endWithoutSignOff(lines, (line) => STEP_WORDS.test(line));
   const reader = new PlainTextReader();
-  for (const line of lines.slice(0, PASTE_LIMITS.textLines)) reader.readLine(line);
+  for (const line of lines.slice(0, Math.min(end, PASTE_LIMITS.textLines))) reader.readLine(line);
   const parts = reader.finish();
-  parts.cutShort = lines.length > PASTE_LIMITS.textLines;
+  parts.cutShort = end > PASTE_LIMITS.textLines;
   return parts;
 }

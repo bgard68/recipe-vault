@@ -1,19 +1,8 @@
-/**
- * Formats and scales ingredient quantity strings (supports integers, decimals,
- * simple fractions like "1/2", and mixed fractions like "1 1/2").
- */
-export function scaleAmount(rawAmount: string, factor: number): string {
-  const trimmed = rawAmount.trim();
-  if (!trimmed || factor === 1) return trimmed;
+// test/parsePastedRecipeValues.test.mjs reads scaleAmount from here. The app imports scaleIngredient.ts.
+export { scaleAmount } from './scaleIngredient';
 
-  const value = parseQuantity(trimmed);
-  if (value === null) return trimmed;
-
-  const scaled = value * factor;
-  return formatQuantity(scaled);
-}
-
-function parseQuantity(input: string): number | null {
+/** One quantity: an integer, a decimal, a fraction like "1/2" or a mixed one like "1 1/2"; else null. */
+export function parseQuantity(input: string): number | null {
   const mixed = input.match(/^(\d+)\s+(\d+)\/(\d+)$/);
   if (mixed) {
     const whole = Number(mixed[1]);
@@ -37,32 +26,41 @@ function parseQuantity(input: string): number | null {
 }
 
 const FRACTIONS: Array<{ value: number; symbol: string }> = [
+  { value: 1 / 16, symbol: '1/16' },
   { value: 0.125, symbol: '1/8' },
+  { value: 1 / 6, symbol: '1/6' },
+  { value: 3 / 16, symbol: '3/16' },
   { value: 0.25, symbol: '1/4' },
   { value: 1 / 3, symbol: '1/3' },
+  { value: 0.375, symbol: '3/8' },
   { value: 0.5, symbol: '1/2' },
+  { value: 0.625, symbol: '5/8' },
   { value: 2 / 3, symbol: '2/3' },
   { value: 0.75, symbol: '3/4' },
+  { value: 5 / 6, symbol: '5/6' },
+  { value: 0.875, symbol: '7/8' },
 ];
 
-function formatQuantity(value: number): string {
+/**
+ * The quantity as a cook reads it, never more than 2% off: a whole number or a fraction when one
+ * is that near, else a decimal with as many digits as that takes.
+ */
+export function formatQuantity(value: number): string {
+  const nearest = Math.round(value);
+  if (Math.abs(value - nearest) <= Math.min(0.04, value * 0.02)) return String(nearest);
+
   const whole = Math.floor(value);
-  const remainder = value - whole;
-
-  if (remainder < 0.04) {
-    return String(whole);
-  }
-  if (remainder > 0.96) {
-    return String(whole + 1);
-  }
-
-  for (const frac of FRACTIONS) {
-    if (Math.abs(remainder - frac.value) < 0.045) {
-      return whole > 0 ? `${whole} ${frac.symbol}` : frac.symbol;
+  for (const { value: part, symbol } of FRACTIONS) {
+    if (Math.abs(value - whole - part) <= Math.min(0.01, value * 0.02)) {
+      return whole > 0 ? `${whole} ${symbol}` : symbol;
     }
   }
 
-  return Number(value.toFixed(2)).toString();
+  for (let digits = 2; digits < 6; digits++) {
+    const rounded = Number(value.toFixed(digits));
+    if (Math.abs(rounded - value) <= value * 0.01) return String(rounded);
+  }
+  return String(Number(value.toPrecision(2)));
 }
 
 export function formatMinutes(totalMinutes: number): string {

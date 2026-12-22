@@ -1,4 +1,5 @@
 import { Clock, Heart, Star, Users } from 'lucide-react';
+import { usePhoto } from '../hooks/usePhoto';
 import type { Recipe, RecipeCategory } from '../types/recipe';
 import { formatMinutes } from '../utils/format';
 
@@ -20,6 +21,7 @@ const CATEGORY_EMOJI: Record<RecipeCategory, string> = {
 };
 
 export function RecipeCard({ recipe, onOpen, onToggleFavorite }: RecipeCardProps) {
+  const { showPhoto, onPhotoError } = usePhoto(recipe.imageUrl);
   const totalTime = recipe.prepTime + recipe.cookTime;
   const coverClass = `recipe-cover cover-${recipe.category.toLowerCase()}`;
 
@@ -28,12 +30,14 @@ export function RecipeCard({ recipe, onOpen, onToggleFavorite }: RecipeCardProps
       {/* Mouse convenience only: the title button below is the keyboard and screen-reader
           way to open the recipe, so the favorite button is not nested inside another control. */}
       <div className={coverClass} onClick={() => onOpen(recipe)}>
-        {recipe.imageUrl ? (
+        {showPhoto ? (
           <img
+            key={recipe.imageUrl}
             src={recipe.imageUrl}
             alt={recipe.title}
             className="recipe-cover-img"
             loading="lazy"
+            onError={onPhotoError}
           />
         ) : (
           <div className="recipe-cover-art" aria-hidden="true">

@@ -1,63 +1,13 @@
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
-import { useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { useState, type Dispatch, type SetStateAction } from 'react';
+import { rowName, useMoveIngredient, type MoveDirection } from '../hooks/useMoveIngredient';
 import type { Ingredient } from '../types/recipe';
-import { makeId, parseIngredientLine } from '../utils/format';
-import { ingredientRow, moveRow, type IngredientRow } from '../utils/formRows';
+import { ingredientRow, type IngredientRow } from '../utils/formRows';
+import { parsePastedIngredient } from '../utils/pastedAmount';
 
 interface IngredientEditorProps {
   ingredients: IngredientRow[];
   setIngredients: Dispatch<SetStateAction<IngredientRow[]>>;
-}
-
-type Direction = 'up' | 'down';
-
-/**
- * What a row is called in its move buttons and the announcement: its ingredient, its position
- * when that is blank, or both when another row has the same ingredient.
- */
-function rowName(rows: IngredientRow[], index: number): string {
-  const nameOf = (row: IngredientRow) => row.item.trim().toLowerCase();
-  const name = nameOf(rows[index]);
-  if (!name) return `ingredient ${index + 1}`;
-  const repeated = rows.some((row, i) => i !== index && nameOf(row) === name);
-  return repeated ? `${rows[index].item.trim()} (ingredient ${index + 1})` : rows[index].item.trim();
-}
-
-/** Moves ingredient rows, keeping focus with the moved row and announcing its new position. */
-function useMoveIngredient({ ingredients, setIngredients }: IngredientEditorProps) {
-  const [lastMove, setLastMove] = useState<{
-    count: number;
-    rowKey: string;
-    direction: Direction;
-    message: string;
-  } | null>(null);
-  const movedRowRef = useRef<HTMLDivElement>(null);
-
-  // Reordering the page can drop focus, and a button that becomes disabled at the end of the
-  // list cannot hold it, so the row's other move button takes it then.
-  useLayoutEffect(() => {
-    if (!lastMove) return;
-    const row = movedRowRef.current;
-    const button =
-      row?.querySelector<HTMLButtonElement>(`button[data-move="${lastMove.direction}"]:not(:disabled)`) ??
-      row?.querySelector<HTMLButtonElement>('button[data-move]:not(:disabled)');
-    button?.focus();
-  }, [lastMove]);
-
-  const move = (index: number, direction: Direction) => {
-    const { rowKey } = ingredients[index];
-    const offset = direction === 'up' ? -1 : 1;
-    const name = rowName(ingredients, index);
-    setIngredients((prev) => moveRow(prev, rowKey, offset));
-    setLastMove((prev) => ({
-      count: (prev?.count ?? 0) + 1,
-      rowKey,
-      direction,
-      message: `${name.charAt(0).toUpperCase()}${name.slice(1)} moved to position ${index + 1 + offset} of ${ingredients.length}`,
-    }));
-  };
-
-  return { lastMove, movedRowRef, move };
 }
 
 /** The recipe form's ingredient rows, with add, remove, move up or down and a quick-paste list. */
@@ -66,7 +16,10 @@ export function IngredientEditor({ ingredients, setIngredients }: IngredientEdit
   const [bulkText, setBulkText] = useState('');
   const { lastMove, movedRowRef, move } = useMoveIngredient({ ingredients, setIngredients });
 
-  const moveButton = (index: number, direction: Direction) => (
+  // Alternates, so that moving the same row again restarts its highlight (styles.css).
+  const movedMark = lastMove && (lastMove.count % 2 === 0 ? 'even' : 'odd');
+
+  const moveButton = (index: number, direction: MoveDirection) => (
     <button
       type="button"
       className="icon-btn"
@@ -97,13 +50,14 @@ export function IngredientEditor({ ingredients, setIngredients }: IngredientEdit
   };
 
   const applyBulkIngredients = () => {
+    // A line copied from a table has tabs, which the reader does not expect.
     const lines = bulkText
       .split('\n')
-      .map((l) => l.trim())
+      .map((l) => l.replace(/\s+/g, ' ').trim())
       .filter(Boolean);
     if (lines.length === 0) return;
 
-    const parsed = lines.map((line) => ingredientRow(parseIngredientLine(line, makeId('ing'))));
+    const parsed = lines.map((line) => ingredientRow(parsePastedIngredient(line)));
     setIngredients((prev) => {
       const existing = prev.filter((i) => i.item.trim());
       return [...existing, ...parsed];
@@ -151,6 +105,7 @@ export function IngredientEditor({ ingredients, setIngredients }: IngredientEdit
             key={ing.rowKey}
             ref={ing.rowKey === lastMove?.rowKey ? movedRowRef : undefined}
             className="ingredient-edit-row"
+            data-moved={movedMark && ing.rowKey === lastMove.rowKey ? movedMark : undefined}
           >
             <input
               name="ingredientAmount"

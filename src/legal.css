@@ -46,6 +46,20 @@ footer {
   padding: 20px;
 }
 
+header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 24px;
+  padding-block: 8px;
+}
+
+/* Tall enough to touch: one of the two leaves the demo. */
+header a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
 main {
   padding: 28px;
   background: var(--surface);

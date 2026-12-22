@@ -1,8 +1,10 @@
 import { useCallback, useState, type Dispatch, type SetStateAction } from 'react';
+import { getCurrentSession } from '../api/authSessionStore';
 import { restoreSampleRecipes } from '../api/recipesApi';
 import type { RecipeVersions } from '../api/recipeVersions';
 import { canonicalSampleId, type SampleRestoreMode } from '../api/sampleRestore';
 import { errorMessage, reportError } from '../utils/errors';
+import { trackWrite } from '../utils/writesInFlight';
 import type { Recipe, StorageMode } from '../types/recipe';
 import { useSessionRuns, type SessionRun } from './useSessionRuns';
 
@@ -50,7 +52,9 @@ export function useRestoreSamples({
       run = runs.begin('restore');
       if (!run) return;
       setRestoreError(null);
-      const result = await restoreSampleRecipes(mode, storageMode);
+      // Counted as this user's until it is answered, also if the session ends meanwhile, so that a
+      // delete-all after signing in again waits for it.
+      const result = await trackWrite(getCurrentSession()?.userId, () => restoreSampleRecipes(mode, storageMode));
       if (!run.isCurrent()) return;
       versions.recordEach(result.recipes, result.etags);
       // Restored samples replace the ones in the list (matched by sample id, so an old
