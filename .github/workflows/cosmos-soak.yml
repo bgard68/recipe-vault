@@ -5,8 +5,9 @@ name: Cosmos DB soak
 # Manual only: Actions > Cosmos DB soak > Run workflow, or `gh workflow run cosmos-soak.yml`.
 # Every run keeps its logs as an artifact, passed or failed. It deploys nothing.
 #
-# The steps match CI's cosmos job; the test logic itself lives in scripts/cosmos-tests-in-batches.sh,
-# so the two cannot drift on what is tested.
+# Each runner here runs every batch, one after another, including the large-batch tests that do not
+# block CI; CI gives each batch its own job. Both use scripts/cosmos-tests-in-batches.sh, so the
+# way the tests are split cannot drift.
 on:
   workflow_dispatch:
 

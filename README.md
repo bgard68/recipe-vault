@@ -10,9 +10,12 @@ Bicep templates, app settings or browser storage.
 
 ## Features
 
-- Create, edit, search, tag, rate and favourite recipes, with ingredients, steps, notes, a photo
-  link and a source link.
+- Create, edit, search, tag, rate and favourite recipes, with ingredients (which can be moved up
+  or down), steps, notes, a photo link and a source link.
 - Search by text, or filter by tag with `#vegan`; a tag with spaces is quoted, `#"gluten free"`.
+- Paste a recipe's text, or a recipe page's source, to fill in a new recipe's form. It is read in
+  your browser and saved only when you press Create Recipe.
+- Try it without an account: the demo keeps recipes only in your browser.
 - Import and export recipes as JSON; every account starts with sample recipes, which can be
   restored or reset.
 - Delete all your recipes at once from Account, after typing `DELETE` to confirm.
@@ -85,6 +88,10 @@ compromised account: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 No Azure needed. Without Entra settings the app opens in **local preview mode** (sample recipes,
 no credentials).
 
+A site with Entra sign-in also has a **demo**: open `/?demo`, or choose **Try the demo** on the
+sign-in screen. It needs no account, keeps its recipes only in that browser, and sends nothing to
+the API or Microsoft; fonts and recipe photos still load from their own sites. Without Entra settings `/?demo` does nothing.
+
 | Task | Command |
 | --- | --- |
 | Install (Node 24 or later; CI and the web deploy use Node 26) | `npm install` |
@@ -112,6 +119,7 @@ Azure host: there the API will not start without `Cosmos:Endpoint`.
 recipe-vault/
 ├── src/                     React SPA: api/, hooks/, components/, utils/, types/, data/
 ├── index.html, redirect.html  Vite entry points (redirect.html is the page MSAL's sign-in pop-up returns to)
+├── privacy.html, terms.html   Vite entry points: the privacy and terms pages, without scripts
 ├── server/
 │   ├── src/
 │   │   ├── RecipeVault.Domain          Recipe, rules and limits
@@ -132,8 +140,8 @@ recipe-vault/
 
 ## Testing
 
-Eight suites: API unit tests, API tests over HTTP, Cosmos DB emulator tests, web tests,
-Playwright end-to-end tests and three for the CI scripts. Architecture tests enforce the server's layers, the web app's layers, no silent
+Nine suites: API unit tests, API tests over HTTP, Cosmos DB emulator tests, web tests,
+Playwright end-to-end tests and four for the CI scripts. Architecture tests enforce the server's layers, the web app's layers, no silent
 `catch`, and no HTML-injection sinks. Counts, commands and CI gates:
 [docs/TESTING.md](docs/TESTING.md).
 

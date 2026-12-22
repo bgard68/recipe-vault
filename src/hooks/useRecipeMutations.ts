@@ -1,4 +1,3 @@
-import { useRef, useState } from 'react';
 import {
   errorMessage,
   isAlreadyGone,
@@ -20,6 +19,7 @@ import {
   type RecipeMutationContext,
 } from './recipeMutationContext';
 import { useRecipeSave } from './useRecipeSave';
+import { useSessionRuns } from './useSessionRuns';
 import { useSubmissionKeys } from './useSubmissionKeys';
 
 /** Asked before deleting a recipe that changed since it was loaded. */
@@ -44,16 +44,17 @@ export function useRecipeMutations(options: UseRecipeMutationsOptions) {
   // One set for favorite AND rating: both are PUTs of the same recipe with the same If-Match, so
   // a second one sent while the first is in flight would be refused (412) because of the user's
   // own first change, and reported as "changed elsewhere".
-  const quickUpdatesInFlight = useRef(new Set<string>());
-  // The same ids as state, so a render sees them: Edit is disabled for these recipes. A form
-  // opened now would hold the recipe and version the quick update is about to replace, and its
-  // save would be refused (412) because of the user's own click.
-  const [quickUpdatingIds, setQuickUpdatingIds] = useState<ReadonlySet<string>>(new Set());
-  const duplicatesInFlight = useRef(new Set<string>());
+  //
+  // Edit is disabled for the recipes in `active`: a form opened now would hold the recipe and
+  // version the quick update is about to replace, and its save would be refused (412) because of
+  // the user's own click.
+  //
+  // Kept per session, as the sample recipes have the same id in every account: one person's
+  // unfinished change must not disable the next person's.
+  const quickUpdates = useSessionRuns(captureSession);
+  // The copies being saved, by the recipe copied: "Delete all my recipes" waits for them.
+  const duplicates = useSessionRuns(captureSession);
   const duplicateKeys = useSubmissionKeys();
-  // How many copies are being saved, as state so a render sees it: "Delete all my recipes"
-  // waits for them (useDeleteAllData), and the ref above changes without re-rendering.
-  const [duplicatingCount, setDuplicatingCount] = useState(0);
 
   /**
    * After a 412, shows the recipe as stored now and says so: the quick change is not re-applied
@@ -85,11 +86,9 @@ export function useRecipeMutations(options: UseRecipeMutationsOptions) {
     // value from the same snapshot, so a quick second click would repeat the first instead of
     // undoing it; two requests could finish in either order; and the second would carry the
     // version the first one replaces. Clicks during the request are ignored.
-    const inFlight = quickUpdatesInFlight.current;
-    if (inFlight.has(recipe.id)) return;
-    inFlight.add(recipe.id);
-    setQuickUpdatingIds(new Set(inFlight));
-    const isCurrent = captureSession();
+    const run = quickUpdates.begin(recipe.id);
+    if (!run) return;
+    const { isCurrent } = run;
     try {
       const saved = await api.updateRecipe(recipe.id, patch, recipe, storageMode, versions.get(recipe.id));
       if (!isCurrent()) return;
@@ -107,8 +106,7 @@ export function useRecipeMutations(options: UseRecipeMutationsOptions) {
       reportError(action, err);
       if (isCurrent()) notify(errorMessage(err, fallback));
     } finally {
-      inFlight.delete(recipe.id);
-      setQuickUpdatingIds(new Set(inFlight));
+      quickUpdates.end(run);
     }
   };
 
@@ -120,10 +118,9 @@ export function useRecipeMutations(options: UseRecipeMutationsOptions) {
 
   const handleDuplicate = async (recipe: Recipe) => {
     // A second click while the copy is being saved would create a second copy.
-    if (duplicatesInFlight.current.has(recipe.id)) return;
-    duplicatesInFlight.current.add(recipe.id);
-    setDuplicatingCount((n) => n + 1);
-    const isCurrent = captureSession();
+    const run = duplicates.begin(recipe.id);
+    if (!run) return;
+    const { isCurrent } = run;
     try {
       await duplicateRecipe(recipe, isCurrent);
     } catch (err) {
@@ -132,8 +129,7 @@ export function useRecipeMutations(options: UseRecipeMutationsOptions) {
       // A 409 means the copy is still being saved, not that it failed.
       notify(isKeyedSaveStillRunning(err) ? STILL_SAVING_MESSAGE : errorMessage(err, 'Could not duplicate recipe'));
     } finally {
-      duplicatesInFlight.current.delete(recipe.id);
-      setDuplicatingCount((n) => n - 1);
+      duplicates.end(run);
     }
   };
 
@@ -235,8 +231,8 @@ export function useRecipeMutations(options: UseRecipeMutationsOptions) {
 
   return {
     ...save,
-    duplicating: duplicatingCount > 0,
-    quickUpdatingIds,
+    duplicating: duplicates.active.size > 0,
+    quickUpdatingIds: quickUpdates.active,
     forgetSubmissions,
     handleToggleFavorite,
     handleRate,

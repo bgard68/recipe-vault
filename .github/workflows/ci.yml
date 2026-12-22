@@ -185,9 +185,11 @@ jobs:
       - name: Install
         run: npm ci --no-audit --no-fund
 
-      # The version comes from the exact-pinned @playwright/test in package-lock.json.
+      # The version comes from the exact-pinned @playwright/test in package-lock.json. The tests run
+      # headless, which uses only the headless shell, so the full browser is not downloaded. Not
+      # cached: Playwright advises against it (restoring takes about as long as downloading).
       - name: Install Chromium
-        run: npx playwright install --with-deps chromium
+        run: npx playwright install --with-deps --only-shell chromium
 
       # CI=true (set by Actions) makes Playwright start fresh servers and forbid test.only.
       - name: E2E tests
@@ -239,28 +241,63 @@ jobs:
     # even when this fails, but only once this has finished: deploy-web waits for deploy-api,
     # which waits for this.
     runs-on: ubuntu-latest
-    # Five batches, each waiting for a fresh emulator to boot (about 1-2 minutes each).
-    timeout-minutes: 40
-    # Two checks from the same steps. "blocking" runs every emulator test except the two marked
-    # EmulatorLargeBatch and gates Deploy API. "large batch, non-blocking" runs just those two and
-    # cannot fail the workflow: the emulator cuts off their large batches on GitHub's runners now
-    # and then, and the owner chose (2026-12-21) not to let that block a deploy. Its result and
-    # logs are still reported on every run. See server/tests/RecipeVault.CosmosTests/EmulatorLargeBatch.cs.
+    # One batch, waiting for a fresh emulator to boot (about 1-2 minutes), or two with a retry.
+    timeout-minutes: 20
+    # The "batch" jobs together run every emulator test except the two marked EmulatorLargeBatch,
+    # side by side, each on its own runner and emulator; any of them failing blocks Deploy API.
+    # "large batch, non-blocking" runs just those two and cannot fail the workflow: the emulator
+    # cuts off their large batches on GitHub's runners now and then, and the owner chose
+    # (2026-12-21) not to let that block a deploy. Its result and logs are still reported on every
+    # run. See server/tests/RecipeVault.CosmosTests/EmulatorLargeBatch.cs.
     continue-on-error: ${{ matrix.suite.non-blocking }}
     strategy:
+      # Every batch finishes, so one failure never hides the result of another.
       fail-fast: false
       matrix:
+        # `batch` is an entry of BATCHES in scripts/cosmos-tests-in-batches.sh, or "the rest": every
+        # test class no batch names, so a new class always runs. A batch in the script but not here
+        # would run nowhere; scripts/test_cosmos_batches.py, run below, fails on that.
+        # `retry`: one retry of a batch that failed only from an emulator fault: its dropped
+        # connection, a thrown 408 timeout, or a crash Docker reports (see the script). Owner's
+        # choice, 2026-12-21.
         suite:
-          - name: blocking
+          - name: batch 1, idempotency
+            batch: CosmosIdempotencyTests
             exclude: EmulatorLargeBatch!=true
             only: ''
             non-blocking: false
-            # One retry of a batch that failed only from an emulator fault: its dropped connection,
-            # a thrown 408 timeout, or a crash Docker reports (see the script). Owner's choice,
-            # 2026-12-21.
             retry: '1'
-            logs: cosmos-test-logs
+            logs: cosmos-test-logs-1
+          - name: batch 2, repository
+            batch: CosmosRecipeRepositoryTests CosmosRecipeRepositoryContractTests
+            exclude: EmulatorLargeBatch!=true
+            only: ''
+            non-blocking: false
+            retry: '1'
+            logs: cosmos-test-logs-2
+          - name: batch 3, versions and limits
+            batch: CosmosVersionsAndLimitsTests
+            exclude: EmulatorLargeBatch!=true
+            only: ''
+            non-blocking: false
+            retry: '1'
+            logs: cosmos-test-logs-3
+          - name: batch 4, sample seeding
+            batch: SampleSeedingTests
+            exclude: EmulatorLargeBatch!=true
+            only: ''
+            non-blocking: false
+            retry: '1'
+            logs: cosmos-test-logs-4
+          - name: batch 5, the rest
+            batch: the rest
+            exclude: EmulatorLargeBatch!=true
+            only: ''
+            non-blocking: false
+            retry: '1'
+            logs: cosmos-test-logs-5
           - name: large batch, non-blocking
+            batch: ''
             exclude: ''
             only: EmulatorLargeBatch=true
             non-blocking: true
@@ -302,16 +339,22 @@ jobs:
       - name: Test the retry rule
         run: python3 -I scripts/test_trx_only_connection_errors.py
 
-      # Every emulator test, in batches, each batch against a freshly started emulator: one long
-      # run crashes the emulator itself (see the script). The script starts the emulator (pinned
-      # by digest there) with the key generated above, prints its log and state for any failed
-      # batch, and fails if any batch fails or runs no tests. In the blocking check,
-      # a batch whose only failures come from an emulator fault (a dropped connection, a thrown
-      # 408 timeout, or a crash that Docker reports) runs once more first.
-      - name: Test (Cosmos DB emulator, in batches)
+      # That the matrix above and the script's batches agree: every test class runs in exactly one
+      # blocking job, and a failed or empty batch fails its job. Uses stand-ins, no emulator.
+      - name: Test the batch split
+        run: python3 -I scripts/test_cosmos_batches.py
+
+      # This job's batch, against a freshly started emulator: one long run of every test crashes
+      # the emulator itself (see the script). The script starts the emulator (pinned by digest
+      # there) with the key generated above, prints its log and state for a failed batch, and
+      # fails if the batch fails or runs no tests. In a blocking job, a batch whose only failures
+      # come from an emulator fault (a dropped connection, a thrown 408 timeout, or a crash that
+      # Docker reports) runs once more first.
+      - name: Test (Cosmos DB emulator)
         run: bash scripts/cosmos-tests-in-batches.sh
         env:
           COSMOS_TEST_LOG_DIR: cosmos-test-logs
+          COSMOS_TEST_BATCH: ${{ matrix.suite.batch }}
           COSMOS_TEST_EXCLUDE: ${{ matrix.suite.exclude }}
           COSMOS_TEST_ONLY: ${{ matrix.suite.only }}
           COSMOS_RETRY_CONNECTION_ERRORS: ${{ matrix.suite.retry }}
@@ -326,6 +369,26 @@ jobs:
           path: cosmos-test-logs/
           retention-days: 90
           if-no-files-found: warn
+
+  # One check for all the blocking batches above. The "Protect main" ruleset requires a check with
+  # exactly this name, so do not rename it. always(): without it a failed batch would skip this
+  # job, and GitHub counts a skipped required check as passed. The large batch cannot turn the
+  # combined result red (continue-on-error). Deploy API needs the cosmos job itself, not this one,
+  # so it does not wait for this job to start.
+  cosmos-blocking:
+    name: API Cosmos DB tests (emulator, blocking)
+    needs: cosmos
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Every blocking batch passed
+        env:
+          RESULT: ${{ needs.cosmos.result }}
+        run: |
+          echo "Cosmos DB batches: $RESULT"
+          test "$RESULT" = success || { echo "::error::A blocking Cosmos DB batch did not pass; see its own job"; exit 1; }
 
   # What this run deploys: nothing on a pull request or off main; the manual choice on a manual
   # run; otherwise what scripts/deploy-targets.py says the changes since the last successful

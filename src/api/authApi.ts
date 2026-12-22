@@ -1,10 +1,12 @@
 // The sign-in API the app uses: start-up (initializeAuth), sign-out, and the session. It only
-// chooses between Entra sign-in (authEntra.ts) and local preview (authLocalPreview.ts), using the
-// backend probe (authBackendProbe.ts). Components never import this; they go through useSession.
+// chooses between Entra sign-in (authEntra.ts), the public demo (authDemo.ts) and local preview
+// (authLocalPreview.ts), using the backend probe (authBackendProbe.ts). Components never import
+// this; they go through useSession.
 import type { AuthSessionState, StorageMode } from '../types/recipe';
 import { reportError } from '../utils/errors';
 import { API_PROBE_TIMEOUT_MS } from './apiWakeup';
 import { probeBackendStorage, probeUntilAvailable } from './authBackendProbe';
+import { isDemoLink, isDemoSession, removeDemoLink, startDemo } from './authDemo';
 import {
   findSignedInAccount,
   isEntraFrontendConfigured,
@@ -15,6 +17,7 @@ import { forgetLocalPreview, resumeLocalPreview } from './authLocalPreview';
 import { getCurrentSession, setCurrentSession } from './authSessionStore';
 
 export { probeBackendStorage } from './authBackendProbe';
+export { isDemoSession, openDemo } from './authDemo';
 export {
   getApiBearerToken,
   isEntraFrontendConfigured,
@@ -48,10 +51,20 @@ export async function initializeAuth(): Promise<{
   if (isEntraFrontendConfigured) {
     const account = await findSignedInAccount();
     if (!account) {
+      // Before the wake-up check: the demo sends the API nothing. Looking for an account makes no
+      // network request either: it reads what MSAL holds in memory, and MSAL only asks the browser
+      // whether Microsoft's sign-in extension is installed.
+      if (isDemoLink()) {
+        const demo = startDemo();
+        return { session: demo, storage: demo.storage };
+      }
       // Not awaited, so the sign-in screen shows at once; it handles its own errors.
       void wakeApiInBackground();
       return { session: null, storage: null };
     }
+
+    // An account wins over a demo link, now and on the next reload.
+    removeDemoLink();
 
     // A signed-in user's recipes live behind the API, so falling back to browser-only storage
     // here would save their changes where they never reach their account. The API on App
@@ -69,7 +82,24 @@ export async function initializeAuth(): Promise<{
   return { session: resumeLocalPreview(probe), storage: probe.storage };
 }
 
+/**
+ * Ends a session the API no longer accepts, so requests and token renewals still running for it are
+ * refused as after a sign-out. Nobody chose to sign out, so Microsoft is not told and no pop-up
+ * opens. MSAL keeps the old account in memory until the page reloads, but the next sign-in makes
+ * its own account the active one.
+ */
+export function endExpiredSession(): void {
+  setCurrentSession(null);
+}
+
 export async function signOut(): Promise<void> {
+  if (isDemoSession(getCurrentSession())) {
+    // Leaving the demo: there is no account, so nothing to tell Microsoft.
+    setCurrentSession(null);
+    removeDemoLink();
+    return;
+  }
+
   forgetLocalPreview();
   const wasEntra = getCurrentSession()?.provider === 'entra-external-id';
   setCurrentSession(null);

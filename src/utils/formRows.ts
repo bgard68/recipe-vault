@@ -38,3 +38,13 @@ export const ingredientRow = (ingredient: Ingredient = emptyIngredient()): Ingre
 
 export const toIngredientRows = (ingredients: readonly Ingredient[]): IngredientRow[] =>
   ingredients.length ? ingredients.map((i) => ingredientRow(i)) : [ingredientRow()];
+
+/** The rows with one of them moved a place up (-1) or down (1); unchanged if it cannot move. */
+export function moveRow<T extends { rowKey: string }>(rows: T[], rowKey: string, offset: -1 | 1): T[] {
+  const from = rows.findIndex((row) => row.rowKey === rowKey);
+  const to = from + offset;
+  if (from === -1 || to < 0 || to >= rows.length) return rows;
+  const moved = [...rows];
+  [moved[from], moved[to]] = [moved[to], moved[from]];
+  return moved;
+}

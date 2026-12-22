@@ -43,6 +43,8 @@ class DeployTargets(unittest.TestCase):
             "public/favicon.svg",
             "index.html",
             "redirect.html",
+            "privacy.html",
+            "terms.html",
             "package.json",
             "package-lock.json",
             "vite.config.ts",

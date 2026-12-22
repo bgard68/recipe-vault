@@ -2,12 +2,17 @@ import { X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import type { Recipe, RecipeInput } from '../types/recipe';
 import { useDialogFocus } from '../hooks/useDialogFocus';
+import type { ParsePastedRecipe } from '../hooks/usePasteRecipe';
 import { useRecipeFormState } from '../hooks/useRecipeFormState';
+import { useShowPasteResult } from '../hooks/useShowPasteResult';
 import { useUnsavedChanges } from '../hooks/useUnsavedChanges';
 import { buildRecipeInput } from '../utils/buildRecipeInput';
 import { formSaveErrorMessage, reportError } from '../utils/errors';
 import { httpLinkError } from '../utils/format';
+import { parsePastedRecipe } from '../utils/parsePastedRecipe';
+import type { DraftFields } from '../utils/pastedDraft';
 import { IngredientEditor } from './IngredientEditor';
+import { PasteRecipe } from './PasteRecipe';
 import { RecipeFormDetailsFields } from './RecipeFormDetailsFields';
 import { StepsEditor } from './StepsEditor';
 
@@ -16,21 +21,35 @@ interface RecipeFormModalProps {
   saving: boolean;
   onCancel: () => void;
   onSubmit: (input: RecipeInput) => Promise<void>;
+  /** Reads a pasted recipe; tests pass a fake. */
+  parsePasted?: ParsePastedRecipe;
 }
 
 /**
  * The add/edit recipe dialog. It owns the dialog (focus, Escape, backdrop, closing with unsaved
  * changes) and the save (title and link checks, error message); the field values live in
  * useRecipeFormState and the inputs in RecipeFormDetailsFields, IngredientEditor and StepsEditor.
+ * A new recipe can also be filled in from pasted text (PasteRecipe).
  */
 export function RecipeFormModal({
   initial,
   saving,
   onCancel,
   onSubmit,
+  parsePasted = parsePastedRecipe,
 }: RecipeFormModalProps) {
-  const { details, setField, ingredients, setIngredients, steps, setSteps, fields } =
-    useRecipeFormState(initial);
+  const {
+    details,
+    setField,
+    ingredients,
+    setIngredients,
+    steps,
+    setSteps,
+    fields,
+    overwrittenBy,
+    notFrom,
+    fillFields,
+  } = useRecipeFormState(initial);
   // An object, not a string, so that failing again with the same message is a new error and
   // scrolls into view again. The error is at the top of the scrolling fields and Save is in the
   // fixed footer, so without this a failed Save on a scrolled form looks like nothing happened.
@@ -64,6 +83,13 @@ export function RecipeFormModal({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [requestClose]);
+
+  const { scrollRef, showPasteResult } = useShowPasteResult(panelRef);
+  const handlePasteFill = (draft: DraftFields) => {
+    fillFields(draft);
+    setError(null);
+    showPasteResult();
+  };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -124,11 +150,20 @@ export function RecipeFormModal({
           </button>
         </div>
 
-        <div className="form-scroll">
+        <div ref={scrollRef} className="form-scroll">
           {error && (
             <div ref={errorRef} className="form-error" role="alert">
               {error.message}
             </div>
+          )}
+
+          {!initial && (
+            <PasteRecipe
+              parse={parsePasted}
+              overwrittenBy={overwrittenBy}
+              notFrom={notFrom}
+              onFill={handlePasteFill}
+            />
           )}
 
           <RecipeFormDetailsFields details={details} setField={setField} />

@@ -5,6 +5,8 @@ import { useDialogFocus } from '../hooks/useDialogFocus';
 import type { RestoreSamplesState } from '../hooks/useRestoreSamples';
 
 interface RestoreSamplesModalProps {
+  /** The public demo has no account to have started with the samples. */
+  isDemo?: boolean;
   busy: boolean;
   errorMessage: string | null;
   onRestore: (mode: SampleRestoreMode) => void;
@@ -15,10 +17,11 @@ interface RestoreSamplesModalProps {
  * The modal wired to useRestoreSamples: shown while the dialog is open, busy while a restore is
  * in flight. App renders this, and so do the tests, so the wiring they check is App's own.
  */
-export function RestoreSamplesDialog({ restore }: { restore: RestoreSamplesState }) {
+export function RestoreSamplesDialog({ restore, isDemo }: { restore: RestoreSamplesState; isDemo?: boolean }) {
   if (!restore.showRestoreSamples) return null;
   return (
     <RestoreSamplesModal
+      isDemo={isDemo}
       busy={restore.restoringSamples}
       errorMessage={restore.restoreError}
       onRestore={(mode) => void restore.handleRestoreSamples(mode)}
@@ -27,7 +30,13 @@ export function RestoreSamplesDialog({ restore }: { restore: RestoreSamplesState
   );
 }
 
-export function RestoreSamplesModal({ busy, errorMessage, onRestore, onClose }: RestoreSamplesModalProps) {
+export function RestoreSamplesModal({
+  isDemo = false,
+  busy,
+  errorMessage,
+  onRestore,
+  onClose,
+}: RestoreSamplesModalProps) {
   const panelRef = useRef<HTMLDivElement>(null);
   useDialogFocus(panelRef);
 
@@ -76,8 +85,8 @@ export function RestoreSamplesModal({ busy, errorMessage, onRestore, onClose }: 
 
         <div className="form-scroll">
           <p id="restore-samples-description" className="muted-copy">
-            Bring back the sample recipes every new account starts with. Recipes you created
-            yourself are never changed.
+            Bring back the sample recipes {isDemo ? 'the demo' : 'every new account'} starts with.
+            Recipes you created yourself are never changed.
           </p>
 
           {errorMessage && (

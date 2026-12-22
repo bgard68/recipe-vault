@@ -3,6 +3,7 @@ import { deleteAllMyData } from '../api/recipesApi';
 import type { RecipeVersions } from '../api/recipeVersions';
 import { errorMessage, reportError } from '../utils/errors';
 import type { Recipe, StorageMode } from '../types/recipe';
+import { useSessionRuns } from './useSessionRuns';
 
 /** What the user must type, exactly, before every recipe is deleted. */
 export const DELETE_ALL_CONFIRMATION = 'DELETE';
@@ -66,16 +67,16 @@ export function useDeleteAllData({
   deleteAll = deleteAllMyData,
 }: UseDeleteAllDataOptions) {
   const [showDeleteAll, setShowDeleteAll] = useState(false);
-  const [deletingAll, setDeletingAll] = useState(false);
   const [deleteAllError, setDeleteAllError] = useState<string | null>(null);
-  // One request at a time, set at once (a disabled button reaches the DOM only after a render),
-  // as in useRestoreSamples.
-  const inFlight = useRef(false);
-  // Set when a delete fails, cleared when one succeeds: the server may have deleted some recipes
-  // before it failed, so the next success's count is not the whole run.
-  const earlierAttemptFailed = useRef(false);
-  // Which opening of the dialog is on screen. Signing out closes it, so a failure that arrives
-  // later is not shown in the dialog the next person opens.
+  // One request at a time, refused at once (a disabled button reaches the DOM only after a
+  // render), as in useRestoreSamples.
+  const runs = useSessionRuns(captureSession);
+  // The session a delete failed in, forgotten when one succeeds: the server may have deleted some
+  // recipes before it failed, so the next success's count is not the whole run. It says nothing
+  // about a later session, whose own count is whole.
+  const failedIn = useRef<(() => boolean) | null>(null);
+  // Which opening of the dialog is on screen. The end of a session closes it (App.tsx), so a
+  // failure that arrives later is not shown in the dialog the next person opens.
   const opening = useRef(0);
 
   const openDeleteAll = useCallback(() => {
@@ -99,45 +100,44 @@ export function useDeleteAllData({
   // waiting on any such write (writesInFlight): the button is disabled with a note, and this
   // returns early as well, so no other caller can skip the wait. The write is waited for, never
   // aborted: an aborted fetch can still land on the server. This narrows the race but cannot close
-  // it: a write the app gave up on (a timeout, or a 409 "still saving") is no longer waited for
-  // and can still land after the delete; its recipe then shows up on the next load. Favorite and
+  // it: a write the app gave up on (a timeout, a 409 "still saving", or one whose session ended
+  // before the same user signed in again) is no longer waited for and can still land after the
+  // delete; its recipe then shows up on the next load. Favorite and
   // rating changes are not waited for: they only change a recipe, and one that is gone gets a
   // 404, which removes it from the list and says it was deleted elsewhere.
   const handleDeleteAll = async (typed: string) => {
-    if (typed !== DELETE_ALL_CONFIRMATION || inFlight.current || writesInFlight || listLoading) return;
-    inFlight.current = true;
-    let isCurrent = () => false;
+    if (typed !== DELETE_ALL_CONFIRMATION || writesInFlight || listLoading) return;
+    const run = runs.begin('delete-all');
+    if (!run) return;
     const shownIn = opening.current;
     try {
-      isCurrent = captureSession();
-      setDeletingAll(true);
       setDeleteAllError(null);
       const { deletedCount } = await deleteAll(storageMode);
-      if (!isCurrent()) return;
+      if (!run.isCurrent()) return;
       onDeleted?.();
       versions.clear();
       setRecipes([]);
       setSelectedRecipe(null);
       setShowDeleteAll(false);
-      notify(deletedMessage(deletedCount, !earlierAttemptFailed.current));
-      earlierAttemptFailed.current = false;
+      notify(deletedMessage(deletedCount, !failedIn.current?.()));
+      failedIn.current = null;
     } catch (err) {
       reportError('Delete all recipes', err);
-      earlierAttemptFailed.current = true;
       if (shownIn === opening.current) setDeleteAllError(errorMessage(err, 'Could not delete your recipes'));
+      // After a session change the next message and the list are someone else's, or no one's.
+      if (!run.isCurrent()) return;
+      failedIn.current = run.isCurrent;
       // The server deletes one recipe at a time and may have stopped part-way (a 429 or a
-      // timeout), so the list may still show recipes that are gone. Reload it, unless the
-      // session changed meanwhile (then the list belongs to someone else, or no one).
-      if (isCurrent()) reloadRecipes();
+      // timeout), so the list may still show recipes that are gone. Reload it.
+      reloadRecipes();
     } finally {
-      inFlight.current = false;
-      setDeletingAll(false);
+      runs.end(run);
     }
   };
 
   return {
     showDeleteAll,
-    deletingAll,
+    deletingAll: runs.active.has('delete-all'),
     deleteAllError,
     waitingForWrites: writesInFlight,
     waitingForLoad: listLoading,

@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Privacy — RecipeVault</title>
+    <link rel="stylesheet" href="/src/legal.css" />
+  </head>
+  <body>
+    <header>
+      <a href="/">Back to RecipeVault</a>
+    </header>
+
+    <main>
+      <h1>Privacy</h1>
+      <p class="effective">Effective 22 December 2026</p>
+
+      <p>
+        RecipeVault is a free hobby project for keeping your own recipes. It has no ads, no
+        analytics and no tracking, and your data is not sold.
+      </p>
+
+      <h2>What is collected, and why</h2>
+      <ul>
+        <li>
+          <strong>Your sign-in account.</strong> Microsoft Entra External ID handles sign-up and
+          sign-in, and holds your email address, display name and sign-in details. RecipeVault never
+          sees your password. When you sign in, Microsoft gives the app a user ID, your email
+          address and your name, so it can show who is signed in and find your recipes. The recipe
+          database stores the user ID, not your email address or name.
+        </li>
+        <li>
+          <strong>Your recipes.</strong> Everything you save in a recipe: title, description,
+          category, difficulty, times, servings, rating, favorite mark, tags, ingredients, steps,
+          notes, and photo and source links, with the times it was created and last changed. Photos
+          themselves are not uploaded, only their web addresses.
+        </li>
+        <li>
+          <strong>Small housekeeping records.</strong> One notes when the sample recipes were added
+          to your account, so they are not added again. Others stop a repeated save or import from
+          adding recipes twice. They hold scrambled codes (hashes) and recipe IDs, not the
+          recipe text, and expire after 24 hours.
+        </li>
+        <li>
+          <strong>Your IP address.</strong> Your browser sends it with every request. The recipe
+          service uses it, and your user ID, in memory to limit how many requests one person can
+          make in a minute.
+        </li>
+        <li>
+          <strong>Technical log lines.</strong> The recipe service writes a line when it
+          starts or stops, when something goes wrong, or when someone deletes all their recipes. A line can hold the type of request, its
+          address (which can include a recipe's ID), a tracking number for that request, counts and
+          error details. The app does not add your name, email address or user ID to these lines.
+          An unexpected error's own text could include part of the request that caused it.
+        </li>
+      </ul>
+      <p>
+        Please don't put sensitive information in a recipe. The person who runs the app can reach
+        the stored recipes when it is needed, for example to repair data from a backup.
+      </p>
+
+      <h2>Where it is stored, and who handles it</h2>
+      <p>
+        The recipe service and the database run on Microsoft Azure, in its Central US region. The
+        website's own files, which hold none of your data, are also on Azure and are served from
+        Microsoft locations around the world. The sign-in directory is also Microsoft's, with its
+        data location set to the United States. Microsoft handles this data to provide those services. Connections to the recipe
+        service are encrypted (HTTPS).
+      </p>
+      <p>
+        The app can also use Microsoft's Application Insights for monitoring. That is optional, off
+        by default, and off on this page's effective date. If it is turned on, technical records of
+        requests, their timing, and the log lines above are stored there for a limited time.
+      </p>
+
+      <h2>Other sites your browser contacts</h2>
+      <ul>
+        <li>
+          <strong>Google Fonts.</strong> The app loads its fonts from Google, so Google receives
+          your IP address and ordinary browser details. This page and the terms page do not.
+        </li>
+        <li>
+          <strong>Photo addresses.</strong> When a recipe has a photo link, your browser loads the
+          picture straight from that site, which then sees your IP address and that the request came
+          from RecipeVault. This includes links in recipes you import or paste.
+        </li>
+        <li>
+          <strong>Source links.</strong> The original recipe's site is only contacted if you open
+          the link.
+        </li>
+        <li>
+          <strong>Microsoft sign-in.</strong> Signing in and out opens Microsoft's own pages, which
+          may set their own cookies. While you are signed in, the app also contacts Microsoft in the
+          background to renew your sign-in.
+        </li>
+      </ul>
+
+      <h2>What is kept in your browser</h2>
+      <ul>
+        <li>RecipeVault keeps no cookies in your browser.</li>
+        <li>Your light or dark theme choice is kept in the browser's local storage.</li>
+        <li>
+          Sign-in tokens are kept only in memory. They are gone when you close or reload the page.
+          During sign-in or sign-out, a short marker saying so is kept in the browser's session
+          storage. It holds no token and nothing about you.
+        </li>
+        <li>
+          If you paste a recipe to fill in the form, the pasted text is read in your browser. It is
+          not sent to the recipe service or kept after the form is filled in. Only the recipe you
+          then save is stored.
+        </li>
+        <li>
+          <strong>In the demo</strong>, which needs no account, recipes are kept in that browser's
+          local storage and are never sent to the recipe service. Clearing the site's data in your
+          browser removes them. The demo still loads fonts and photos as described above.
+        </li>
+      </ul>
+
+      <h2>How long it is kept</h2>
+      <ul>
+        <li>Recipes stay until you delete them.</li>
+        <li>
+          <strong>Deleted recipes stay in backups for up to 7 days.</strong> The database is backed
+          up continuously so it can be put back to any moment in the last 7 days. If a backup has to be
+          restored to repair data, that temporary copy can last until the repair is finished.
+        </li>
+        <li>
+          Your sign-in account stays until it is deleted, which is a separate step (see below).
+          Microsoft can keep a deleted account restorable for 30 days before removing it for good.
+        </li>
+        <li>
+          The app does not save its technical log lines to a log store while monitoring is off.
+          Microsoft's hosting may still hold recent ones for a time that we do not set.
+        </li>
+      </ul>
+
+      <h2>Getting a copy, and deleting</h2>
+      <ul>
+        <li>
+          <strong>Export:</strong> once your recipes have loaded, use the export button at the top
+          of the app to download them as a JSON file.
+        </li>
+        <li><strong>Delete one recipe:</strong> open it and delete it.</li>
+        <li>
+          <strong>Delete all recipes:</strong> open your account window, choose “Delete All My
+          Recipes” and type <strong>DELETE</strong>. This removes every recipe and the 24-hour
+          records. It cannot be undone, so export first if you may want them back.
+        </li>
+        <li>
+          <strong>What that leaves:</strong> your Microsoft sign-in account for RecipeVault; the
+          record, stored under your user ID, of when the sample recipes were added; and, for up to 7
+          days, the backups described above.
+        </li>
+      </ul>
+
+      <h2>Deleting your whole account</h2>
+      <p>
+        The app has no button for this yet. Delete all your recipes first, then open an issue on the
+        page under “Contact” saying only that you want your RecipeVault account deleted. Don't
+        write your email address, name or user ID there. A private way to confirm which account is
+        yours has to be agreed before anything is deleted.
+      </p>
+
+      <h2>Children</h2>
+      <p>RecipeVault is not meant for children under 13.</p>
+
+      <h2>Changes</h2>
+      <p>
+        If this page changes, the new version is published here with a new effective date.
+      </p>
+
+      <h2>Contact</h2>
+      <p>
+        Ask questions on the project's
+        <a href="https://github.com/bgard68/recipe-vault/issues">GitHub issues page</a>. You need a
+        GitHub account to post.
+      </p>
+      <p class="notice">
+        <strong>Issues are public.</strong> Anyone can read them, so please don't post personal
+        details there. To report a security problem, don't open an issue: choose “Report a
+        vulnerability” on the project's Security tab on GitHub, which is private.
+      </p>
+    </main>
+
+    <footer>
+      <a href="/terms.html">Terms of use</a>
+    </footer>
+  </body>
+</html>

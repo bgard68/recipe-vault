@@ -2,7 +2,7 @@
 
 [Back to the main README](../README.md)
 
-**1,371 tests** across eight suites, run in CI on every change to code, tests or CI's own workflow.
+**1,558 tests** across nine suites, run in CI on every change to code, tests or CI's own workflow.
 Tests are the specification: a failing test means the code is wrong until shown otherwise, and
 no test is weakened, skipped or moved out of a blocking check without the owner's approval.
 
@@ -13,13 +13,14 @@ no test is weakened, skipped or moved out of a blocking check without the owner'
 | `server/tests/RecipeVault.UnitTests` | xUnit | 370 | nothing | Domain rules, the service layer, the local file store, idempotency, failure mapping, architecture rules, the Cosmos DB indexing policy covering every query |
 | `server/tests/RecipeVault.ApiTests` | xUnit, ASP.NET Core test host | 440 | nothing | Every endpoint over HTTP: auth, Entra tokens, conditional requests, idempotency keys, limits, request bodies, rate limiting, errors, CORS, the start-up store check |
 | `server/tests/RecipeVault.CosmosTests` | xUnit | 103 | Cosmos DB emulator (Docker) | The Cosmos DB store against the real emulator: contract, versions, limits, idempotency, sample seeding, the cap's count charge, paging, deleting all of a user's data |
-| `test/*.test.mjs` | Node test runner | 389 | nothing | Web app: API client, sign-in, retries, timeouts, idempotency keys, import, conflicts, hooks, components, accessibility, architecture rules |
+| `test/*.test.mjs` | Node test runner | 568 | nothing | Web app: API client, sign-in, retries, timeouts, idempotency keys, import, conflicts, hooks, components, accessibility, architecture rules |
 | `e2e/recipes.spec.ts` | Playwright (Chromium) | 10 | nothing (starts its own API and site) | The real UI against the real API, end to end |
 | `scripts/test_deploy_targets.py` | Python unittest | 12 | Python | Which part of the app a push deploys (`scripts/deploy-targets.py`) |
 | `scripts/test_deploy_guard.py` | Python unittest | 16 | Python, git | That a deploy never replaces newer code that already succeeded (`scripts/deploy-guard.py`) |
 | `scripts/test_trx_only_connection_errors.py` | Python unittest | 31 | Python | That a Cosmos DB test batch is retried only for an emulator fault (`scripts/trx-only-connection-errors.py`) |
+| `scripts/test_cosmos_batches.py` | Python unittest | 8 | Python, bash | That CI's Cosmos DB jobs together run every test class exactly once, and a failed or empty batch fails its job (`scripts/cosmos-tests-in-batches.sh`, `ci.yml`) |
 
-Counts are the tests each suite ran locally on 2026-12-21, except the Cosmos DB suite: its count is
+Counts are the tests each suite ran locally on 2026-12-22, except the Cosmos DB suite: its count is
 taken from the source, not from a local run, and CI runs it (see [In CI](#in-ci)). A test with
 several inputs counts once per input when it runs, but `dotnet test --list-tests` lists some of
 those tests once, so it shows fewer (342 and 432 for the first two).
@@ -104,9 +105,24 @@ Sign-in, import, list loading and accessibility:
 | `importPlan` | How a backup is split (100 recipes, 1 MiB), and what the user is told at the end |
 | `importInChunks` | The import against a scripted server with the real limits: a big backup arrives whole, a second try with the same file saves nothing twice, a refused entry's message says which recipes to take out, a 413 halves the chunk, and sign-out stops it and frees the next session |
 | `sessionOwnership`, `sessionChangeInHooks` | A request belongs to the session it started in: it is never sent or resent with the next user's token, and its errors are not shown to them |
+| `sessionExpiry`, `sessionExpiryBusy` | When a session ends, nothing the last user left open can be seen or saved by the next one, no action stays busy for them, and search and filters are reset; a late renewal or save is refused, signing in again works at once, and a token renewal closes nothing |
 | `duplicateKeys` | A duplicate or a new recipe keeps its key until it is saved, delete-all forgets the keys, and which recipes have a quick update running |
 | `listLoadGuards` | Delete-all sends nothing while the list loads and cancels a running load when it succeeds; an import waits out a 60-second `Retry-After`; a long message stays on screen longer, and an older message's timer never removes it |
 | `appListLoading` | The real app: what is disabled while the list loads or after a failed load, "Try again" waiting for an import, and Edit waiting for a favorite change |
+
+The demo, pasting a recipe, and the legal pages:
+
+| File | What it checks |
+| --- | --- |
+| `demoMode` | The demo sends nothing to the API or Microsoft, an account MSAL already holds at start-up (scripted with a fake client) wins over its link, and demo and account recipes never mix |
+| `demoLocalPreview` | Without Entra settings the demo link changes nothing |
+| `parsePastedRecipe` | Reading JSON-LD, page source and plain text; each limit is the API's own, and going over one gives a warning |
+| `parsePastedRecipeHostile` | Hostile pastes: markup, invisible characters, bad links, deep nesting and huge input give plain text within the limits, or a refusal, and stay fast |
+| `parsePastedRecipeValues` | Ingredient lines, times and servings as sites write them give the right value or none, stay right when doubled, and no step is lost because it looks like a label |
+| `pasteRecipe` | The form: nothing is saved before Create Recipe, typed values are replaced only after a yes, a failure keeps the text, and the paste is not logged |
+| `ingredientOrder` | Moving an ingredient up or down: the row keeps its values, id and focus, the new position is announced, and the order shown is the order saved |
+| `demoWording` | The delete-all and restore-samples dialogs speak of the demo in the demo, and keep their wording for a signed-in user |
+| `legalPages` | `privacy.html` and `terms.html` have no scripts or inline styles, load only their own stylesheet, hold no email address and are part of the build |
 
 ### End to end (`e2e/`)
 
@@ -143,7 +159,7 @@ Each rule is also run against code that breaks it, to prove the check can fail.
 | Frontend | lint, web tests, type-check, build, and a check that the production bundle has no test path | Yes |
 | API | build (warnings are errors) and the unit and API tests | Yes |
 | Browser E2E | Playwright | Yes; gates both deploys |
-| Cosmos DB, blocking | 101 emulator tests, in batches on fresh emulators; a batch that failed only from an emulator fault (a dropped connection, a thrown 408 timeout, or a crash Docker reports) runs once more. First, 31 tests of that retry rule | Yes; gates Deploy API |
+| Cosmos DB, blocking | 101 emulator tests in five batches, each a job of its own with a fresh emulator, side by side; a batch that failed only from an emulator fault (a dropped connection, a thrown 408 timeout, or a crash Docker reports) runs once more. Each job first runs the 31 tests of that retry rule and the tests of the batch split (`scripts/test_cosmos_batches.py`). One required check, `API Cosmos DB tests (emulator, blocking)`, combines the five results | Yes; gates Deploy API |
 | Cosmos DB, large batch | the 2 `EmulatorLargeBatch` tests | No: reports only |
 | Decide what to deploy | the tests of the deploy rule (`scripts/test_deploy_targets.py`) and of the stale-deploy guard (`scripts/test_deploy_guard.py`), then, on `main`, which part to deploy | Yes |
 
@@ -168,5 +184,7 @@ with the shellcheck and pyflakes in its image checking every `run:` step. Any fi
 - **Real Entra sign-in.** API tests sign their own tokens with a test key and check every
   validation rule; the web tests use a fake MSAL client; the end-to-end tests use the local
   sign-in bypass. Signing in through Microsoft is checked by hand after setup.
+- **The demo and pasting a recipe in a real browser.** The web tests cover both; the Playwright
+  tests do not. The demo needs Entra settings, which that run does not have.
 - **Browsers other than Chromium.**
 - **Code coverage** is not measured or gated.

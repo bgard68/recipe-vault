@@ -104,6 +104,7 @@ button {
   margin: 0 auto;
   padding: 14px 24px;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
@@ -153,6 +154,11 @@ button {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+.top-nav .btn {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 /* Buttons */
@@ -258,7 +264,8 @@ button {
   background: none;
   border: none;
   padding: 0;
-  color: var(--accent);
+  /* --accent is under 4.5:1 on the light surfaces at this size. */
+  color: var(--accent-hover);
   font-size: 0.82rem;
   font-weight: 600;
 }
@@ -1130,14 +1137,26 @@ button {
 
 .ingredient-edit-row {
   display: grid;
-  grid-template-columns: 78px 92px 1fr auto;
+  grid-template-columns: 78px 92px minmax(0, 1fr) auto;
   gap: 8px;
   align-items: center;
 }
 
+/* Holds the .sr-only move message, which would otherwise make the dialog's backdrop scroll. */
+.ingredient-list {
+  position: relative;
+}
+
+/* One group, so on a narrow screen the row's buttons wrap together. */
+.ingredient-row-actions {
+  display: flex;
+  gap: 4px;
+  margin-left: auto;
+}
+
 .step-edit-row {
   display: grid;
-  grid-template-columns: 28px 1fr auto;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
   gap: 8px;
   align-items: start;
 }
@@ -1184,23 +1203,137 @@ button {
 
 /* Responsive */
 @media (max-width: 720px) {
+  /* The header takes several rows here, so it scrolls away instead of covering the recipes. */
+  .top-nav {
+    position: static;
+  }
   .nav-inner {
     padding: 12px 16px;
+  }
+  .nav-actions {
+    flex-wrap: wrap;
+    width: 100%;
+  }
+  /* The demo bar: text left, Sign in right */
+  .top-nav .alert-banner {
+    padding: 0 16px;
+    border-width: 1px 0 0;
+    border-radius: 0;
+  }
+  .top-nav .alert-banner > span {
+    flex: 1;
   }
   .main-content {
     padding: 20px 16px 48px;
   }
+  .modal-backdrop {
+    padding: 10px;
+  }
+  .modal-header,
+  .modal-footer {
+    padding: 12px 16px;
+  }
+  .detail-scroll,
+  .form-scroll {
+    padding: 18px 16px;
+  }
+  .modal-actions {
+    flex-wrap: wrap;
+  }
   .detail-columns {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .form-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .field.span-2 {
     grid-column: span 1;
   }
   .ingredient-edit-row {
-    grid-template-columns: 64px 72px 1fr auto;
+    grid-template-columns: 64px 72px minmax(0, 1fr) auto;
+  }
+  /* With the list's own 8px gap: 10px between ingredients. */
+  .ingredient-edit-row + .ingredient-edit-row {
+    margin-top: 2px;
+  }
+  .paste-recipe-field textarea {
+    height: 8.5rem;
+  }
+
+  /* iOS zooms the page in on a focused field whose text is smaller than 16px. */
+  .search-input,
+  .sort-select,
+  .field input,
+  .field select,
+  .field textarea,
+  .ingredient-edit-row input,
+  .step-edit-row textarea,
+  .bulk-paste-box textarea {
+    font-size: 16px;
+  }
+  .filter-right,
+  .sort-select {
+    min-width: 0;
+  }
+  .sort-select {
+    padding-inline: 8px;
+  }
+
+  /* Finger-sized controls */
+  a.text-link {
+    display: inline-flex;
+    align-items: center;
+  }
+  .btn,
+  .filter-pill,
+  .sort-select,
+  .text-link,
+  .field select {
+    min-height: 44px;
+  }
+  .icon-btn,
+  .fav-btn,
+  .star-btn {
+    flex-shrink: 0;
+    width: 44px;
+    height: 44px;
+  }
+}
+
+@media (max-width: 480px) {
+  /* Six 44px controls in one row fit a 320px screen; New Recipe gets the row below. */
+  .nav-actions {
+    justify-content: space-between;
+    gap: 8px 4px;
+  }
+  .nav-actions .btn-ghost {
+    width: 44px;
+    padding: 0;
+  }
+  /* Out of sight only: it is still the Account button's accessible name. */
+  .nav-actions .btn-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+  }
+  .nav-actions .btn-primary {
+    flex: 1 1 100%;
+  }
+
+  /* Quantity and unit on one line, then the ingredient. The row's buttons sit beside it, or wrap
+     below it when they would leave the name less than 140px. */
+  .ingredient-edit-row {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .ingredient-edit-row input {
+    flex: 1 1 40%;
+    min-width: 0;
+  }
+  .ingredient-edit-row input[name='ingredientItem'] {
+    flex-basis: 140px;
   }
 }
 
@@ -1477,4 +1610,33 @@ button {
   to {
     transform: rotate(360deg);
   }
+}
+
+/* Paste a recipe (new-recipe form); the box itself is .bulk-paste-box. */
+.paste-recipe > .bulk-paste-box,
+.paste-recipe-result {
+  margin-top: 10px;
+}
+
+.paste-recipe-field {
+  width: 100%;
+}
+
+.paste-recipe-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.paste-recipe-result {
+  flex-direction: column;
+}
+
+.paste-recipe-result p,
+.paste-recipe-result ul {
+  margin: 0;
+}
+
+.paste-recipe-result li {
+  overflow-wrap: anywhere;
 }

@@ -10,6 +10,7 @@ import {
   showLatest,
   type RecipeMutationContext,
 } from './recipeMutationContext';
+import { useSessionRuns } from './useSessionRuns';
 import { useSubmissionKey } from './useSubmissionKey';
 
 /** A form save refused because the recipe changed elsewhere since the form was opened. */
@@ -28,15 +29,14 @@ type SaveWork = (isCurrent: () => boolean) => Promise<boolean>;
 
 /**
  * Saving the recipe form, and resolving a save that conflicts with a change made elsewhere.
- * `saving` is true while a save runs and always ends, whether it succeeds, fails or times out.
+ * `saving` is true while a save runs and always ends, whether it succeeds, fails or times out, or
+ * its session ends first.
  */
 export function useRecipeSave(ctx: RecipeMutationContext) {
   const { storageMode, captureSession, notify, setRecipes, setSelectedRecipe, versions } = ctx;
   const api = ctx.api ?? DEFAULT_RECIPE_API;
-  const [saving, setSaving] = useState(false);
   const [conflict, setConflict] = useState<SaveConflict | null>(null);
-  const [resolving, setResolving] = useState(false);
-  const saveInFlight = useRef(false);
+  const runs = useSessionRuns(captureSession);
   const submissionKey = useSubmissionKey();
   // The version of the recipe the open form was filled from. Captured when the form opens, not
   // read at save time: a list reload while the form is open records a newer version, and
@@ -54,15 +54,12 @@ export function useRecipeSave(ctx: RecipeMutationContext) {
   const runSave = async (work: SaveWork, closeForm: () => void) => {
     // `saving` disables the button only after a re-render; a fast double-click gets here twice
     // before that, and the second click must not send a second save.
-    if (saveInFlight.current) return;
-    saveInFlight.current = true;
-    const isCurrent = captureSession();
-    setSaving(true);
+    const run = runs.begin('save');
+    if (!run) return;
     try {
-      if ((await work(isCurrent)) && isCurrent()) closeForm();
+      if ((await work(run.isCurrent)) && run.isCurrent()) closeForm();
     } finally {
-      saveInFlight.current = false;
-      setSaving(false);
+      runs.end(run);
     }
   };
 
@@ -130,8 +127,9 @@ export function useRecipeSave(ctx: RecipeMutationContext) {
   const keepMyChanges = async () => {
     const c = conflict;
     if (!c) return;
-    const isCurrent = captureSession();
-    setResolving(true);
+    const run = runs.begin('resolve');
+    if (!run) return;
+    const { isCurrent } = run;
     try {
       // The 412 should carry the current version; if it did not, read it.
       const etag = c.currentEtag ?? (await api.getRecipe(c.recipe.id, storageMode)).etag;
@@ -149,7 +147,7 @@ export function useRecipeSave(ctx: RecipeMutationContext) {
       reportError('Save recipe', err);
       if (isCurrent()) notify(errorMessage(err, 'Could not save recipe.'));
     } finally {
-      setResolving(false);
+      runs.end(run);
     }
   };
 
@@ -157,8 +155,9 @@ export function useRecipeSave(ctx: RecipeMutationContext) {
   const loadTheirVersion = async () => {
     const c = conflict;
     if (!c) return;
-    const isCurrent = captureSession();
-    setResolving(true);
+    const run = runs.begin('resolve');
+    if (!run) return;
+    const { isCurrent } = run;
     try {
       const latest = await api.getRecipe(c.recipe.id, storageMode);
       if (!isCurrent()) return;
@@ -174,7 +173,7 @@ export function useRecipeSave(ctx: RecipeMutationContext) {
       reportError('Load latest recipe', err);
       if (isCurrent()) notify(errorMessage(err, 'Could not load the latest version.'));
     } finally {
-      setResolving(false);
+      runs.end(run);
     }
   };
 
@@ -182,11 +181,11 @@ export function useRecipeSave(ctx: RecipeMutationContext) {
   const dismissConflict = () => setConflict(null);
 
   return {
-    saving,
+    saving: runs.active.has('save'),
     startEditing,
     handleSave,
     conflict,
-    resolving,
+    resolving: runs.active.has('resolve'),
     keepMyChanges,
     loadTheirVersion,
     dismissConflict,

@@ -4,8 +4,8 @@ both or neither. The single home of the "deploy only what changed" rule:
   * Docs (any *.md, anywhere) deploy nothing.
   * The API deploys only for what ships in it: server/**, except the tests (server/tests/**),
     or a change to its own deploy workflow (.github/workflows/deploy-api.yml).
-  * The web app deploys only for what ships in the built SPA: src/**, public/**, the two HTML
-    entry points, the npm manifests, the Vite and TypeScript config and staticwebapp.config.json,
+  * The web app deploys only for what ships in the built SPA: src/**, public/**, the HTML
+    pages at the root, the npm manifests, the Vite and TypeScript config and staticwebapp.config.json,
     or a change to its own deploy workflow (.github/workflows/deploy-web.yml).
   * Anything else (tests, e2e/, scripts, infra/, ci.yml and the other workflows) deploys nothing.
 
@@ -28,6 +28,8 @@ WEB_FILES = frozenset(
         "index.html",
         # MSAL's redirect bridge: a second Vite build input (vite.config.ts), shipped as its own page.
         "redirect.html",
+        "privacy.html",
+        "terms.html",
         "package.json",
         "package-lock.json",
         "vite.config.ts",

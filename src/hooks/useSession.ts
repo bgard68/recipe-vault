@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  endExpiredSession,
   enterLocalPreview,
   initializeAuth,
+  isDemoSession,
   isEntraFrontendConfigured,
   isSignInTimedOut,
+  openDemo,
   refreshEntraSession,
   signInWithEntra,
   signOut,
@@ -27,6 +30,8 @@ export interface SignInActions {
   enterLocalPreview: (displayName: string, storage: StorageMode) => AuthSessionState;
   /** True when sign-in failed because its pop-up did not finish in time or was closed. */
   isSignInTimedOut: (err: unknown) => boolean;
+  /** Loads the page again as the public demo; offered only when Entra is configured. */
+  openDemo: () => void;
 }
 
 const SIGN_IN_ACTIONS: SignInActions = {
@@ -34,7 +39,10 @@ const SIGN_IN_ACTIONS: SignInActions = {
   signInWithEntra,
   enterLocalPreview,
   isSignInTimedOut,
+  openDemo,
 };
+
+const SESSION_EXPIRED_MESSAGE = 'Your session expired. Please sign in again.';
 
 const SIGN_OUT_INCOMPLETE_MESSAGE =
   'You are signed out of RecipeVault, but signing out of Microsoft did not finish. Your Microsoft account may still be signed in on this browser.';
@@ -101,8 +109,20 @@ export function useSession({ notify }: UseSessionOptions) {
     notify(`Welcome, ${nextSession.displayName}`);
   };
 
-  // The caller clears its own state first; the session is dropped before the request so that
-  // anything still in flight for it is discarded.
+  /**
+   * The API answered that the sign-in is no longer valid. Ended here and in the API layer in one
+   * step, so a late reply is dropped here and a late resend or renewal is refused there. That
+   * refusal is worded for a sign-out, but only the log sees it: what it would be shown in belongs
+   * to the session that just ended.
+   */
+  const expireSession = useCallback(() => {
+    endExpiredSession();
+    changeSession(null);
+    setAlertMessage(SESSION_EXPIRED_MESSAGE);
+  }, [changeSession]);
+
+  // The session is dropped before the request, so that anything still in flight for it is
+  // discarded.
   const endSession = async () => {
     changeSession(null);
     const isStillSignedOut = captureSession();
@@ -122,19 +142,24 @@ export function useSession({ notify }: UseSessionOptions) {
   // in flight stay valid and sessionGen is left alone.
   const onSessionUpdated = (next: AuthSessionState) => setSession(next);
 
+  const isDemo = isDemoSession(session);
+
   return {
     signIn: SIGN_IN_ACTIONS,
+    /** The public demo: recipes in this browser only, no account. */
+    isDemo,
     /** Fetches a fresh token silently; resolves to the updated session (null when signed out). */
     refreshToken: refreshEntraSession,
     authReady,
     slowStart,
     session,
     alertMessage,
-    setAlertMessage,
-    storageMode,
+    // Every recipe call picks the API or this browser by this mode, so no caller of
+    // setStorageMode can make the demo send a request.
+    storageMode: isDemo ? 'browser-local' : storageMode,
     setStorageMode,
-    changeSession,
     captureSession,
+    expireSession,
     handleAuthenticated,
     endSession,
     onSessionUpdated,

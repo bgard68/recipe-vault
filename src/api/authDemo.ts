@@ -1,0 +1,50 @@
+// The public demo of a site that has Microsoft sign-in: recipes kept in this browser only, with no
+// account, no token and no API request. The address `/?demo` is the only thing that turns it on, and
+// only at start-up (initializeAuth in authApi.ts), so there is one way in and nothing else is stored.
+import type { AuthSessionState } from '../types/recipe';
+import { setCurrentSession } from './authSessionStore';
+
+const DEMO_PARAMETER = 'demo';
+
+/** The demo's own localStorage list (recipesLocal.ts): no account and no local preview uses this id. */
+const DEMO_USER_ID = 'demo-user';
+
+/** True for an address with a `demo` parameter. Its value is untrusted and never read. */
+export function isDemoLink(): boolean {
+  return new URLSearchParams(window.location.search).has(DEMO_PARAMETER);
+}
+
+/**
+ * Opens the demo by loading the page again. Tokens live only in memory, so the load drops
+ * everything an earlier sign-in left behind (an expired session's account, a request still in
+ * flight), and the demo can never hold a token.
+ */
+export function openDemo(): void {
+  window.location.assign(`/?${DEMO_PARAMETER}`);
+}
+
+/** Starts the demo session. The storage is fixed here, never taken from the API's health check. */
+export function startDemo(): AuthSessionState {
+  const session: AuthSessionState = {
+    userId: DEMO_USER_ID,
+    email: '',
+    displayName: 'Demo',
+    provider: 'local-preview',
+    storage: 'browser-local',
+    tokenExpiresAt: null,
+  };
+  setCurrentSession(session);
+  return session;
+}
+
+export function isDemoSession(session: AuthSessionState | null): boolean {
+  return session?.provider === 'local-preview' && session.userId === DEMO_USER_ID;
+}
+
+/** Takes `demo` out of the address, so a reload no longer opens the demo. */
+export function removeDemoLink(): void {
+  if (!isDemoLink()) return;
+  const url = new URL(window.location.href);
+  url.searchParams.delete(DEMO_PARAMETER);
+  window.history.replaceState(window.history.state, '', url.href);
+}

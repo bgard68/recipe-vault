@@ -23,6 +23,11 @@
 # marked EmulatorLargeBatch; see EmulatorLargeBatch.cs). COSMOS_TEST_ONLY, a clause such as
 # "EmulatorLargeBatch=true", instead runs just those tests as one batch, which must run at least one.
 #
+# One batch: COSMOS_TEST_BATCH, an entry of BATCHES below or "the rest", runs only that batch, with
+# the same filter, number and retry as in a whole run; a name that is neither fails. CI runs each
+# batch in a job of its own this way. Changing BATCHES means changing the cosmos job's matrix in
+# .github/workflows/ci.yml too: scripts/test_cosmos_batches.py, which that job runs, fails if not.
+#
 # Retry: with COSMOS_RETRY_CONNECTION_ERRORS=1 (CI's blocking check sets it; nothing else does),
 # a named batch that failed is run once more, on a fresh emulator, ONLY when every failed test
 # failed from an emulator fault, read from the batch's .trx by scripts/trx-only-connection-errors.py:
@@ -171,6 +176,18 @@ run_batch_with_retry() {
 
 failed=0
 sum=0
+only_batch="${COSMOS_TEST_BATCH:-}"
+
+if [ -n "$only_batch" ]; then
+  known=0
+  for batch in "${BATCHES[@]}" "the rest"; do
+    if [ "$batch" = "$only_batch" ]; then known=1; fi
+  done
+  if [ "$known" -eq 0 ] || [ -n "${COSMOS_TEST_ONLY:-}" ]; then
+    echo "::error::COSMOS_TEST_BATCH '$only_batch' is not a batch of this script, or COSMOS_TEST_ONLY is set too"
+    exit 1
+  fi
+fi
 
 if [ -n "${COSMOS_TEST_ONLY:-}" ]; then
   read -r total status _ < <(run_batch 1 "only $COSMOS_TEST_ONLY" "Category=CosmosEmulator&($COSMOS_TEST_ONLY)")
@@ -194,6 +211,8 @@ for batch in "${BATCHES[@]}"; do
     rest="$rest&FullyQualifiedName!~$NAMESPACE.$class."
   done
   batch_number=$((batch_number + 1))
+  # Skipped only after its classes are taken out of "the rest": another job runs it.
+  if [ -n "$only_batch" ] && [ "$only_batch" != "$batch" ]; then continue; fi
   read -r total status < <(run_batch_with_retry "$batch_number" "$batch" "Category=CosmosEmulator$exclude&($filter)")
   echo "    $batch: $total tests, exit $status"
   if [ "$total" -eq 0 ]; then
@@ -208,14 +227,16 @@ done
 # CosmosRecipePagesTests), so no tests means the filter is broken. If every class is ever named
 # in BATCHES, remove this check on purpose.
 batch_number=$((batch_number + 1))
-read -r total status < <(run_batch_with_retry "$batch_number" "the rest" "$rest")
-echo "    the rest: $total tests, exit $status"
-if [ "$total" -eq 0 ]; then
-  echo "::error::Batch 'the rest' ran no tests; is the filter broken, or is every test class now in a named batch?"
-  failed=1
+if [ -z "$only_batch" ] || [ "$only_batch" = "the rest" ]; then
+  read -r total status < <(run_batch_with_retry "$batch_number" "the rest" "$rest")
+  echo "    the rest: $total tests, exit $status"
+  if [ "$total" -eq 0 ]; then
+    echo "::error::Batch 'the rest' ran no tests; is the filter broken, or is every test class now in a named batch?"
+    failed=1
+  fi
+  [ "$status" -eq 0 ] || failed=1
+  sum=$((sum + total))
 fi
-[ "$status" -eq 0 ] || failed=1
-sum=$((sum + total))
 
 echo "==> $sum Cosmos DB emulator tests ran in total"
 echo "==> Logs kept in $LOG_DIR"

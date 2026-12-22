@@ -22,6 +22,12 @@ export function useRecipeFilters(recipes: Recipe[]) {
     setFavoritesOnly(false);
   };
 
+  /** For the end of a session: the sort order goes back to the start too. */
+  const resetFilters = () => {
+    clearFilters();
+    setSortBy('updated');
+  };
+
   return {
     search,
     setSearch,
@@ -34,5 +40,6 @@ export function useRecipeFilters(recipes: Recipe[]) {
     filteredRecipes,
     favoriteCount,
     clearFilters,
+    resetFilters,
   };
 }

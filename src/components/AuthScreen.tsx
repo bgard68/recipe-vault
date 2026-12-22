@@ -3,6 +3,7 @@ import { useState, type FormEvent } from 'react';
 import type { SignInActions } from '../hooks/useSession';
 import type { AuthSessionState, StorageMode } from '../types/recipe';
 import { errorMessage, reportError } from '../utils/errors';
+import { LegalLinks } from './LegalLinks';
 
 interface AuthScreenProps {
   storageMode: StorageMode;
@@ -96,6 +97,12 @@ export function AuthScreen({
               Protected by <strong>Microsoft Entra External ID</strong> (email passcode,
               password, or social sign-in).
             </p>
+            <button type="button" className="btn btn-secondary auth-submit" onClick={signIn.openDemo}>
+              Try the demo
+            </button>
+            <p className="muted-copy" style={{ textAlign: 'center' }}>
+              No account needed. Demo recipes are saved only in this browser.
+            </p>
           </div>
         ) : (
           <>
@@ -145,6 +152,10 @@ export function AuthScreen({
             <span>Each user&apos;s recipes isolated by Cosmos partition key</span>
           </div>
         </div>
+
+        <p className="muted-copy" style={{ textAlign: 'center' }}>
+          <LegalLinks />
+        </p>
       </div>
     </div>
   );

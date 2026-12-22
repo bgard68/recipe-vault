@@ -26,6 +26,7 @@ guessing.
 | A CI step ran zero tests | [20](#20-a-log-file-name-made-the-test-run-skip-every-test) |
 | Deploy failed with `AADSTS700213` | [27](#27-the-deploy-identity-never-matched-githubs-token) |
 | CI ran for a change to a README | [30](#30-ci-ran-for-documentation-changes) |
+| One user's request could run in the next user's account | [34](#34-one-users-request-could-run-as-the-next-user) |
 
 ## Security
 
@@ -407,6 +408,19 @@ guessing.
 - **Prevention:** a change to anything Cosmos reads (indexing policy, queries) runs the emulator
   tests before it is committed, not only the unit tests.
 
+### 34. One user's request could run as the next user
+
+- **Symptom:** if one person signed out and another signed in on the same page, a delete-all or a
+  save still in progress could run in the second person's account.
+- **Found by:** not recorded in the commit.
+- **Root cause:** after a 401 the web app sent the request again with a new token, and asked for
+  the token of whoever was signed in by then.
+- **Fix:** each request belongs to the session it started in. Once that session has ended the
+  request is refused, before a token is asked for and before every attempt (`e6bd0fb`;
+  `src/api/authenticatedFetch.ts`). The message says when an earlier attempt may already have
+  worked.
+- **Prevention:** the `sessionOwnership` and `sessionChangeInHooks` web tests.
+
 ## What caught what
 
 | Gate | Caught |
@@ -420,7 +434,7 @@ guessing.
 | Infrastructure what-if | 14 |
 | The owner | 30 |
 
-The commits for entries 1-3, 5, 6, 8-13, 15, 26, 28, 29, 31 and 32 do not record how each
+The commits for entries 1-3, 5, 6, 8-13, 15, 26, 28, 29, 31, 32 and 34 do not record how each
 problem was found.
 
 ## Rules we follow now

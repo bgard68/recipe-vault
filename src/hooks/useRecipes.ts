@@ -8,8 +8,8 @@ interface UseRecipesOptions {
   authReady: boolean;
   session: AuthSessionState | null;
   setStorageMode: (mode: StorageMode) => void;
-  setAlertMessage: (message: string | null) => void;
-  changeSession: (next: AuthSessionState | null) => void;
+  /** Ends the session and says why on the sign-in screen. */
+  expireSession: () => void;
   captureSession: () => () => boolean;
   /** Replaceable for tests; production loads through the API client. */
   load?: typeof loadRecipes;
@@ -24,8 +24,7 @@ export function useRecipes({
   authReady,
   session,
   setStorageMode,
-  setAlertMessage,
-  changeSession,
+  expireSession,
   captureSession,
   load = loadRecipes,
 }: UseRecipesOptions) {
@@ -72,10 +71,9 @@ export function useRecipes({
         if (!isCurrent()) return;
         if (isSessionExpired(err)) {
           // Only a 401 means the sign-in is no longer valid.
-          changeSession(null);
+          expireSession();
           versions.clear();
           setRecipes([]);
-          setAlertMessage('Your session expired. Please sign in again.');
         } else {
           // A 500, a timeout or the network says nothing about the session: stay signed in
           // and offer a retry.
@@ -86,7 +84,7 @@ export function useRecipes({
         if (isCurrent()) setLoading(false);
       }
     },
-    [abortLoad, captureSession, changeSession, setAlertMessage, setStorageMode, load, versions]
+    [abortLoad, captureSession, expireSession, setStorageMode, load, versions]
   );
 
   // Unmount: the list is gone, so is any load for it.
@@ -105,7 +103,7 @@ export function useRecipes({
     void fetchUserRecipes(session.storage);
   }, [authReady, session?.userId, session?.storage, fetchUserRecipes, abortLoad, versions]);
 
-  /** Empties the list on sign-out, before the session itself is dropped; stops any load. */
+  /** Empties the list and forgets its error when the session ends; stops any load. */
   const clearRecipes = () => {
     abortLoad();
     versions.clear();

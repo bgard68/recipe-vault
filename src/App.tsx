@@ -1,8 +1,10 @@
 import { ChefHat } from 'lucide-react';
 import { useState } from 'react';
+import { AppFooter } from './components/AppFooter';
 import { AppHeader } from './components/AppHeader';
 import { AuthScreen } from './components/AuthScreen';
 import { DeleteAllDataDialog } from './components/DeleteAllDataDialog';
+import { DemoAccountDialog } from './components/DemoAccountDialog';
 import { RecipeDetailModal } from './components/RecipeDetailModal';
 import { RecipeFormModal } from './components/RecipeFormModal';
 import { RecipeGrid } from './components/RecipeGrid';
@@ -18,6 +20,7 @@ import { useRecipeMutations } from './hooks/useRecipeMutations';
 import { useRecipes } from './hooks/useRecipes';
 import { useRestoreSamples } from './hooks/useRestoreSamples';
 import { useSession } from './hooks/useSession';
+import { useSessionEnd } from './hooks/useSessionEnd';
 import { useTheme } from './hooks/useTheme';
 import { useToast } from './hooks/useToast';
 import type { Recipe } from './types/recipe';
@@ -67,16 +70,26 @@ export function App() {
 
   const { showForm, editingRecipe, openForm, closeForm } = useRecipeForm(mutations.startEditing);
 
-  const handleSignOut = async () => {
+  const openDeleteAll = () => {
+    setShowSecurity(false);
+    deleteAll.openDeleteAll();
+  };
+
+  // However the session ended (sign-out, or an expiry found by a list load), nothing the last
+  // person left open or searched for may reach the next one.
+  useSessionEnd(session?.userId, () => {
+    filters.resetFilters();
     setSelectedRecipe(null);
     closeForm();
     mutations.dismissConflict();
     setShowSecurity(false);
-    restore.setShowRestoreSamples(false);
+    restore.closeRestoreSamples();
     deleteAll.closeDeleteAll();
     clearRecipes();
-    await auth.endSession();
-  };
+  });
+
+  /** Also leaves the demo: both end on the sign-in screen. useSessionEnd above cleans up. */
+  const handleSignOut = () => auth.endSession();
 
   if (!authReady) {
     return (
@@ -109,6 +122,7 @@ export function App() {
   return (
     <div className="app-shell">
       <AppHeader
+        isDemo={auth.isDemo}
         storageMode={storageMode}
         theme={theme}
         importing={importExport.importing}
@@ -153,13 +167,7 @@ export function App() {
         />
       </main>
 
-      <footer className="app-footer no-print">
-        <p>
-          RecipeVault · <strong>Microsoft Entra External ID</strong> +{' '}
-          <strong>Azure Static Web Apps (Free)</strong> +{' '}
-          <strong>Cosmos DB (Free Tier)</strong>
-        </p>
-      </footer>
+      <AppFooter isDemo={auth.isDemo} />
 
       {selectedRecipe && (
         <RecipeDetailModal
@@ -196,22 +204,27 @@ export function App() {
         />
       )}
 
-      {showSecurity && (
+      {showSecurity && auth.isDemo && (
+        <DemoAccountDialog
+          onClose={() => setShowSecurity(false)}
+          onSignIn={() => void handleSignOut()}
+          onDeleteAllData={openDeleteAll}
+        />
+      )}
+
+      {showSecurity && !auth.isDemo && (
         <SecurityModal
           session={session}
           onClose={() => setShowSecurity(false)}
           onRefreshToken={auth.refreshToken}
           onSessionUpdated={auth.onSessionUpdated}
           onSignOut={() => void handleSignOut()}
-          onDeleteAllData={() => {
-            setShowSecurity(false);
-            deleteAll.openDeleteAll();
-          }}
+          onDeleteAllData={openDeleteAll}
         />
       )}
 
-      <RestoreSamplesDialog restore={restore} />
-      <DeleteAllDataDialog state={deleteAll} />
+      <RestoreSamplesDialog restore={restore} isDemo={auth.isDemo} />
+      <DeleteAllDataDialog state={deleteAll} isDemo={auth.isDemo} />
 
       {toast && (
         <div className="toast no-print" role="status">

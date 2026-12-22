@@ -1,6 +1,19 @@
-import { ChefHat, Cloud, Download, LogOut, Moon, Plus, RotateCcw, ShieldCheck, Sun, Upload } from 'lucide-react';
+import {
+  ChefHat,
+  Cloud,
+  Download,
+  HardDrive,
+  LogOut,
+  Moon,
+  Plus,
+  RotateCcw,
+  ShieldCheck,
+  Sun,
+  Upload,
+} from 'lucide-react';
 import type { ChangeEvent, RefObject } from 'react';
 import type { StorageMode } from '../types/recipe';
+import { DemoBar } from './DemoBar';
 
 const STORAGE_LABELS: Record<StorageMode, string> = {
   cosmos: 'Azure Cosmos DB (Free Tier)',
@@ -9,6 +22,8 @@ const STORAGE_LABELS: Record<StorageMode, string> = {
 };
 
 interface AppHeaderProps {
+  /** The public demo: no account and no cloud storage, so the header must not name either. */
+  isDemo: boolean;
   storageMode: StorageMode;
   theme: 'light' | 'dark';
   importing: boolean;
@@ -30,6 +45,7 @@ interface AppHeaderProps {
 }
 
 export function AppHeader({
+  isDemo,
   storageMode,
   theme,
   importing,
@@ -54,8 +70,8 @@ export function AppHeader({
           <div>
             <h1 className="brand-name">RecipeVault</h1>
             <span className={`storage-badge mode-${storageMode}`}>
-              <Cloud size={12} />
-              {STORAGE_LABELS[storageMode]}
+              {isDemo ? <HardDrive size={12} /> : <Cloud size={12} />}
+              {isDemo ? 'Demo' : STORAGE_LABELS[storageMode]}
             </span>
           </div>
         </div>
@@ -118,18 +134,18 @@ export function AppHeader({
             type="button"
             className="btn btn-ghost small"
             onClick={onAccount}
-            title="Account identity & token status"
+            title={isDemo ? 'About this demo' : 'Account identity & token status'}
           >
             <ShieldCheck size={15} />
-            Account
+            <span className="btn-label">Account</span>
           </button>
 
           <button
             type="button"
             className="icon-btn"
             onClick={onSignOut}
-            title="Sign out"
-            aria-label="Sign out"
+            title={isDemo ? 'Leave demo' : 'Sign out'}
+            aria-label={isDemo ? 'Leave demo' : 'Sign out'}
           >
             <LogOut size={18} />
           </button>
@@ -140,6 +156,7 @@ export function AppHeader({
           </button>
         </div>
       </div>
+      {isDemo && <DemoBar onSignIn={onSignOut} />}
     </header>
   );
 }

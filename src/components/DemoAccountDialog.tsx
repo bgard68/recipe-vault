@@ -1,0 +1,91 @@
+import { HardDrive, LogIn, Trash2, X } from 'lucide-react';
+import { useEffect, useRef } from 'react';
+import { useDialogFocus } from '../hooks/useDialogFocus';
+
+interface DemoAccountDialogProps {
+  onClose: () => void;
+  /** Leaves the demo for the sign-in screen. */
+  onSignIn: () => void;
+  /** Opens the delete-all-my-recipes confirmation. */
+  onDeleteAllData: () => void;
+}
+
+/** The Account dialog in the demo, where there is no account, token or cloud storage to show. */
+export function DemoAccountDialog({ onClose, onSignIn, onDeleteAllData }: DemoAccountDialogProps) {
+  const panelRef = useRef<HTMLDivElement>(null);
+  useDialogFocus(panelRef);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+
+  return (
+    <div
+      className="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="demo-account-title"
+      onClick={onClose}
+    >
+      <div
+        ref={panelRef}
+        className="modal-panel modal-large"
+        tabIndex={-1}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="modal-header">
+          <div className="header-badges">
+            <HardDrive size={20} className="accent-icon" />
+            <h2 id="demo-account-title" className="modal-heading">
+              You Are Using the Demo
+            </h2>
+          </div>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close demo details">
+            <X size={20} />
+          </button>
+        </div>
+
+        <div className="form-scroll">
+          <section className="security-card">
+            <h3>No account</h3>
+            <p className="muted-copy">
+              You are not signed in. Demo recipes are saved only in this browser: they are never sent
+              to the recipe service, and other devices cannot see them. They stay here after you
+              leave the demo, so on a shared computer delete them first.
+            </p>
+            <p className="muted-copy">
+              A real account starts with its own recipes. To take your demo recipes with you, close
+              this window, press the Export button (the down arrow at the top of the page), then
+              import that file after you sign in.
+            </p>
+            <div>
+              <button type="button" className="btn btn-primary" onClick={onSignIn}>
+                <LogIn size={16} />
+                Leave Demo and Sign In
+              </button>
+            </div>
+          </section>
+
+          <section className="security-card danger-zone">
+            <h3>
+              <Trash2 size={16} className="inline-icon" /> Delete All Demo Recipes
+            </h3>
+            <p className="muted-copy">
+              Permanently deletes every demo recipe in this browser. This cannot be undone.
+            </p>
+            <div>
+              <button type="button" className="btn btn-danger-outline" onClick={onDeleteAllData}>
+                <Trash2 size={16} />
+                Delete All Demo Recipes…
+              </button>
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+}

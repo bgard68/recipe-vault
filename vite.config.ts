@@ -6,11 +6,13 @@ export default defineConfig({
   plugins: [react()],
   build: {
     rolldownOptions: {
-      // Two pages: the app, and MSAL's redirect bridge (redirect.html), which sign-in
-      // pop-ups and silent renewal return to.
+      // Four pages: the app, MSAL's redirect bridge (redirect.html), which sign-in pop-ups and
+      // silent renewal return to, and the script-free privacy and terms pages.
       input: {
         main: fileURLToPath(new URL('./index.html', import.meta.url)),
         redirect: fileURLToPath(new URL('./redirect.html', import.meta.url)),
+        privacy: fileURLToPath(new URL('./privacy.html', import.meta.url)),
+        terms: fileURLToPath(new URL('./terms.html', import.meta.url)),
       },
     },
   },

@@ -10,6 +10,8 @@ export const WAITING_FOR_WRITES_MESSAGE = 'Waiting for saves to finish…';
 export const WAITING_FOR_LOAD_MESSAGE = 'Waiting for your recipes to load…';
 
 interface DeleteAllDataModalProps {
+  /** The public demo has no account: its recipes are only in this browser. */
+  isDemo?: boolean;
   busy: boolean;
   /** A recipe write is still in flight: the delete waits for it (see useDeleteAllData). */
   waitingForWrites?: boolean;
@@ -24,10 +26,11 @@ interface DeleteAllDataModalProps {
  * The modal wired to useDeleteAllData: shown while the dialog is open, busy while the delete is
  * in flight. App renders this, and so do the tests, so the wiring they check is App's own.
  */
-export function DeleteAllDataDialog({ state }: { state: DeleteAllDataState }) {
+export function DeleteAllDataDialog({ state, isDemo }: { state: DeleteAllDataState; isDemo?: boolean }) {
   if (!state.showDeleteAll) return null;
   return (
     <DeleteAllDataModal
+      isDemo={isDemo}
       busy={state.deletingAll}
       waitingForWrites={state.waitingForWrites}
       waitingForLoad={state.waitingForLoad}
@@ -39,6 +42,7 @@ export function DeleteAllDataDialog({ state }: { state: DeleteAllDataState }) {
 }
 
 export function DeleteAllDataModal({
+  isDemo = false,
   busy,
   waitingForWrites = false,
   waitingForLoad = false,
@@ -91,8 +95,9 @@ export function DeleteAllDataModal({
 
         <form className="form-scroll" onSubmit={submit}>
           <p id="delete-all-description" className="muted-copy">
-            Every recipe in your account will be deleted permanently, including the samples. This
-            cannot be undone. Export a backup first if you may want them back.
+            {isDemo ? 'Every demo recipe in this browser' : 'Every recipe in your account'} will be
+            deleted permanently, including the samples. This cannot be undone. Export a backup first
+            if you may want them back.
           </p>
 
           {errorMessage && (

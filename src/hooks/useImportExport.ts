@@ -45,8 +45,10 @@ export function useImportExport({
   const keys = useSubmissionKeys();
 
   // A big import can wait up to a minute for the rate limit. If the session ends meanwhile, stop
-  // it there: a resend would still carry the previous user's token. A session change is React
-  // state in useSession, so it always renders the app, and this effect runs after every render.
+  // it there. The resend would be refused anyway (authenticatedFetch.ts sends nothing for a
+  // session that has ended), but only once the wait is over, and then as an error in the log. A
+  // session change is React state in useSession, so it always renders the app, and this effect
+  // runs after every render.
   //
   // The run is let go at once, not when it ends: it may be waiting for a sign-in pop-up, which no
   // abort reaches, and that must not hold back the next session's import or delete-all.

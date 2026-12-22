@@ -1,4 +1,7 @@
-/** Every write that can land a recipe while it runs; delete-all waits until all are false. */
+/**
+ * Every write of the current session that can land a recipe while it runs; delete-all waits until
+ * all are false. A write left running by an ended session is not counted.
+ */
 export interface WritesInFlight {
   /** A recipe form save (useRecipeMutations). */
   saving: boolean;

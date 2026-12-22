@@ -87,8 +87,8 @@ checks or the Idempotency-Key protocol. A create and an import run through one f
 
 | Folder | Holds |
 | --- | --- |
-| `src/api` | Sign-in (`authApi.ts` over `authEntra.ts` for MSAL, `authLocalPreview.ts`, `authBackendProbe.ts`), the recipe API (`recipesApi.ts` over `recipesHttp.ts` and the browser-only `recipesLocal.ts`), list paging, retries, timeouts, idempotency keys, ETag tracking |
-| `src/hooks` | State and actions: recipes, saving, mutations, import and export, restore, delete-all, session |
+| `src/api` | Sign-in (`authApi.ts` over `authEntra.ts` for MSAL, `authDemo.ts` for the demo, `authLocalPreview.ts`, `authBackendProbe.ts`), the recipe API (`recipesApi.ts` over `recipesHttp.ts` and the browser-only `recipesLocal.ts`), list paging, retries, timeouts, idempotency keys, ETag tracking |
+| `src/hooks` | State and actions: recipes, saving, mutations, pasting a recipe, import and export, restore, delete-all, session |
 | `src/components` | The UI |
 | `src/utils`, `src/types`, `src/data` | Pure helpers, types, and the sample recipes |
 
@@ -97,6 +97,20 @@ components, and components reach sign-in only through `useSession` (no `src/api/
 no MSAL); `test/architecture.test.mjs` enforces all three. Without Entra settings the app runs
 in **local preview mode**: against the local API if it is running, or entirely in the browser if
 not.
+
+**The demo.** With Entra settings, `/?demo` (or "Try the demo" on the sign-in screen, which loads
+that address) opens the app without an account (`src/api/authDemo.ts`). Its recipes are in their own
+list in that browser's `localStorage`. It holds no token and sends nothing to the API or Microsoft,
+not even the health check that wakes the API; `useSession` fixes its storage to the browser. Fonts
+and recipe photos still load from their own sites. A bar says where the recipes are and offers
+sign-in. A reload stays in the demo; leaving it takes `demo` out of the address. MSAL keeps accounts
+only in memory, so loading `/?demo` starts the demo even for someone who was signed in a moment
+before; if MSAL ever did hold an account at start-up, the account would win. Demo recipes never move
+to an account by themselves: export them, sign in, then import the file.
+
+**Privacy and terms.** `privacy.html` and `terms.html` are plain pages without scripts, built as
+extra Vite inputs (`vite.config.ts`) and linked from the sign-in screen and the footer. When to
+update them is in [setup](setup.md#7-set-the-privacy-and-terms-links).
 
 The web app reads the recipe list a page at a time (`GET /api/recipes?limit=100`, then
 `&continuation=<token>` until the response's `continuationToken` is null or absent, as from an
@@ -139,6 +153,27 @@ chunks already saved stay saved. Two limits remain:
   to take out first (see [RESTORE.md](RESTORE.md)).
 - The 1,000-recipe cap still applies. The chunk that would pass it is refused, and the import stops
   there.
+
+**Pasting a recipe.** The new-recipe form can be filled in from pasted text
+(`src/hooks/usePasteRecipe.ts`, `src/utils/parsePastedRecipe.ts` and the `pasted*.ts` files beside
+it). It reads plain text, schema.org recipe data (JSON-LD), or a page's source that holds such data.
+The paste is untrusted:
+
+- It is read in the browser. The page it came from is never fetched.
+- It is never rendered as HTML: a scanner, not a DOM parser, removes tags and invisible characters,
+  and the result is shown only as text.
+- It is never logged. If the parser throws, only the kind of error is reported.
+- A paste over 2 MB is refused, and the work on nested or very long input is capped.
+- Each field is held to the API's limits (`pastedLimits.ts`; a test compares them with the API's
+  code), and only https links are kept; of several, the first usable one. Notes on the form point the
+  user at what to check, such as a list that was cut short or servings that were not found. They are
+  not a record of everything left out. A recipe whose fields fit but which is over the API's 64 KB
+  request limit gets a warning.
+- A wrong value is worse than none: a time or yield it is not sure of is left out, and an ingredient
+  whose amount cannot be read in full stays one line.
+
+It only fills in the form, asking before it replaces anything the user typed. Nothing is saved until
+the user checks it and presses Create Recipe.
 
 ## API
 
@@ -266,7 +301,11 @@ form opens on the version that update saved and is not refused because of the us
 list load carries a sequence number, and each session a generation counter, so a slow reply that
 arrives after a newer one, or after sign-out, is dropped rather than shown. Requests are tied to
 their session too: `authenticatedFetch.ts` checks it before asking for a token and before every
-attempt, so a request that outlives a sign-out is never sent as the next user.
+attempt, so a request that outlives a sign-out is never sent as the next user. When a session ends,
+by sign-out or expiry, one clean-up (`useSessionEnd`, called in `App.tsx`) closes everything left
+open and resets search, filters and sort order, and actions still running stop counting as busy for
+the next user (`useSessionRuns`). An expiry ends the API layer's session as well, so running
+requests and renewals are refused as after a sign-out, but opens no Microsoft sign-out window.
 
 ## Cancellation and timeouts
 
@@ -293,8 +332,8 @@ the user has deleted the saved recipes by then, that repeat saves them again.
 | Waiting for a sleeping API | 90 seconds, checked every 2-15 seconds | `src/api/apiWakeup.ts` |
 | Sign-in pop-up | 5 minutes | `src/api/authEntra.ts` |
 
-The sign-in screen does not wait for the API. Loading the page sends one health check in the
-background, which starts waking a sleeping API while the user signs in. If the API is still asleep
+The sign-in screen does not wait for the API. Loading the page, except as the demo, sends one health
+check in the background, which starts waking a sleeping API while the user signs in. If the API is still asleep
 when the Microsoft pop-up finishes, the web app waits then, up to the 90 seconds above, and says
 so; if it does not answer, sign-in stops with a message.
 
@@ -423,7 +462,7 @@ to rotate.
 | Change | Runs |
 | --- | --- |
 | API code (`server/`, not tests or docs) | CI once, CodeQL and secret scan; CI's Deploy API job runs after its checks pass |
-| Web code (`src/`, `public/`, build files) | CI once, CodeQL and secret scan; CI's Deploy web job runs after its checks pass (and after Deploy API, if the API changed too), then smoke-checks the live site |
+| Web code (`src/`, `public/`, the HTML pages, build files) | CI once, CodeQL and secret scan; CI's Deploy web job runs after its checks pass (and after Deploy API, if the API changed too), then smoke-checks the live site |
 | Tests, `e2e/`, `ci.yml` | CI, CodeQL and secret scan (`ci.yml` also runs actionlint); nothing deploys |
 | Docs, `LICENSE`, `.gitignore` | Secret scan only |
 | Bicep templates, `infra/bicepconfig.json` | Bicep lint and secret scan (lint fails on any warning, or if a pinned Cosmos DB value changed: no default expiry, partition key `/userId`, 1,000 RU/s cap) |
@@ -436,7 +475,7 @@ to rotate.
 CI is the only workflow that deploys, so a push runs the checks once, never once per deploy.
 When a push changes both parts, the web app deploys only after the API deploy succeeds, so the site
 never goes live ahead of the API it needs. When only the web app changed, it still waits for the
-Cosmos DB job to finish, but deploys even if that job failed.
+Cosmos DB jobs to finish, but deploys even if one failed.
 `scripts/deploy-targets.py` decides which part a push deploys, counting changes from the last
 successful CI push run on `main`. Right before deploying, each deploy fails if a newer commit has
 already passed CI on `main` (`scripts/deploy-guard.py`), so re-running an older run cannot put

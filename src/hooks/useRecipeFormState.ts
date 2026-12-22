@@ -2,6 +2,13 @@ import { useCallback, useState } from 'react';
 import type { Recipe } from '../types/recipe';
 import type { RecipeFormFields } from '../utils/buildRecipeInput';
 import { stepTexts, toIngredientRows, toStepRows } from '../utils/formRows';
+import {
+  changedByDraft,
+  notFromDraft,
+  overwrittenFieldNames,
+  withoutPasted,
+  type DraftFields,
+} from '../utils/pastedDraft';
 
 /** The recipe form's single-value fields: everything but the ingredient and step lists. */
 export type RecipeFormDetails = Omit<RecipeFormFields, 'ingredients' | 'steps'>;
@@ -46,6 +53,41 @@ export function useRecipeFormState(initial?: Recipe | null) {
   }, []);
 
   const fields: RecipeFormFields = { ...details, ingredients, steps: stepTexts(steps) };
+  const [opened] = useState(fields);
+  // What the last paste put into the form; the next one replaces it as a whole.
+  const [pasted, setPasted] = useState<DraftFields>({});
 
-  return { details, setField, ingredients, setIngredients, steps, setSteps, fields };
+  /** Which entered fields filling in this draft would replace, by name, to ask about first. */
+  const overwrittenBy = (draft: DraftFields) =>
+    overwrittenFieldNames(draft, withoutPasted(fields, pasted, opened), opened);
+
+  /** What the form would show beside this draft without it coming from the recipe, by name. */
+  const notFrom = (draft: DraftFields) =>
+    notFromDraft(draft, withoutPasted(fields, pasted, opened), opened);
+
+  /**
+   * Puts the draft into the form in place of the last paste, and leaves everything the user
+   * entered in other fields alone. A list that changes gets new rows.
+   */
+  const fillFields = (draft: DraftFields) => {
+    const own = withoutPasted(fields, pasted, opened);
+    const { ingredients: newIngredients, steps: newSteps, ...newDetails } = { ...own, ...draft };
+    setDetails(newDetails);
+    if (newIngredients !== fields.ingredients) setIngredients(toIngredientRows(newIngredients));
+    if (newSteps !== fields.steps) setSteps(toStepRows(newSteps));
+    setPasted(changedByDraft(draft, own));
+  };
+
+  return {
+    details,
+    setField,
+    ingredients,
+    setIngredients,
+    steps,
+    setSteps,
+    fields,
+    overwrittenBy,
+    notFrom,
+    fillFields,
+  };
 }
