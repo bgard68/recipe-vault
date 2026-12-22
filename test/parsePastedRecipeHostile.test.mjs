@@ -273,6 +273,14 @@ test('worst-case inputs near the size cap stay fast', (t) => {
   t.diagnostic(`${cases.length} inputs; slowest ${JSON.stringify(worst[0])}: ${Math.round(worst[1])} ms`);
 });
 
+test('a comment ends at --!> as well as at -->, as it does in a browser', () => {
+  for (const comment of ['<!-- <img src=x onerror=alert(1)> -->', '<!-- <img src=x onerror=alert(1)> --!>']) {
+    const draft = draftOf(recipe({ name: `Pie${comment} two`, recipeInstructions: [`Mix.${comment} Bake.<!-- ad --> Cool.`] }));
+    assert.equal(draft.title, 'Pie two');
+    assert.deepEqual(draft.steps, ['Mix. Bake. Cool.']);
+  }
+});
+
 test('a long run of one mark in the middle of a line stays fast in every section', () => {
   // Work that grows with the square of the run takes far over the limit at this length, and a
   // failure still shows within a minute.

@@ -121,7 +121,8 @@ function nextMatchFinder(text: string, pattern: RegExp) {
 function stripTags(text: string, perLine: boolean): string {
   if (!text.includes('<')) return text;
   const tagEnd = tagEndFinder(text, perLine);
-  const commentEnd = nextMatchFinder(text, /-->/g);
+  // A browser ends a comment at --!> too.
+  const commentEnd = nextMatchFinder(text, /--!?>/g);
   const rawTextEnds = {
     script: nextMatchFinder(text, /<\/script/gi),
     style: nextMatchFinder(text, /<\/style/gi),
@@ -141,7 +142,7 @@ function stripTags(text: string, perLine: boolean): string {
       const end = commentEnd(position + 3);
       if (end >= 0) {
         kept.push(TAG_MARK);
-        position = end + 3;
+        position = text.indexOf('>', end) + 1;
         continue;
       }
     }

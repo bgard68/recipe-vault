@@ -234,7 +234,7 @@ const chosenFilters = () => ({
 function chooseFilters() {
   fireEvent.change(screen.getByRole('searchbox', { name: 'Search recipes' }), { target: { value: 'soup' } });
   for (const pill of document.querySelectorAll('.filter-bar [aria-pressed="false"]')) {
-    if (/^Dinner|Favorites/.test(pill.textContent.trim())) fireEvent.click(pill);
+    if (/^(?:Dinner|Favorites)/.test(pill.textContent.trim())) fireEvent.click(pill);
   }
   fireEvent.change(screen.getByRole('combobox', { name: 'Sort recipes' }), { target: { value: 'title' } });
 }
