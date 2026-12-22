@@ -215,12 +215,12 @@ public sealed class StartupStoreCheckTests
     public async Task Shutting_down_cancels_the_check_without_calling_it_failed()
     {
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var cancelled = false;
+        var readToken = CancellationToken.None;
         var store = new InMemoryRecipeRepository
         {
             BeforeCount = async token =>
             {
-                using var registration = token.Register(() => cancelled = true);
+                readToken = token;
                 started.SetResult();
                 await Task.Delay(Timeout.Infinite, token);
             },
@@ -233,7 +233,8 @@ public sealed class StartupStoreCheckTests
 
         await check.StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
 
-        Assert.True(cancelled);
+        // The token itself, not a callback on it: the check can end before every callback has run.
+        Assert.True(readToken.IsCancellationRequested);
         Assert.Equal(StoreCheckResult.Pending, result.Value);
         Assert.DoesNotContain(logs.Collector.GetSnapshot(), r => r.Level >= LogLevel.Warning);
     }
