@@ -1,5 +1,4 @@
 import { useRef, useState } from 'react';
-import { newIdempotencyKey } from '../api/idempotencyKey';
 import {
   errorMessage,
   isAlreadyGone,
@@ -10,15 +9,18 @@ import {
 } from '../utils/errors';
 import type { Recipe, RecipeInput } from '../types/recipe';
 import { droppedLinksNote, withoutHttpLinks } from '../utils/format';
+import { withSavedFirst } from '../utils/recipeList';
 import {
   CHANGED_ELSEWHERE_MESSAGE,
   DEFAULT_RECIPE_API,
+  finishKeyedCreate,
   removeDeletedElsewhere,
   removeRecipe,
   showLatest,
   type RecipeMutationContext,
 } from './recipeMutationContext';
 import { useRecipeSave } from './useRecipeSave';
+import { useSubmissionKeys } from './useSubmissionKeys';
 
 /** Asked before deleting a recipe that changed since it was loaded. */
 export const DELETE_CHANGED_PROMPT = 'This recipe changed since you loaded it. Delete it anyway?';
@@ -43,7 +45,12 @@ export function useRecipeMutations(options: UseRecipeMutationsOptions) {
   // a second one sent while the first is in flight would be refused (412) because of the user's
   // own first change, and reported as "changed elsewhere".
   const quickUpdatesInFlight = useRef(new Set<string>());
+  // The same ids as state, so a render sees them: Edit is disabled for these recipes. A form
+  // opened now would hold the recipe and version the quick update is about to replace, and its
+  // save would be refused (412) because of the user's own click.
+  const [quickUpdatingIds, setQuickUpdatingIds] = useState<ReadonlySet<string>>(new Set());
   const duplicatesInFlight = useRef(new Set<string>());
+  const duplicateKeys = useSubmissionKeys();
   // How many copies are being saved, as state so a render sees it: "Delete all my recipes"
   // waits for them (useDeleteAllData), and the ref above changes without re-rendering.
   const [duplicatingCount, setDuplicatingCount] = useState(0);
@@ -80,6 +87,7 @@ export function useRecipeMutations(options: UseRecipeMutationsOptions) {
     const inFlight = quickUpdatesInFlight.current;
     if (inFlight.has(recipe.id)) return;
     inFlight.add(recipe.id);
+    setQuickUpdatingIds(new Set(inFlight));
     const isCurrent = captureSession();
     try {
       const saved = await api.updateRecipe(recipe.id, patch, recipe, storageMode, versions.get(recipe.id));
@@ -99,6 +107,7 @@ export function useRecipeMutations(options: UseRecipeMutationsOptions) {
       notify(errorMessage(err, fallback));
     } finally {
       inFlight.delete(recipe.id);
+      setQuickUpdatingIds(new Set(inFlight));
     }
   };
 
@@ -146,16 +155,16 @@ export function useRecipeMutations(options: UseRecipeMutationsOptions) {
       imageUrl: recipe.imageUrl,
       sourceUrl: recipe.sourceUrl,
     });
-    const copy = await api.createRecipe(
-      input,
-      storageMode,
-      // One key per click on Duplicate, made only if the API is called, and reused by every
-      // retry of this copy.
-      () => newIdempotencyKey()
+    // Made only if the API is called, and kept until the copy is known to be saved: Duplicate
+    // clicked again after a timeout finishes this copy instead of making a second one.
+    const copy = await finishKeyedCreate(
+      () => api.createRecipe(input, storageMode, () => duplicateKeys.keyFor(recipe.id, input)),
+      () => duplicateKeys.forget(recipe.id, input),
+      isCurrent
     );
-    if (!isCurrent()) return;
+    if (!copy) return;
     versions.set(copy.recipe.id, copy.etag);
-    setRecipes((prev) => [copy.recipe, ...prev]);
+    setRecipes((prev) => withSavedFirst(prev, [copy.recipe]));
     // Show the copy only in place of the original: the user may have closed it, opened another
     // recipe or the form while the copy was being saved, and that must not be covered.
     setSelectedRecipe((cur) => (cur?.id === recipe.id ? copy.recipe : cur));
@@ -213,5 +222,20 @@ export function useRecipeMutations(options: UseRecipeMutationsOptions) {
     }
   };
 
-  return { ...save, duplicating: duplicatingCount > 0, handleToggleFavorite, handleRate, handleDuplicate, handleDelete };
+  /** After "delete all my recipes": saving the same content again is a new action. */
+  const forgetSubmissions = () => {
+    save.forgetSubmission();
+    duplicateKeys.reset();
+  };
+
+  return {
+    ...save,
+    duplicating: duplicatingCount > 0,
+    quickUpdatingIds,
+    forgetSubmissions,
+    handleToggleFavorite,
+    handleRate,
+    handleDuplicate,
+    handleDelete,
+  };
 }

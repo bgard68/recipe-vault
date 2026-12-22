@@ -113,5 +113,16 @@ export function useRecipes({
     setLoadError(null);
   };
 
-  return { recipes, setRecipes, versions, loading, loadError, fetchUserRecipes, clearRecipes };
+  /**
+   * Drops the load in flight, if any, because the list is already known: "delete all my recipes"
+   * succeeded, and a load that read the recipes before that would bring them back on screen. The
+   * aborted load no longer sets any state, so `loading` is cleared here.
+   */
+  const cancelLoad = () => {
+    abortLoad();
+    setLoading(false);
+    setLoadError(null);
+  };
+
+  return { recipes, setRecipes, versions, loading, loadError, fetchUserRecipes, clearRecipes, cancelLoad };
 }

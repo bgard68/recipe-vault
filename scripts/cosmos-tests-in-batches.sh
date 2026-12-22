@@ -10,7 +10,8 @@
 #
 # Nothing about the tests changes: every test runs, with every assertion, once. The last batch
 # runs every emulator test the named batches do not, so a new test class can never be left out,
-# and each named batch must run at least one test, so a renamed class cannot vanish silently.
+# and every batch, the last included, must run at least one test, so a renamed class or a broken
+# filter cannot make tests vanish silently.
 #
 # Needs COSMOS_EMULATOR_KEY (the key the emulator is started with and the tests use) and a
 # built test project (CONFIGURATION, default Release; run with --no-build).
@@ -203,10 +204,16 @@ for batch in "${BATCHES[@]}"; do
   sum=$((sum + total))
 done
 
-# Every emulator test not in a named batch. Usually none: then nothing runs and nothing fails.
+# Every emulator test not in a named batch. Several classes are only here (for example
+# CosmosRecipePagesTests), so no tests means the filter is broken. If every class is ever named
+# in BATCHES, remove this check on purpose.
 batch_number=$((batch_number + 1))
 read -r total status < <(run_batch_with_retry "$batch_number" "the rest" "$rest")
 echo "    the rest: $total tests, exit $status"
+if [ "$total" -eq 0 ]; then
+  echo "::error::Batch 'the rest' ran no tests; is the filter broken, or is every test class now in a named batch?"
+  failed=1
+fi
 [ "$status" -eq 0 ] || failed=1
 sum=$((sum + total))
 

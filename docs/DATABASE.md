@@ -90,7 +90,7 @@ Defined in `server/src/RecipeVault.Domain/Recipes/Recipe.cs`; rules in `RecipeRu
 | `ingredients` | Ingredient[] | no | Up to 200; a line with no item is dropped |
 | `steps` | string[] | no | Up to 100, each up to 2,000 characters; blanks dropped |
 | `notes` | string | no | Up to 102,400 characters |
-| `imageUrl`, `sourceUrl` | string | no | Absolute `https` only, up to 2,048 characters; blank clears the link. An `http` link saved before this rule is kept while it is resent unchanged, and still displays. Duplicate and import save new recipes, so the web app leaves such a link out of the copy and says how many it left out |
+| `imageUrl`, `sourceUrl` | string | no | Absolute `https` only, up to 2,048 characters, both as sent and as stored (percent-encoding can make a link longer); blank clears the link. An `http` or over-long link saved before these rules is kept while it is resent unchanged, and an `http` link still displays. Duplicate and import save new recipes, so the web app leaves an `http` link out of the copy and says how many it left out |
 | `createdAt`, `updatedAt` | string | server-set | ISO-8601 UTC with milliseconds |
 
 **Ingredient:** `id`, `amount`, `unit`, `item`; only `item` is required, each up to 300
@@ -113,7 +113,8 @@ status, createdAt, updatedAt, responseStatus?, recipeIds? }`
 
 - The id is a SHA-256 of the user, the operation and the client's key; **the raw key is never
   stored**.
-- `status` is `pending` while the request runs and `completed` after. A `pending` record older
+- `status` is `pending` while the request runs and `completed` after. It stays `pending` if the
+  store could not take that last write after the recipes were saved. A `pending` record older
   than 60 seconds is treated as abandoned.
 - `ttl` of 86,400 seconds makes Cosmos DB delete the record after 24 hours. The container has
   `defaultTtl: -1`, which turns expiry on without expiring anything else.
@@ -146,6 +147,9 @@ The policy is one file, [`infra/cosmos-indexing-policy.json`](../infra/cosmos-in
 (an `ORDER BY` on a path that is not indexed fails, and a filter on one cannot use the index),
 so a new query on a new field needs its path added to the policy first.
 
+This narrower policy is live as of 21 December 2026. It was applied to the existing container with
+`az cosmosdb sql container update --idx`, not by redeploying the template.
+
 The paged list (`GET /api/recipes?limit=`) and "delete all my data" (`DELETE /api/me/data`) use
 only these paths too. The paged list runs the unpaged list's query (`userId`, no `docType`,
 `ORDER BY updatedAt DESC`) with the SDK's continuation token (asked for at most 1 KB; measured
@@ -156,20 +160,24 @@ reads at least 50 documents a round trip and at most 5 round trips per page, so 
 matches little returns a short or empty page that still has a next one. Delete-all reads the ids
 (`SELECT VALUE c.id`, filtered on `userId` and `docType`) and deletes each by point delete.
 
-**Changing the policy re-indexes the container.** Cosmos DB applies a new indexing policy to
-existing data in the background after the deployment that changes it, using spare throughput.
-Until that finishes, a query on a path that is being added may not see every document.
-*Behaviour of the re-index is from Microsoft's documentation as remembered, not tested here -
-confirm before relying on it.*
+**Changing the policy re-indexes the container.** Cosmos DB does this online and in the
+background, using the provisioned throughput at a lower priority than reads and writes. A path
+being added is used by queries only once the re-index is complete; until then they perform as they
+did before. A path being removed stops being used at once, and a query on it does a full scan.
+*From [Microsoft's documentation](https://learn.microsoft.com/en-us/azure/cosmos-db/index-policy)
+(checked 21 December 2026), not tested here.*
 
 ## Limits
 
 | Limit | Value | Response | Where |
 | --- | --- | --- | --- |
 | Recipes per user | 1,000 | 422 | `RecipeLimit.cs` |
-| Recipes per import | 100; extra entries are ignored | — | `RecipeDrafts.cs` |
+| Recipes per import request | 100; extra entries are ignored (the web app splits a bigger backup into several requests) | — | `RecipeDrafts.cs` |
 | One batch (import or restore) | 1,800,000 bytes serialised, under Cosmos DB's 2 MB batch limit | 413 | `RecipeBatchLimit.cs` |
-| Request body | 64 KiB per recipe, 1 MiB per import, 1 KiB per restore | 413 | `RecipeEndpoints.cs` |
+| One updated recipe | 1,800,000 bytes serialised, under Cosmos DB's 2 MB item limit | 413 | `RecipeBatchLimit.cs` |
+| Request body | 64 KiB to create, 1 MiB to update (so a large imported recipe can still be edited), 1 MiB per import, 1 KiB per restore | 413 | `RecipeEndpoints.cs` |
+| Recipe lists running at once, per user | 4 (`RateLimiting:UserConcurrentLists`) | 429 | `RateLimitingSetup.cs` |
+| Recipe updates running at once, per user | 16 (`RateLimiting:UserConcurrentUpdates`) | 429 | `RateLimitingSetup.cs` |
 | Update retries on a write conflict | 3, then 409 | 409 | `RecipeService.cs` |
 
 The per-user cap is checked by counting and then writing, without a transaction, so two writes

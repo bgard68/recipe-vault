@@ -11,11 +11,18 @@ namespace RecipeVault.WebApi.Endpoints;
 /// <summary>/api/recipes: the signed-in user's recipes. Every route requires a user.</summary>
 internal static class RecipeEndpoints
 {
-    /// <summary>Largest body accepted for one recipe (create/update). Real recipes are a few KB.</summary>
+    /// <summary>Largest body accepted for a new recipe. Real recipes are a few KB.</summary>
     public const int MaxRecipeBodyBytes = 64 * 1024;
 
     /// <summary>Largest body accepted for an import (up to 100 recipes).</summary>
     public const int MaxImportBodyBytes = 1024 * 1024;
+
+    /// <summary>
+    /// Largest body accepted for an update: the import's limit, because an import can save one
+    /// recipe far larger than <see cref="MaxRecipeBodyBytes"/> and the web form sends every field
+    /// back on each save, so a smaller limit would leave that recipe impossible to edit.
+    /// </summary>
+    public const int MaxUpdateBodyBytes = MaxImportBodyBytes;
 
     /// <summary>Largest body accepted for a samples restore: it only carries the mode.</summary>
     public const int MaxRestoreBodyBytes = 1024;
@@ -29,15 +36,17 @@ internal static class RecipeEndpoints
         // Sign-in is required by the fallback policy (AuthorizationSetup), which answers anonymous
         // callers with a 401 before a handler runs; the list has its own 401 message.
         var recipes = app.MapGroup("/api/recipes");
-        recipes.MapGet("/", RecipeListEndpoint.ListAsync).WithMetadata(new UnauthenticatedMessage(SignInToViewMessage));
+        recipes.MapGet("/", RecipeListEndpoint.ListAsync)
+            .WithMetadata(new UnauthenticatedMessage(SignInToViewMessage))
+            .RequireRateLimiting(RateLimitingSetup.ListPolicy);
         recipes.MapGet("/{id}", GetAsync);
-        recipes.MapPost("/", CreateAsync);
-        recipes.MapPut("/{id}", UpdateAsync);
+        recipes.MapPost("/", CreateAsync).RequireJsonBody();
+        recipes.MapPut("/{id}", UpdateAsync).RequireJsonBody().RequireRateLimiting(RateLimitingSetup.UpdatePolicy);
         recipes.MapDelete("/{id}", DeleteAsync);
-        recipes.MapPost("/import", ImportAsync).RequireRateLimiting(RateLimitingSetup.ImportPolicy);
+        recipes.MapPost("/import", ImportAsync).RequireJsonBody().RequireRateLimiting(RateLimitingSetup.ImportPolicy);
 
         // A restore writes a batch of recipes like an import does, so it shares the import budget.
-        recipes.MapPost("/samples/restore", RestoreSamplesAsync).RequireRateLimiting(RateLimitingSetup.ImportPolicy);
+        recipes.MapPost("/samples/restore", RestoreSamplesAsync).RequireJsonBody().RequireRateLimiting(RateLimitingSetup.ImportPolicy);
         return app;
     }
 
@@ -94,8 +103,7 @@ internal static class RecipeEndpoints
         }
 
         var outcome = await keyed.CreateAsync(user.UserId, key!, input, cancellationToken);
-        MarkReplayed(context, outcome.Replayed);
-        return ToResult(context, outcome.Result, StatusCodes.Status201Created);
+        return ToResult(context, KeyedWriteResponse.Report(context, outcome), StatusCodes.Status201Created);
     }
 
     /// <summary>
@@ -112,7 +120,7 @@ internal static class RecipeEndpoints
             return ApiResults.Error(StatusCodes.Status400BadRequest, EntityTag.MalformedIfMatchMessage);
         }
 
-        var body = await JsonBodyReader.ReadAsync(context.Request, MaxRecipeBodyBytes, cancellationToken);
+        var body = await JsonBodyReader.ReadAsync(context.Request, MaxUpdateBodyBytes, cancellationToken);
         if (!body.IsOk)
         {
             return body.Error;
@@ -193,8 +201,7 @@ internal static class RecipeEndpoints
         else
         {
             var outcome = await keyed.ImportAsync(user.UserId, key!, inputs, cancellationToken);
-            MarkReplayed(context, outcome.Replayed);
-            result = outcome.Result;
+            result = KeyedWriteResponse.Report(context, outcome);
         }
 
         if (result.Status != RecipeResultStatus.Ok)
@@ -219,15 +226,6 @@ internal static class RecipeEndpoints
         RecipeResultStatus.Conflict => StatusCodes.Status409Conflict,
         _ => StatusCodes.Status400BadRequest,
     };
-
-    /// <summary>Marks a response that replays an earlier request's result, as many idempotency-key APIs do.</summary>
-    private static void MarkReplayed(HttpContext context, bool replayed)
-    {
-        if (replayed)
-        {
-            context.Response.Headers[IdempotencyKeyHeader.ReplayedHeader] = "true";
-        }
-    }
 
     private static async Task<IResult> RestoreSamplesAsync(HttpContext context, RecipeService recipes, CancellationToken cancellationToken)
     {

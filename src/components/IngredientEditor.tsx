@@ -59,6 +59,7 @@ export function IngredientEditor({ ingredients, setIngredients }: IngredientEdit
         <div className="bulk-paste-box">
           <textarea
             name="bulkIngredients"
+            aria-label="Ingredients to paste, one per line"
             rows={4}
             value={bulkText}
             onChange={(e) => setBulkText(e.target.value)}

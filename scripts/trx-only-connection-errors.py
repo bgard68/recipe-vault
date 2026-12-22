@@ -11,7 +11,8 @@ once, on a fresh emulator, only when this exits 0. Three emulator faults are rec
        Microsoft.Azure.Cosmos.CosmosException : Response status code does not indicate success:
            RequestTimeout (408)
    A test that READS a 408 status and asserts on it fails with an assertion message instead
-   ("Expected: ... Actual: RequestTimeout"), which this never matches: that stays a failure.
+   ("Expected: ... Actual: RequestTimeout"): that stays a failure. So does any message that starts
+   with "Assert.", even one quoting a fault's text (Assert.Throws appends the exception it got).
 3. A crash. The emulator process dies ("Last Chance", container exit code 1). The test running at
    that moment loses its connection, and every later test cannot connect at all:
        HttpRequestException : The SSL connection could not be established ...
@@ -31,7 +32,8 @@ Exit 0 (retry) only when ALL of these hold:
   * every result is Passed, Failed or NotExecuted (no Error, Timeout, Aborted and so on);
   * the summary counts no errors, timeouts or aborts, and its failed count matches the results;
   * every failed test's error message matches one of the faults above (the crash ones only with
-    --emulator-crashed). One assertion or other failure anywhere means no retry.
+    --emulator-crashed) and does not start with "Assert.". One assertion or other failure
+    anywhere means no retry.
 Anything else exits 1 (do not retry), with the reason printed. The test results are read from the
 .trx, never from console output, which a test or the emulator could print anything into.
 
@@ -60,8 +62,14 @@ CRASH_FAULTS = (
 )
 
 
+def is_assertion(message):
+    """xUnit's own assertion failures start with the assertion's name ("Assert.Equal() Failure").
+    A thrown exception's message starts with its type instead."""
+    return message.lstrip().startswith("Assert.")
+
+
 def matches(message, markers):
-    return all(marker in message for marker in markers)
+    return not is_assertion(message) and all(marker in message for marker in markers)
 
 
 def verdict(path, emulator_crashed=False):

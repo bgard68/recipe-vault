@@ -22,13 +22,17 @@ export const MAX_ATTEMPTS = 3;
  * Known limit, accepted: a keyed import (or create) that the server takes over 30 s to finish
  * times out on the client while the server keeps working. The retry carries the same
  * Idempotency-Key, so the server answers 409 "still running" rather than importing twice, and
- * 409 on a keyed POST is itself retried. If every attempt is used up first, the user sees
- * STILL_SAVING_MESSAGE ("Still saving - refresh in a few seconds to check"), which is true:
- * nothing is lost or duplicated, and a refresh shows the result.
+ * 409 on a keyed POST is itself retried. If every attempt is used up first, the user is told it is
+ * still saving, never that it failed: IMPORT_STILL_SAVING for an import (importMessage.ts),
+ * STILL_SAVING_MESSAGE for a duplicate and STILL_SAVING_RETRY_MESSAGE in the recipe form
+ * (errors.ts). Trying again unchanged sends the same key, so it saves nothing twice.
  */
 export const API_ATTEMPT_TIMEOUT_MS = 30_000;
 
-/** The longest server-requested wait honoured. A longer Retry-After means give up now. */
+/**
+ * The longest server-requested wait honoured, unless the call sets its own (maxRetryAfterMs, as
+ * an import does). A longer Retry-After means give up now.
+ */
 export const MAX_RETRY_AFTER_MS = 10_000;
 
 /** Backoff without Retry-After: random() * min(BACKOFF_CAP_MS, BACKOFF_BASE_MS * 2^attempt). */
@@ -94,12 +98,15 @@ export function shouldRetry({
   }
   if (status === undefined || !TRANSIENT_STATUSES.has(status)) return false;
 
-  // On this API a 429 means the request was refused before any work was done: the rate limiter
-  // runs before the endpoint, and a throttled Cosmos write (import, restore) is one atomic batch
-  // that saved nothing. So even an unkeyed POST cannot be applied twice. That is a property of
-  // this server, not of 429 in general. A 502/503/504 may arrive after the work was done. (The
-  // one exception, DELETE /api/me/data, can answer 429 part-way through; DELETE is idempotent,
-  // so resending it is safe either way.)
+  // On this API resending after a 429 cannot apply a request twice, though that is a property of
+  // this server, not of 429 in general. The rate limiter refuses a request before the endpoint
+  // runs, and a throttled Cosmos write (one item, or one atomic batch) saved nothing. A keyed POST
+  // that saved its recipes answers with them even if marking its idempotency record completed was
+  // throttled. One request can still answer 429 after doing work, and it is safe to resend:
+  // DELETE /api/me/data deletes one recipe at a time and can be throttled part-way through; a
+  // resend deletes what is left.
+  // The one unkeyed POST, the samples restore, writes a single batch as its last step, so its 429
+  // saved nothing. A 502/503/504 may arrive after the work was done.
   return status === 429 || safeToRepeat;
 }
 
@@ -112,8 +119,10 @@ export interface AttemptOutcome {
 /**
  * True when a failed attempt may have reached the endpoint and done its work: no answer arrived
  * (a dropped connection or a timeout), or the gateway answered 502/503/504 or similar after
- * passing the request on. False only for 429: on this API the rate limiter answers before the
- * endpoint runs (see shouldRetry), so a throttled attempt did nothing.
+ * passing the request on. False only for 429, which here usually comes from the rate limiter,
+ * before the endpoint runs. That is not true of every request: delete-all can answer 429 after
+ * doing work (see shouldRetry). The answer is used only for a 404 on a resent
+ * DELETE of one recipe, whose 429 always means that it deleted nothing.
  */
 export function mayHaveReachedEndpoint({ status, networkError }: AttemptOutcome): boolean {
   return networkError || status !== 429;
@@ -128,6 +137,8 @@ export interface RetryDelayInput {
   random: () => number;
   /** Current time in ms since the epoch, for an HTTP-date Retry-After. Defaults to Date.now. */
   now?: () => number;
+  /** The longest requested wait to honour. Defaults to MAX_RETRY_AFTER_MS. */
+  maxRetryAfterMs?: number;
 }
 
 // delta-seconds = 1*DIGIT (RFC 9110 section 10.2.3).
@@ -153,12 +164,18 @@ export function parseRetryAfterMs(header: string | null | undefined, now: () => 
 
 /**
  * How long to wait before the next attempt, in ms, or null when the server asked for a wait
- * longer than MAX_RETRY_AFTER_MS: then the caller should stop and surface the error.
+ * longer than maxRetryAfterMs: then the caller should stop and surface the error.
  */
-export function retryDelayMs({ attempt, retryAfterHeader, random, now }: RetryDelayInput): number | null {
+export function retryDelayMs({
+  attempt,
+  retryAfterHeader,
+  random,
+  now,
+  maxRetryAfterMs = MAX_RETRY_AFTER_MS,
+}: RetryDelayInput): number | null {
   const requested = parseRetryAfterMs(retryAfterHeader, now);
   if (requested !== null) {
-    return requested > MAX_RETRY_AFTER_MS ? null : requested;
+    return requested > maxRetryAfterMs ? null : requested;
   }
   // Full jitter: anywhere between no wait and the capped exponential ceiling.
   const ceiling = Math.min(BACKOFF_CAP_MS, BACKOFF_BASE_MS * 2 ** attempt);

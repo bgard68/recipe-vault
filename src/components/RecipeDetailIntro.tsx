@@ -83,6 +83,7 @@ export function RecipeDetailIntro({ recipe, servings, setServings, onRate }: Rec
                 type="button"
                 className={`star-btn ${star <= recipe.rating ? 'is-filled' : ''}`}
                 aria-label={`Rate ${star} star${star === 1 ? '' : 's'}`}
+                aria-pressed={star === recipe.rating}
                 onClick={() => onRate(recipe, star === recipe.rating ? 0 : star)}
               >
                 <Star size={18} fill={star <= recipe.rating ? 'currentColor' : 'none'} />

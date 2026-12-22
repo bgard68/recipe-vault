@@ -94,6 +94,64 @@ public sealed class RecipeLinkTests
         Assert.True(RecipeLink.TryNormalize(url, "sourceUrl", null, out _, out _));
     }
 
+    /// <summary>Within the limit as sent; percent-encoded, as it would be stored, 9 characters for each 1.</summary>
+    private static readonly string ExpandsPastTheLimit = "https://example.com/" + new string('\u6599', 300);
+
+    private static readonly string StoredExpanded =
+        "https://example.com/" + string.Concat(Enumerable.Repeat("%E6%96%99", 300));
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("https://example.com/other")]
+    public void A_url_that_encoding_expands_past_the_limit_is_refused(string? existing)
+    {
+        Assert.True(ExpandsPastTheLimit.Length < RecipeRules.MaxUrlLength);
+        Assert.False(RecipeLink.TryNormalize(ExpandsPastTheLimit, "sourceUrl", existing, out _, out var error));
+        Assert.Equal("sourceUrl must be at most 2048 characters.", error);
+    }
+
+    [Fact]
+    public void A_url_whose_stored_form_is_exactly_the_limit_is_accepted_and_one_more_is_refused()
+    {
+        // 9 characters stored for the one encoded, the rest one each.
+        var start = "https://example.com/\u6599";
+        var atLimit = start + new string('a', 2048 - "https://example.com/".Length - 9);
+
+        Assert.True(RecipeLink.TryNormalize(atLimit, "sourceUrl", null, out var normalized, out _));
+        Assert.Equal(2048, normalized!.Length);
+        Assert.False(RecipeLink.TryNormalize(atLimit + "a", "sourceUrl", null, out _, out _));
+    }
+
+    [Fact]
+    public void An_over_long_stored_url_resent_unchanged_is_kept()
+    {
+        Assert.True(StoredExpanded.Length > RecipeRules.MaxUrlLength);
+        Assert.True(RecipeLink.TryNormalize(StoredExpanded, "sourceUrl", StoredExpanded, out var normalized, out var error));
+        Assert.Null(error);
+        Assert.Equal(StoredExpanded, normalized);
+    }
+
+    [Fact]
+    public void A_stored_url_kept_as_typed_is_not_expanded_past_the_limit_when_resent()
+    {
+        Assert.True(RecipeLink.TryNormalize(ExpandsPastTheLimit, "sourceUrl", ExpandsPastTheLimit, out var normalized, out _));
+        Assert.Equal(ExpandsPastTheLimit, normalized);
+    }
+
+    [Fact]
+    public void An_over_long_stored_url_cannot_be_changed_to_another_over_long_one()
+    {
+        Assert.False(RecipeLink.TryNormalize(StoredExpanded + "a", "sourceUrl", StoredExpanded, out _, out var error));
+        Assert.Equal("sourceUrl must be at most 2048 characters.", error);
+    }
+
+    [Fact]
+    public void Being_stored_already_does_not_let_another_scheme_through()
+    {
+        Assert.False(RecipeLink.TryNormalize("javascript:alert(1)", "sourceUrl", "javascript:alert(1)", out _, out var error));
+        Assert.Equal("sourceUrl must be an http(s) URL.", error);
+    }
+
     [Fact]
     public void A_blank_value_clears_the_field()
     {

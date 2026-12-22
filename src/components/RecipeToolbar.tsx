@@ -69,6 +69,7 @@ export function RecipeToolbar({
           <button
             type="button"
             className={`filter-pill ${category === 'All' ? 'is-active' : ''}`}
+            aria-pressed={category === 'All'}
             onClick={() => onCategoryChange('All')}
           >
             All
@@ -78,6 +79,7 @@ export function RecipeToolbar({
               key={cat}
               type="button"
               className={`filter-pill ${category === cat ? 'is-active' : ''}`}
+              aria-pressed={category === cat}
               onClick={() => onCategoryChange(cat)}
             >
               {cat}
@@ -89,6 +91,7 @@ export function RecipeToolbar({
           <button
             type="button"
             className={`filter-pill fav-toggle ${favoritesOnly ? 'is-active' : ''}`}
+            aria-pressed={favoritesOnly}
             onClick={onToggleFavoritesOnly}
           >
             <Heart size={14} fill={favoritesOnly ? 'currentColor' : 'none'} />

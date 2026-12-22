@@ -9,6 +9,11 @@ import { RecipeDetailIntro } from './RecipeDetailIntro';
 
 interface RecipeDetailModalProps {
   recipe: Recipe;
+  /**
+   * A favorite or rating change of this recipe is being saved. Edit waits for it: a form opened
+   * now would start from the version that change replaces, and conflict with it when saved.
+   */
+  editDisabled?: boolean;
   onClose: () => void;
   onEdit: (recipe: Recipe) => void;
   onDuplicate: (recipe: Recipe) => void;
@@ -25,6 +30,7 @@ interface RecipeDetailModalProps {
  */
 export function RecipeDetailModal({
   recipe,
+  editDisabled = false,
   onClose,
   onEdit,
   onDuplicate,
@@ -64,6 +70,7 @@ export function RecipeDetailModal({
       >
         <RecipeDetailHeader
           recipe={recipe}
+          editDisabled={editDisabled}
           onClose={onClose}
           onEdit={onEdit}
           onDuplicate={onDuplicate}
@@ -95,7 +102,7 @@ export function RecipeDetailModal({
           </div>
         </div>
 
-        <RecipeDetailFooter recipe={recipe} onEdit={onEdit} onDelete={onDelete} />
+        <RecipeDetailFooter recipe={recipe} editDisabled={editDisabled} onEdit={onEdit} onDelete={onDelete} />
       </div>
     </div>
   );

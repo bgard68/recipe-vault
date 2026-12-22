@@ -6,7 +6,8 @@
 // covers exactly those three gaps, using the TypeScript compiler the project already has:
 // - resolve: a relative specifier with no extension tries .ts, then .tsx, then /index.ts;
 // - load: .ts and .tsx files under src/ are transpiled (JSX with the react-jsx runtime);
-// - import.meta.env is given an empty object, as Vite would when no VITE_ variables are set.
+// - import.meta.env is given an empty object, as Vite would when no VITE_ variables are set, or
+//   globalThis.testViteEnv when a test file sets it before importing src/ (see entraEnv.mjs).
 // Files outside src/ (node_modules, the tests themselves) are left to Node.
 import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
@@ -46,6 +47,6 @@ export async function load(url, context, nextLoad) {
     },
   });
   // import.meta is per module and extensible; Vite replaces import.meta.env at build time.
-  const prelude = 'import.meta.env ??= {};';
+  const prelude = 'import.meta.env ??= globalThis.testViteEnv ?? {};';
   return { format: 'module', source: prelude + outputText, shortCircuit: true };
 }

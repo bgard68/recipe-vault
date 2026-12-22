@@ -19,6 +19,7 @@ export function StepsEditor({ steps, setSteps }: StepsEditorProps) {
             <textarea
               name="step"
               rows={2}
+              aria-label={`Step ${index + 1}`}
               placeholder={`Step ${index + 1}...`}
               value={step.text}
               onChange={(e) =>

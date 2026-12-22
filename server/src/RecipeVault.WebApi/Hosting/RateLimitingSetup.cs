@@ -26,6 +26,22 @@ public sealed class RateLimitOptions
 
     /// <summary>Imports per minute per signed-in user, whatever addresses they come from.</summary>
     public int UserImportsPerMinute { get; set; } = 10;
+
+    /// <summary>
+    /// Recipe lists (<c>GET /api/recipes</c>, paged or not) one signed-in user may have running at
+    /// the same moment. The web app loads its pages one after another, so it uses one per open tab;
+    /// four leaves room for several tabs or devices, or a load given up on but still finishing here.
+    /// </summary>
+    public int UserConcurrentLists { get; set; } = 4;
+
+    /// <summary>
+    /// Updates (<c>PUT /api/recipes/{id}</c>) one signed-in user may have running at the same
+    /// moment. In each tab the web app has at most one form save and one favorite or rating change
+    /// per recipe in flight, but changes to different recipes do overlap: someone clicking through
+    /// the hearts three times a second while the store waits out a 5-second throttle has 15, and a
+    /// form save makes 16. One refused anyway is sent again by the web app after a second.
+    /// </summary>
+    public int UserConcurrentUpdates { get; set; } = 16;
 }
 
 /// <summary>
@@ -45,12 +61,29 @@ public sealed class RateLimitOptions
 /// have no user and are held to the address budget alone. The user id is only a partition key in
 /// memory; it is never logged.
 ///
+/// The recipe list also has a cap on how many one user runs at once, on top of the budgets: a list
+/// without <c>limit</c> reads and serializes every recipe the user has, so a minute's budget of
+/// them sent together would hold that many full lists in memory at the same moment. An update has
+/// one too, because its body may be up to 1 MiB and is held in memory while it is read and saved.
+///
 /// Counters live in this process's memory, which is exact on F1 (one instance, always). On a
 /// plan that scales out, each instance would enforce the budgets separately.
 /// </summary>
 internal static class RateLimitingSetup
 {
     public const string ImportPolicy = "import";
+
+    /// <summary>At most <see cref="RateLimitOptions.UserConcurrentLists"/> lists at once per signed-in user.</summary>
+    public const string ListPolicy = "list";
+
+    /// <summary>At most <see cref="RateLimitOptions.UserConcurrentUpdates"/> updates at once per signed-in user.</summary>
+    public const string UpdatePolicy = "update";
+
+    /// <summary>
+    /// Retry-After when the limiter gives no time of its own: a concurrency cap frees up as soon as
+    /// a running request ends, so one second, the shortest wait the header can ask for.
+    /// </summary>
+    private const string RetryAfterSecondsWithoutHint = "1";
 
     public const string TooManyRequestsMessage = "Too many requests. Please wait a moment and try again.";
 
@@ -59,7 +92,8 @@ internal static class RateLimitingSetup
         services.AddOptions<RateLimitOptions>()
             .BindConfiguration("RateLimiting")
             .Validate(
-                o => o.PermitsPerMinute > 0 && o.ImportsPerMinute > 0 && o.UserPermitsPerMinute > 0 && o.UserImportsPerMinute > 0,
+                o => o.PermitsPerMinute > 0 && o.ImportsPerMinute > 0 && o.UserPermitsPerMinute > 0 && o.UserImportsPerMinute > 0
+                    && o.UserConcurrentLists > 0 && o.UserConcurrentUpdates > 0,
                 "RateLimiting budgets must be positive.")
             .ValidateOnStart();
 
@@ -86,6 +120,11 @@ internal static class RateLimitingSetup
             limiter.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(
                 context => PerClient(context, o => o.PermitsPerMinute));
             limiter.AddPolicy(ImportPolicy, context => PerClient(context, o => o.ImportsPerMinute));
+
+            // The list's and the update's caps are per user only, applied after sign-in; named here
+            // because the middleware throws on an endpoint whose policy its options lack.
+            limiter.AddPolicy(ListPolicy, _ => RateLimitPartition.GetNoLimiter(string.Empty));
+            limiter.AddPolicy(UpdatePolicy, _ => RateLimitPartition.GetNoLimiter(string.Empty));
             limiter.OnRejected = RejectAsync;
         });
 
@@ -113,8 +152,8 @@ internal static class RateLimitingSetup
     /// <summary>
     /// The per-user limiter. Call after authentication, which sets the user it partitions by.
     /// Its own options instance, so it has its own counters; it must also define
-    /// <see cref="ImportPolicy"/>, because the limiter middleware throws on an endpoint that names
-    /// a policy its options lack.
+    /// <see cref="ImportPolicy"/>, <see cref="ListPolicy"/> and <see cref="UpdatePolicy"/>, because
+    /// the limiter middleware throws on an endpoint that names a policy its options lack.
     /// </summary>
     public static WebApplication UseRecipeVaultPerUserRateLimiting(this WebApplication app)
     {
@@ -125,6 +164,8 @@ internal static class RateLimitingSetup
             OnRejected = RejectAsync,
         };
         perUser.AddPolicy(ImportPolicy, context => PerUser(context, o => o.UserImportsPerMinute));
+        perUser.AddPolicy(ListPolicy, context => ConcurrentPerUser(context, o => o.UserConcurrentLists));
+        perUser.AddPolicy(UpdatePolicy, context => ConcurrentPerUser(context, o => o.UserConcurrentUpdates));
         app.UseRateLimiter(perUser);
         return app;
     }
@@ -135,11 +176,10 @@ internal static class RateLimitingSetup
     /// </summary>
     private static ValueTask RejectAsync(OnRejectedContext rejected, CancellationToken cancellationToken)
     {
-        if (rejected.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
-        {
-            rejected.HttpContext.Response.Headers.RetryAfter =
-                ((int)Math.Ceiling(retryAfter.TotalSeconds)).ToString(CultureInfo.InvariantCulture);
-        }
+        rejected.HttpContext.Response.Headers.RetryAfter =
+            rejected.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter)
+                ? ((int)Math.Ceiling(retryAfter.TotalSeconds)).ToString(CultureInfo.InvariantCulture)
+                : RetryAfterSecondsWithoutHint;
 
         return new ValueTask(
             ApiResults.Error(StatusCodes.Status429TooManyRequests, TooManyRequestsMessage)
@@ -162,10 +202,31 @@ internal static class RateLimitingSetup
             : RateLimitPartition.GetNoLimiter(string.Empty);
     }
 
+    /// <summary>
+    /// Requests of one policy (lists, updates) running at once per signed-in user; each policy
+    /// counts its own. One over the cap is refused before its body is read, not queued, so it holds
+    /// nothing while it waits. Anonymous requests have nothing to run (a 401 follows).
+    /// </summary>
+    private static RateLimitPartition<string> ConcurrentPerUser(HttpContext context, Func<RateLimitOptions, int> cap)
+    {
+        var user = ClientUser.From(context.User);
+        if (!user.IsAuthenticated)
+        {
+            return RateLimitPartition.GetNoLimiter(string.Empty);
+        }
+
+        var permits = cap(Options(context));
+        return RateLimitPartition.GetConcurrencyLimiter(
+            user.UserId,
+            _ => new ConcurrencyLimiterOptions { PermitLimit = permits, QueueLimit = 0 });
+    }
+
+    private static RateLimitOptions Options(HttpContext context) =>
+        context.RequestServices.GetRequiredService<IOptionsMonitor<RateLimitOptions>>().CurrentValue;
+
     private static RateLimitPartition<string> FixedWindow(HttpContext context, string key, Func<RateLimitOptions, int> budget)
     {
-        var options = context.RequestServices.GetRequiredService<IOptionsMonitor<RateLimitOptions>>().CurrentValue;
-        var permits = budget(options);
+        var permits = budget(Options(context));
         return RateLimitPartition.GetFixedWindowLimiter(
             key,
             _ => new FixedWindowRateLimiterOptions

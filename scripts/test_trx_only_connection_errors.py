@@ -109,6 +109,31 @@ class RetryRule(unittest.TestCase):
     def test_an_assertion_failure_does_not_retry(self):
         self.assert_no_retry(trx([result("A", "Failed", ASSERTION)]), "failed with something else")
 
+    # An assertion can quote a fault's whole text: Assert.Throws appends the exception it got
+    # instead, and Assert.Equal shows both strings. It is still an assertion.
+    def test_an_assertion_that_quotes_a_fault_does_not_retry(self):
+        for fault in (DROPPED, TIMED_OUT):
+            for assertion in (
+                f"Assert.Throws() Failure: Exception type was not an exact match\n---- {fault}",
+                f"Assert.Equal() Failure: Strings differ\nExpected: saved\nActual:   {fault}",
+            ):
+                with self.subTest(assertion=assertion):
+                    self.assert_no_retry(trx([result("A", "Failed", assertion)]), "failed with something else")
+
+    def test_an_assertion_that_quotes_a_crash_fault_does_not_retry_after_a_crash(self):
+        for fault in (CRASH_SSL, CRASH_REFUSED):
+            with self.subTest(fault=fault):
+                message = f"Assert.Throws() Failure: Exception type was not an exact match\n---- {fault}"
+                self.assert_no_retry(trx([result("A", "Failed", message)]), "failed with something else", crashed=True)
+
+    def test_leading_white_space_does_not_hide_an_assertion(self):
+        self.assert_no_retry(
+            trx([result("A", "Failed", f"\n  Assert.Null() Failure\nActual: {TIMED_OUT}")]), "failed with something else"
+        )
+
+    def test_a_fault_that_mentions_an_assertion_later_still_retries(self):
+        self.assert_retry(trx([result("A", "Failed", f"{DROPPED}\nraised inside Assert.ThrowsAsync")]))
+
     def test_one_real_failure_among_dropped_connections_does_not_retry(self):
         self.assert_no_retry(
             trx([result("A", "Failed", DROPPED), result("B", "Failed", ASSERTION)]), "B failed with something else"

@@ -10,9 +10,9 @@ using Xunit;
 namespace RecipeVault.ApiTests;
 
 /// <summary>
-/// Ported from api/test/input.test.js: bodies are refused once they pass a size limit (64 KiB per
-/// recipe, 1 MiB per import) with a 413, a declared Content-Length over the limit is refused
-/// before reading, and a streamed body stops being read at the limit.
+/// Ported from api/test/input.test.js: bodies are refused once they pass a size limit (64 KiB for a
+/// new recipe, 1 MiB for an update or an import) with a 413, a declared Content-Length over the
+/// limit is refused before reading, and a streamed body stops being read at the limit.
 /// </summary>
 public sealed class BodyLimitTests
 {

@@ -1,3 +1,5 @@
+using RecipeVault.Application.Recipes;
+
 namespace RecipeVault.Application.Idempotency;
 
 /// <summary>
@@ -82,10 +84,14 @@ internal sealed class IdempotencyKeyClaims(IIdempotencyStore store, TimeProvider
     public Task ReleaseAsync(Claim claim) =>
         store.ReleaseAsync(claim.Record.UserId, claim.Record.Id, claim.Version, CancellationToken.None);
 
+    /// <summary>
+    /// Marks the key completed once the recipes are saved. False when the store was throttled or
+    /// unavailable for this write, which leaves the record pending.
+    /// </summary>
     // Takes no cancellation token on purpose: it runs after the recipes are saved, and a client
     // that hangs up at that point must not leave the record pending, or its retries would get
     // 409 until IdempotencyRecord.InProgressTimeout instead of a replay. Same as the release.
-    public async Task CompleteAsync(Claim claim, int responseStatus, IReadOnlyList<string> recipeIds)
+    public async Task<bool> CompleteAsync(Claim claim, int responseStatus, IReadOnlyList<string> recipeIds)
     {
         var completed = claim.Record with
         {
@@ -95,10 +101,25 @@ internal sealed class IdempotencyKeyClaims(IIdempotencyStore store, TimeProvider
             RecipeIds = recipeIds,
         };
 
-        // Null only when a repeat took the record over after IdempotencyRecord.InProgressTimeout.
-        // The recipes are saved either way, and that repeat finds them and completes the record
-        // itself, so this attempt's answer stands and there is nothing more to do.
-        _ = await store.TryReplaceAsync(completed, claim.Version, CancellationToken.None);
+        try
+        {
+            // Null only when a repeat took the record over after IdempotencyRecord.InProgressTimeout.
+            // The recipes are saved either way, and that repeat finds them and completes the record
+            // itself, so this attempt's answer stands and there is nothing more to do.
+            _ = await store.TryReplaceAsync(completed, claim.Version, CancellationToken.None);
+            return true;
+        }
+        catch (RecipeStoreException)
+        {
+            // The store throttled or could not take this one write, but the recipes are already
+            // saved: failing the request would tell the client a save that happened did not. The
+            // record stays pending, so a repeat gets 409 until IdempotencyRecord.InProgressTimeout,
+            // then takes it over, finds the recipes and replays them. The one exception: if the user
+            // has deleted the recipes by then, there is nothing to find, and that repeat saves them
+            // again (a completed record would have answered that they are gone). Reported to the
+            // caller, which passes it up to be logged. Any other exception is a bug and propagates.
+            return false;
+        }
     }
 }
 

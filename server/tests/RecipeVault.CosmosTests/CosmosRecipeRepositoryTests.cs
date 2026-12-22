@@ -38,6 +38,27 @@ public sealed class CosmosRecipeRepositoryTests(CosmosEmulatorFixture fixture)
         Assert.Equal(JsonSerializer.Serialize(recipe), JsonSerializer.Serialize(read));
     }
 
+    /// <summary>
+    /// The start-up check's read (<see cref="StoreProbe"/>): it must not pass when the container is
+    /// missing, which a read of one absent recipe reports just like an absent recipe.
+    /// </summary>
+    [Fact]
+    public async Task The_store_probe_passes_on_the_real_container_and_fails_on_a_missing_one()
+    {
+        await new StoreProbe(fixture.Repository()).ReadAsync(None);
+
+        var (client, container) = fixture.OwnClient();
+        using (client)
+        {
+            var missing = client.GetContainer(container.Database.Id, "no-such-container");
+            var probe = new StoreProbe(new Infrastructure.Cosmos.CosmosRecipeRepository(missing, TimeProvider.System));
+
+            var error = await Assert.ThrowsAsync<CosmosException>(() => probe.ReadAsync(None));
+
+            Assert.Equal(System.Net.HttpStatusCode.NotFound, error.StatusCode);
+        }
+    }
+
     [Fact]
     public async Task Upsert_replaces_an_existing_recipe_with_the_same_id()
     {

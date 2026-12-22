@@ -25,7 +25,7 @@ param entraRequiredScope string = 'recipes.access'
 @description('App Service plan SKU for the API. F1 (Free) by default; B1 or higher enables Always On and health checks.')
 param appServiceSkuName string = 'F1'
 
-@description('Deploy Log Analytics + Application Insights (with a small daily ingestion cap), an availability test on GET /api/health and alert rules for it and for server errors. Off by default to keep the app at $0: the test and alert rules are billed (check current Azure pricing), and without them an outage is not alerted.')
+@description('Deploy Log Analytics + Application Insights (with a small daily ingestion cap), an availability test on GET /api/health and alert rules for it and for server errors. Off by default to keep the app at $0: the test and alert rules are billed (check current Azure pricing), and without them the only outage alert is .github/workflows/keep-warm.yml, which is free and best-effort, so it can be hours late (it also tries to keep the app loaded).')
 param enableMonitoring bool = false
 
 @secure()

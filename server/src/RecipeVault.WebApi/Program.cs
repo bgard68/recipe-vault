@@ -30,6 +30,7 @@ builder.Services.AddRecipeVaultCors(builder.Configuration, builder.Environment);
 builder.Services.AddRecipeVaultTelemetry(builder.Configuration, credential);
 builder.Services.AddRecipeVaultRateLimiting();
 builder.Services.AddRecipeVaultCompression();
+builder.Services.AddRecipeVaultStoreCheck();
 
 // Errors use the API's own { "error": "..." } shape; ProblemDetails is deliberately not registered.
 builder.Services.ConfigureHttpJsonOptions(json =>

@@ -12,6 +12,8 @@ name: CI
 #     on main, and only for the part the push changed: the `changes` job runs
 #     scripts/deploy-targets.py (tested first by scripts/test_deploy_targets.py), the one home of
 #     the rule "docs deploy nothing; API changes deploy only the API; web changes only the web".
+#   - When a push changes both parts, the API deploys first and the web app only after that
+#     deploy succeeded, so the site never goes live ahead of the API it needs.
 #   - "What changed" is measured from the commit of the last successful push run of this
 #     workflow on main, not from the previous commit. So a push whose run failed or was
 #     superseded while queued (see concurrency below) is still deployed by the next green run.
@@ -233,8 +235,9 @@ jobs:
 
   cosmos:
     name: API Cosmos DB tests (emulator, ${{ matrix.suite.name }})
-    # Gates the API deploy only; the web deploy does not wait for it (the website does not use
-    # this code).
+    # Gates the API deploy only (the website does not use this code). A web-only change deploys
+    # even when this fails, but only once this has finished: deploy-web waits for deploy-api,
+    # which waits for this.
     runs-on: ubuntu-latest
     # Five batches, each waiting for a fresh emulator to boot (about 1-2 minutes each).
     timeout-minutes: 40
@@ -302,7 +305,7 @@ jobs:
       # Every emulator test, in batches, each batch against a freshly started emulator: one long
       # run crashes the emulator itself (see the script). The script starts the emulator (pinned
       # by digest there) with the key generated above, prints its log and state for any failed
-      # batch, and fails if any batch fails or a named batch runs no tests. In the blocking check,
+      # batch, and fails if any batch fails or runs no tests. In the blocking check,
       # a batch whose only failures come from an emulator fault (a dropped connection, a thrown
       # 408 timeout, or a crash that Docker reports) runs once more first.
       - name: Test (Cosmos DB emulator, in batches)
@@ -422,9 +425,22 @@ jobs:
 
   deploy-web:
     name: Deploy web
-    # Not cosmos: the website does not use the API's data-access code.
-    needs: [changes, frontend, api, e2e]
-    if: needs.changes.outputs.web == 'true'
+    # After the API: when both changed, the site goes live only once the API it was built against
+    # is live and healthy, and not at all if that deploy failed or was skipped by a failed check.
+    # When the API did not change, deploy-api is skipped and the site deploys without it, even if
+    # cosmos failed: the website does not use the API's data-access code.
+    # A skipped or failed `needs` job skips this one unless `if` has a status function, hence
+    # !cancelled(). That also turns off the implied "every needed job succeeded", so each
+    # required result is spelled out.
+    needs: [changes, frontend, api, e2e, deploy-api]
+    if: >-
+      ${{ !cancelled()
+      && needs.changes.outputs.web == 'true'
+      && needs.changes.result == 'success'
+      && needs.frontend.result == 'success'
+      && needs.api.result == 'success'
+      && needs.e2e.result == 'success'
+      && (needs.deploy-api.result == 'success' || needs.changes.outputs.api != 'true') }}
     # actions:read: its stale-deploy guard lists this workflow's successful runs (read only).
     permissions:
       contents: read

@@ -119,7 +119,11 @@ export function SecurityModal({
             </div>
           )}
 
-          {errorMessage && <div className="form-error">{errorMessage}</div>}
+          {errorMessage && (
+            <div className="form-error" role="alert">
+              {errorMessage}
+            </div>
+          )}
 
           <section className="security-card">
             <div className="section-heading">

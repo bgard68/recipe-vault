@@ -2,8 +2,10 @@ import { useRef, useState } from 'react';
 import type { VersionedRecipe } from '../api/recipesApi';
 import { errorMessage, isAlreadyGone, isPreconditionFailed, reportError } from '../utils/errors';
 import type { Recipe, RecipeInput } from '../types/recipe';
+import { withSavedFirst } from '../utils/recipeList';
 import {
   DEFAULT_RECIPE_API,
+  finishKeyedCreate,
   removeDeletedElsewhere,
   showLatest,
   type RecipeMutationContext,
@@ -88,12 +90,15 @@ export function useRecipeSave(ctx: RecipeMutationContext) {
   const createWork =
     (input: RecipeInput): SaveWork =>
     async (isCurrent) => {
-      const created = await api.createRecipe(input, storageMode, () => submissionKey.keyFor(input));
-      // Saved: the next new recipe is a new action, even with the same content.
-      submissionKey.reset();
-      if (!isCurrent()) return false;
+      const created = await finishKeyedCreate(
+        () => api.createRecipe(input, storageMode, () => submissionKey.keyFor(input)),
+        submissionKey.reset,
+        isCurrent
+      );
+      if (!created) return false;
       versions.set(created.recipe.id, created.etag);
-      setRecipes((prev) => [created.recipe, ...prev]);
+      // A repeated save can answer with a recipe that a reload has already listed.
+      setRecipes((prev) => withSavedFirst(prev, [created.recipe]));
       notify('Recipe saved');
       return true;
     };
@@ -173,5 +178,16 @@ export function useRecipeSave(ctx: RecipeMutationContext) {
   /** Closes the conflict dialog and returns to the form with the edits, unsaved. */
   const dismissConflict = () => setConflict(null);
 
-  return { saving, startEditing, handleSave, conflict, resolving, keepMyChanges, loadTheirVersion, dismissConflict };
+  return {
+    saving,
+    startEditing,
+    handleSave,
+    conflict,
+    resolving,
+    keepMyChanges,
+    loadTheirVersion,
+    dismissConflict,
+    /** After "delete all my recipes": saving the same new recipe again is a new action. */
+    forgetSubmission: submissionKey.reset,
+  };
 }

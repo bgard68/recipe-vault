@@ -73,10 +73,11 @@ Clean Architecture, enforced by tests (`LayerDependencyTests`, `ApplicationPortA
 
 The web project never touches the Cosmos DB SDK, and Infrastructure never touches ASP.NET Core.
 The web project also never uses the Application's store interfaces (`IRecipeRepository`,
-`IIdempotencyStore`, `ISampleRecipeSource`) directly, only `RecipeService` and
-`IdempotentRecipeService`, so no endpoint can skip validation, the per-user cap, the version
-checks or the Idempotency-Key protocol. A create and an import run through one flow in each
-service (`RecipeAddition`), so the two cannot drift apart.
+`IIdempotencyStore`, `ISampleRecipeSource`) directly, only its services: `RecipeService`,
+`IdempotentRecipeService`, `RecipePageService` (the paged list) and `UserDataService` (delete all
+my data). So no endpoint can skip validation, the per-user cap, the version
+checks or the Idempotency-Key protocol. A create and an import run through one flow in both
+`RecipeService` and `IdempotentRecipeService` (`RecipeAddition`), so the two cannot drift apart.
 
 **Choosing the store:** if `Cosmos:Endpoint` is set, the API uses Cosmos DB through
 `DefaultAzureCredential`; otherwise the local JSON file. Both pass the same contract tests. See
@@ -115,13 +116,35 @@ rather than cancelling, because a cancelled request may already have reached the
 narrows the race but cannot close it: a write the app gave up on (a timeout, or a 409 "still
 saving") is no longer waited for and can still land after the delete, and its recipe then shows
 up on the next load. A favorite or rating change is not waited for; if its recipe is gone, the
-usual 404 handling removes it.
+usual 404 handling removes it. The delete also waits for a list load that is still running, and
+when it succeeds it cancels any load started meanwhile, so an older list cannot bring the deleted
+recipes back on screen.
+
+**While the list loads,** New Recipe, Import, Restore samples and Export are disabled: a load that
+read the list before a new recipe was saved would take that recipe off the screen, and an export
+would be incomplete. Export stays disabled after a failed load too, until one succeeds. After a
+failed load, "Try again" waits for any save, duplicate, import or restore still running.
+
+**Importing a backup.** The API saves at most 100 recipes from one import and refuses a body over
+1 MiB, so the web app splits a backup into chunks that fit both limits (`src/utils/importPlan.ts`)
+and sends them one after another (`src/hooks/useImportExport.ts`). Each chunk is all or nothing;
+the file as a whole is not. A chunk refused with 413 is sent again as two halves, and a recipe too
+large even alone is named in the final message. Any other failure that outlasts the retries stops
+the import, and the message says how many recipes were imported. Sign-out aborts the import, but
+chunks already saved stay saved. Two limits remain:
+
+- The idempotency keys are only in the page's memory. Importing the same, unchanged file again after
+  a failure adds nothing twice, but after a page reload, or once the file has been edited, it can
+  duplicate recipes already saved. When the file needs a correction, the message says which recipes
+  to take out first (see [RESTORE.md](RESTORE.md)).
+- The 1,000-recipe cap still applies. The chunk that would pass it is refused, and the import stops
+  there.
 
 ## API
 
 | Method | Route | Does |
 | --- | --- | --- |
-| GET | `/api/health` | Health check (anonymous) |
+| GET | `/api/health` | Health check (anonymous); the `X-Store-Check` and `X-Build` headers are described below |
 | GET | `/api/auth/status` | Whether sign-in is configured (anonymous) |
 | GET | `/api/auth/me` | The signed-in user |
 | GET | `/api/recipes` | List, with `q`, `category` and `favorite` filters, and each recipe's ETag; paged with `limit` and `continuation` (below). `q` follows the app's search box: `#tag` and `#"two words"` keep recipes with that exact tag (all of them, if several), and the rest is one phrase matched in the title, description, tags and ingredients (`RecipeSearch`). `q` over 200 characters, or `category` over 100, is a 400 (`RecipeListEndpoint`) |
@@ -137,6 +160,24 @@ Every route except the first two requires sign-in, by a fallback policy, so a ne
 protected unless it opts out. Errors are `{ "error": "..." }`. Every `/api` response is
 `Cache-Control: no-store`. JSON responses are compressed with Brotli or gzip when the caller's
 `Accept-Encoding` allows, at the fastest level to spare F1's CPU quota (`CompressionSetup.cs`).
+
+**Health.** `/api/health` answers 200 with `"status": "ok"` whenever the API is up. Two headers say
+more:
+
+- `X-Store-Check`: whether the API has reached its store since it started. A check in the background
+  makes up to four quick attempts (17 seconds if each fails at once, 77 at worst), and the header is
+  `pending` until one gets an answer (`ok`) or all have failed (`failed`). After `failed` it asks
+  again every 60 seconds until the store answers, then reports `ok`. The first answer ends the
+  check, so `ok` does not show a later outage. Health requests never read the store. A long outage
+  logs one error and, when the store answers, one information line (`StartupStoreCheck.cs`).
+- `X-Build`: the commit SHA the API was built from, or `unknown` when the build was not given one
+  (`BuildInfo.cs`).
+
+**Request bodies.** A create, update, import or samples restore must be sent as JSON
+(`application/json` or a `+json` type), or it is a 415; an anonymous caller gets the 401 first. A
+body that is not valid JSON is a 400, and so is one with text that is not valid Unicode (half of a
+surrogate pair, or bytes that are not UTF-8). A body over its size limit is a 413, and so is an
+update whose recipe would be over 1.8 MB as stored; see [DATABASE.md](DATABASE.md#limits).
 
 **Paging the list.** Without `limit`, `GET /api/recipes` returns every matching recipe, as it
 always has, with `"continuationToken": null`. With `limit` (a whole number from 1 to 200) it
@@ -169,8 +210,11 @@ A request can reach the server and its reply still be lost. Retrying a create or
 then not save it twice.
 
 1. The web app sends an `Idempotency-Key` (16-64 characters) with every create, duplicate and
-   import. It keeps one key per form input: a retry, or a second click on the same input, sends
-   the same key; a success starts a new one.
+   import request. A retry, or a second click on the same input, sends the same key. A new
+   recipe's key and a duplicate's key are kept until the recipe is saved; an import has one key
+   per chunk, kept until the whole file is in. After "Delete all my recipes" every key is
+   forgotten, so saving the same content again is a new action. Keys are only in the page's
+   memory, so a reload loses them.
 2. The API claims the key by writing an idempotency record **create-only**. Cosmos DB lets only
    one writer create it; the other gets a conflict.
 3. What a repeat gets back depends on the record:
@@ -216,9 +260,11 @@ the count passes 100 RU.
 **Local file store.** A lock per file serialises each read-modify-write, and every write goes to a
 temporary file that then replaces the real one.
 
-**In the web app.** A save, a quick update, a duplicate or a restore cannot be started twice
-while it runs. Each list load carries a sequence number, and each session a generation counter,
-so a slow reply that arrives after a newer one, or after sign-out, is dropped rather than shown.
+**In the web app.** A save, a quick update, a duplicate, an import or a restore cannot be started
+twice while it runs. Edit waits for a quick update (favorite or rating) of the same recipe, so the
+form opens on the version that update saved and is not refused because of the user's own click. Each
+list load carries a sequence number, and each session a generation counter, so a slow reply that
+arrives after a newer one, or after sign-out, is dropped rather than shown.
 
 ## Cancellation and timeouts
 
@@ -231,6 +277,10 @@ deliberately ignore cancellation, because finishing them is what keeps the data 
 - Marking a claim completed after the save succeeded, so a hang-up does not leave it pending.
 
 If even those fail, a pending claim counts as abandoned after 60 seconds and can be taken over.
+When the store is too busy or unavailable to mark the claim completed, the recipes are already
+saved, so the request still answers with them and the API logs a warning. A repeat with the same
+key gets 409 until the 60 seconds are up, then a replay of the saved result. The one exception: if
+the user has deleted the saved recipes by then, that repeat saves them again.
 
 **Web app.**
 
@@ -241,22 +291,30 @@ If even those fail, a pending claim counts as abandoned after 60 seconds and can
 | Waiting for a sleeping API | 90 seconds, checked every 2-15 seconds | `src/api/apiWakeup.ts` |
 | Sign-in pop-up | 5 minutes | `src/api/authEntra.ts` |
 
+The sign-in screen does not wait for the API. Loading the page sends one health check in the
+background, which starts waking a sleeping API while the user signs in. If the API is still asleep
+when the Microsoft pop-up finishes, the web app waits then, up to the 90 seconds above, and says
+so; if it does not answer, sign-in stops with a message.
+
 After a timeout or a dropped connection, the web app retries only requests that are safe to
 repeat: `GET`, `PUT` and `DELETE` (by HTTP method; edits and deletes also carry `If-Match`), and
 creates and imports that carry an idempotency key. A 502, 503 or 504 is retried on the same
-terms. A 429 is retried for any request, because on this API a throttled request did no work: the
-rate limiter runs before the endpoint, and a throttled import or restore is one batch that saved
-nothing. A 500 is never retried. Loading the recipe list is cancelled (request and retry waits)
-when a newer load starts, on sign-out and when the list goes away; other requests are not
-cancelled, and a stale reply is dropped by sequence number instead. A 404 on a resent `DELETE`
-counts as our own earlier delete only if an earlier attempt could have reached the endpoint (no
-answer, or a 502/503/504); after only 429s the recipe was deleted elsewhere, and the user is told.
+terms. A 429 is retried for any request, because on this API resending one cannot apply it twice.
+Usually it did no work: the rate limiter runs before the endpoint, and a throttled write saved
+nothing. Delete-all can answer 429 after doing work, because it can stop part-way; it is safe to
+resend, and the resend deletes what is left. A 500 is never retried. Loading the recipe list is
+cancelled (request and retry waits) when a newer load starts, when delete-all succeeds,
+on sign-out and when the list goes away. An import is cancelled the same way when the session
+changes or the app closes. Other requests are not cancelled; a reply for an earlier
+session is dropped instead. A 404 on a resent `DELETE` counts as our own earlier delete only if an
+earlier attempt could have reached the endpoint (no answer, or a 502/503/504); after only 429s
+the recipe was deleted elsewhere, and the user is told.
 
 ## Failures and retries
 
 | Store says | API returns | Web app does |
 | --- | --- | --- |
-| Throttled (429) | 429 with `Retry-After` (after one SDK retry of at most 5 s) | Waits `Retry-After` and retries; if the server asks for more than 10 s, gives up and shows the error |
+| Throttled (429) | 429 with `Retry-After` (after one SDK retry of at most 5 s) | Waits `Retry-After` and retries; if the server asks for more than 10 s (60 s for an import, the length of the rate-limit window), gives up and shows the error |
 | Timeout or unavailable | 503 | Retries with capped, jittered backoff, if safe to repeat |
 | Anything else | 500, logged | Shows the error; no retry |
 
@@ -268,6 +326,19 @@ more than one address would. A request needs budget left under both; anonymous r
 held to the address limit alone. Both answer with the same JSON 429 and `Retry-After`, and the
 user id is only an in-memory counter key, never logged. Settings: `RateLimiting:PermitsPerMinute`,
 `ImportsPerMinute`, `UserPermitsPerMinute`, `UserImportsPerMinute` (`RateLimitingSetup.cs`).
+
+One user can also have at most 4 recipe lists (`GET /api/recipes`, paged or not) running at the
+same moment (`RateLimiting:UserConcurrentLists`), because a list without `limit` holds every recipe
+the user has in memory. One more gets the same JSON 429, with `Retry-After: 1`. The web app loads
+its pages one after another, so it uses one per open tab.
+
+Updates (`PUT /api/recipes/{id}`) have a cap of the same kind: at most 16 running at once per user
+(`RateLimiting:UserConcurrentUpdates`), because each can hold a body of up to 1 MiB in memory. One
+more gets the same 429 before its body is read, and the web app sends it again after a second. A
+tab has at most one form save and one favorite or rating change per recipe in flight, so reaching
+16 takes a run of quick clicks on many recipes while the store is slow. A body's buffer starts at
+16 KiB and grows as bytes arrive, so a request that has sent little holds little
+(`JsonBodyReader.cs`).
 
 The client address is the rightmost `X-Forwarded-For` entry, the one App Service's front end
 appends. An IPv4 client is counted per address; an IPv6 client per /64 prefix, because one host
@@ -282,6 +353,9 @@ the second means something reached the app around the front end and could forge 
 - **Identity** comes only from an Entra access token whose signature, issuer, audience, lifetime
   and `recipes.access` scope check out. The user id is the token's `oid` claim (or `sub`); a token
   with neither is refused. No header a caller can set is trusted.
+- **Token renewal and sign-out:** if a renewal pop-up comes back with a different account, the web
+  app refuses its token, does not send the request and tells the user. If signing out of Microsoft
+  fails, the sign-in screen says that the Microsoft account may still be signed in on this browser.
 - **Isolation:** every query and read is scoped to the signed-in user's partition, so one user
   cannot reach another's recipes.
 - **No secrets:** Cosmos DB keys are disabled; the API uses its managed identity; deploys use
@@ -346,17 +420,21 @@ to rotate.
 
 | Change | Runs |
 | --- | --- |
-| API code (`server/`, not tests or docs) | CI once; its Deploy API job runs after the checks pass |
-| Web code (`src/`, `public/`, build files) | CI once; its Deploy web job runs after the checks pass, then smoke-checks the live site |
-| Tests, `e2e/`, `ci.yml` | CI; nothing deploys |
+| API code (`server/`, not tests or docs) | CI once, CodeQL and secret scan; CI's Deploy API job runs after its checks pass |
+| Web code (`src/`, `public/`, build files) | CI once, CodeQL and secret scan; CI's Deploy web job runs after its checks pass (and after Deploy API, if the API changed too), then smoke-checks the live site |
+| Tests, `e2e/`, `ci.yml` | CI, CodeQL and secret scan (`ci.yml` also runs actionlint); nothing deploys |
 | Docs, `LICENSE`, `.gitignore` | Secret scan only |
-| Bicep templates, `infra/bicepconfig.json` | Bicep lint and secret scan (lint fails on any warning) |
+| Bicep templates, `infra/bicepconfig.json` | Bicep lint and secret scan (lint fails on any warning, or if a pinned Cosmos DB value changed: no default expiry, partition key `/userId`, 1,000 RU/s cap) |
+| `infra/cosmos-indexing-policy.json` | CI, Bicep lint and secret scan; nothing deploys |
 | PowerShell scripts, local-only config, `dependabot.yml` | Secret scan only (nothing builds or tests them) |
 | `scripts/*.sh`, `scripts/*.py` | CI and secret scan (CodeQL does not scan them) |
-| `deploy-api.yml` / `deploy-web.yml` | CI, CodeQL and secret scan; that deploy runs after CI's checks |
-| Another workflow | CodeQL and secret scan (`bicep-lint.yml` also runs itself) |
+| `deploy-api.yml` / `deploy-web.yml` | CI, CodeQL, actionlint and secret scan; that deploy runs after CI's checks |
+| Another workflow | CodeQL, actionlint and secret scan (`bicep-lint.yml` also runs itself) |
 
 CI is the only workflow that deploys, so a push runs the checks once, never once per deploy.
+When a push changes both parts, the web app deploys only after the API deploy succeeds, so the site
+never goes live ahead of the API it needs. When only the web app changed, it still waits for the
+Cosmos DB job to finish, but deploys even if that job failed.
 `scripts/deploy-targets.py` decides which part a push deploys, counting changes from the last
 successful CI push run on `main`. Right before deploying, each deploy fails if a newer commit has
 already passed CI on `main` (`scripts/deploy-guard.py`), so re-running an older run cannot put

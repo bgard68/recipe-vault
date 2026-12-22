@@ -103,9 +103,17 @@ export async function httpDeleteRecipe(id: string, ifMatch: string | undefined):
   }
 }
 
-export async function httpImportRecipes(inputs: RecipeInput[], idempotencyKey: string): Promise<VersionedRecipes> {
+/** The signal aborts the request in flight and any wait between retries; its reason is thrown. */
+export async function httpImportRecipes(
+  inputs: RecipeInput[],
+  idempotencyKey: string,
+  signal?: AbortSignal
+): Promise<VersionedRecipes> {
   const { url, init, options } = importRecipesRequest(API_BASE_URL, inputs, idempotencyKey);
-  const result = await fetchJson<{ importedCount: number; recipes: Recipe[]; etags?: unknown }>(url, init, options);
+  const result = await fetchJson<{ importedCount: number; recipes: Recipe[]; etags?: unknown }>(url, init, {
+    ...options,
+    signal,
+  });
   return { recipes: result.recipes, etags: parseEtagMap(result.etags) };
 }
 

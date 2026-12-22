@@ -3,6 +3,8 @@ import type { Recipe } from '../types/recipe';
 
 interface RecipeDetailHeaderProps {
   recipe: Recipe;
+  /** See RecipeDetailModal. */
+  editDisabled?: boolean;
   onClose: () => void;
   onEdit: (recipe: Recipe) => void;
   onDuplicate: (recipe: Recipe) => void;
@@ -12,6 +14,7 @@ interface RecipeDetailHeaderProps {
 /** The recipe view's top bar: category and difficulty, then favorite, print, copy, edit, close. */
 export function RecipeDetailHeader({
   recipe,
+  editDisabled = false,
   onClose,
   onEdit,
   onDuplicate,
@@ -57,6 +60,7 @@ export function RecipeDetailHeader({
           type="button"
           className="icon-btn"
           onClick={() => onEdit(recipe)}
+          disabled={editDisabled}
           title="Edit recipe"
           aria-label="Edit recipe"
         >

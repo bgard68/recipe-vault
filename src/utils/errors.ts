@@ -98,7 +98,10 @@ export function isKeyedSaveStillRunning(err: unknown): boolean {
   return err instanceof ApiError && err.status === 409;
 }
 
-/** Shown for duplicate and import when isKeyedSaveStillRunning is true. Promises nothing. */
+/**
+ * Shown for a duplicate when isKeyedSaveStillRunning is true. Promises nothing. An import says
+ * IMPORT_STILL_SAVING instead (importMessage.ts), and the recipe form the message below.
+ */
 export const STILL_SAVING_MESSAGE = 'Still saving - refresh in a few seconds to check.';
 
 /**

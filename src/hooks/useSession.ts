@@ -36,6 +36,9 @@ const SIGN_IN_ACTIONS: SignInActions = {
   isSignInTimedOut,
 };
 
+const SIGN_OUT_INCOMPLETE_MESSAGE =
+  'You are signed out of RecipeVault, but signing out of Microsoft did not finish. Your Microsoft account may still be signed in on this browser.';
+
 /**
  * The sign-in state: the start-up check, sign-in, sign-out, the storage mode the backend
  * reports, and the alert shown on the sign-in screen. Also owns the session generation that
@@ -76,7 +79,7 @@ export function useSession({ notify }: UseSessionOptions) {
     initializeAuth()
       .then((res) => {
         if (!active) return;
-        setStorageMode(res.storage);
+        if (res.storage) setStorageMode(res.storage);
         changeSession(res.session);
         setAuthReady(true);
       })
@@ -102,13 +105,16 @@ export function useSession({ notify }: UseSessionOptions) {
   // anything still in flight for it is discarded.
   const endSession = async () => {
     changeSession(null);
+    const isStillSignedOut = captureSession();
     try {
       await signOut();
     } catch (err) {
       // The local session is already cleared above; tell the user the Entra sign-out
-      // itself did not complete, so they know their Microsoft session may still be open.
+      // itself did not complete, so they know their Microsoft session may still be open. The
+      // sign-in screen is showing by now, so it goes in that screen's alert (a toast is only
+      // drawn while signed in). Once somebody has signed in again it is out of date.
       reportError('Sign out', err);
-      notify(errorMessage(err, 'Could not finish signing out of Microsoft Entra'));
+      if (isStillSignedOut()) setAlertMessage(SIGN_OUT_INCOMPLETE_MESSAGE);
     }
   };
 

@@ -61,7 +61,8 @@ compromised account: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 > **Cost:** Static Web Apps Free, Entra External ID (up to 50k MAU), Cosmos DB free tier (1,000
 > RU/s and 25 GB) and App Service F1 are **\$0/month**. Monitoring is off by default to keep it
-> that way, which means outages are not alerted. Turned on, it costs roughly **\$3-4/month**
+> that way, which means no Azure alerts: the only outage alert is the free, best-effort
+> `keep-warm.yml` check, which can be hours late. Turned on, it costs roughly **\$3-4/month**
 > (*approximate, from memory: check current Azure pricing*). Set a **\$1.00 budget alert** in
 > Azure Cost Management. Details: [docs/setup.md](docs/setup.md#cost).
 
@@ -77,7 +78,7 @@ compromised account: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 - **`infra/main.bicep`**: **no `listKeys()` calls** and **no secret parameters**; enforces
   `disableLocalAuth: true` on Cosmos DB and Application Insights.
 - **Browser storage**: tokens are **never** stored in `localStorage` or `sessionStorage`.
-- **The repository**: gitleaks scans every push and pull request.
+- **The repository**: gitleaks scans every push to `main` and every pull request to it.
 
 ## Quick start
 
@@ -110,7 +111,6 @@ Azure host: there the API will not start without `Cosmos:Endpoint`.
 ```
 recipe-vault/
 ├── src/                     React SPA: api/, hooks/, components/, utils/, types/, data/
-├── public/                  Static assets
 ├── index.html, redirect.html  Vite entry points (redirect.html is the page MSAL's sign-in pop-up returns to)
 ├── server/
 │   ├── src/
@@ -127,13 +127,13 @@ recipe-vault/
 ├── infra/                   Bicep: Azure resources and the External ID tenant
 ├── scripts/                 Setup and provisioning scripts, the Cosmos DB test batch runner
 ├── docs/                    Documentation
-└── .github/workflows/       CI, deploys, CodeQL, secret scan, Bicep lint, soak, keep-warm
+└── .github/workflows/       CI, deploys, CodeQL, secret scan, dependency review, actionlint, Bicep lint, soak, keep-warm
 ```
 
 ## Testing
 
-Five suites: API unit tests, API tests over HTTP, Cosmos DB emulator tests, web tests and
-Playwright end-to-end tests. Architecture tests enforce the server's layers, the web app's layers, no silent
+Eight suites: API unit tests, API tests over HTTP, Cosmos DB emulator tests, web tests,
+Playwright end-to-end tests and three for the CI scripts. Architecture tests enforce the server's layers, the web app's layers, no silent
 `catch`, and no HTML-injection sinks. Counts, commands and CI gates:
 [docs/TESTING.md](docs/TESTING.md).
 
@@ -154,7 +154,8 @@ stores and where, the deploy workflows, troubleshooting, the manual steps, cost 
 
 A push to `main` runs CI once and deploys only what changed: API code deploys the API, web code
 deploys the web app, and documentation runs neither. A deploy runs only after CI's checks pass
-for that commit; the web deploy then smoke-checks the live site.
+for that commit; when both parts changed, the web app deploys only after the API deploy succeeds.
+The web deploy then smoke-checks the live site.
 
 ## Documentation
 

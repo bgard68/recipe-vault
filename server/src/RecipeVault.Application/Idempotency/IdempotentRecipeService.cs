@@ -3,8 +3,13 @@ using RecipeVault.Domain.Recipes;
 
 namespace RecipeVault.Application.Idempotency;
 
-/// <summary>A keyed write's result, and whether it is a replay of an earlier attempt's result.</summary>
-public sealed record IdempotentOutcome<T>(RecipeResult<T> Result, bool Replayed);
+/// <summary>
+/// A keyed write's result, and whether it is a replay of an earlier attempt's result.
+/// <see cref="KeyLeftPending"/>: the recipes are saved, but the store could not take the write that
+/// marks the key completed. The result stands; the flag is there for the web layer to log, since
+/// this layer has no logger.
+/// </summary>
+public sealed record IdempotentOutcome<T>(RecipeResult<T> Result, bool Replayed, bool KeyLeftPending = false);
 
 /// <summary>
 /// Create and import with an <c>Idempotency-Key</c>, after the IETF draft "The Idempotency-Key
@@ -107,15 +112,17 @@ public sealed class IdempotentRecipeService(IRecipeRepository repository, IIdemp
             return new(RecipeResult<T>.LimitReached(RecipeLimit.LimitReachedMessage), Replayed: false);
         }
 
-        await _claims.CompleteAsync(claim, CreatedStatus, ids);
+        // The recipes are saved from here on, so a store too busy to complete the record does not
+        // fail the request (IdempotencyKeyClaims.CompleteAsync).
+        var keyLeftPending = !await _claims.CompleteAsync(claim, CreatedStatus, ids);
         if (write.Saved is not { } written)
         {
             // An earlier attempt saved these recipes (atomically: all of them) and died before
             // completing the record.
-            return await replay(request.UserId, ids, cancellationToken);
+            return await replay(request.UserId, ids, cancellationToken) with { KeyLeftPending = keyLeftPending };
         }
 
-        return new(addition.Answer(written), Replayed: false);
+        return new(addition.Answer(written), Replayed: false, keyLeftPending);
     }
 
     /// <summary>

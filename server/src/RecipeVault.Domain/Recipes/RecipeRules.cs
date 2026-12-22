@@ -29,7 +29,7 @@ public static class RecipeRules
 
     /// <summary>
     /// Longest notes. Larger than the other text fields because an import may carry one recipe
-    /// larger than the 64 KiB single-recipe body (pinned by BodyLimitTests, whose import has
+    /// larger than the 64 KiB body of a create (pinned by BodyLimitTests, whose import has
     /// 100 KiB of notes).
     /// </summary>
     public const int MaxNotesLength = 100 * 1024;

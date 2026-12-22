@@ -9,6 +9,11 @@ interface RecipeGridProps {
   recipes: Recipe[];
   /** How many recipes the user has before filtering, to tell "none yet" from "none match". */
   totalCount: number;
+  /**
+   * A save, import or restore started after the failed load is still running. "Try again" waits
+   * for it: a load that read the list before it was saved would take its recipes off the screen.
+   */
+  writesInFlight: boolean;
   onRetry: () => void;
   onAddFirst: () => void;
   onClearFilters: () => void;
@@ -22,6 +27,7 @@ export function RecipeGrid({
   loadError,
   recipes,
   totalCount,
+  writesInFlight,
   onRetry,
   onAddFirst,
   onClearFilters,
@@ -44,7 +50,7 @@ export function RecipeGrid({
         <ChefHat size={40} />
         <h3>Couldn't load your recipes</h3>
         <p>{loadError}</p>
-        <button type="button" className="btn btn-primary" onClick={onRetry}>
+        <button type="button" className="btn btn-primary" onClick={onRetry} disabled={writesInFlight}>
           <RotateCcw size={16} /> Try again
         </button>
       </div>

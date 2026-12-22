@@ -297,6 +297,22 @@ public abstract class RecipeRepositoryContract
         Assert.True(await Store.SeedSamplesOnceAsync(user, [], None));
     }
 
+    /// <summary>
+    /// An update's body may be 1 MiB, and text that is 3 bytes a character there is 6 as stored:
+    /// 340,000 of them pass Cosmos DB's 2 MB item limit. Refused before it is sent, as a batch is.
+    /// </summary>
+    [Fact]
+    public async Task An_update_too_large_to_store_is_refused_and_the_recipe_is_unchanged()
+    {
+        var user = NewUser("too-large-update");
+        var saved = await Store.UpsertAsync(Make(user, "r-1"), None);
+
+        await Assert.ThrowsAsync<RecipeTooLargeException>(
+            () => Store.ReplaceAsync(saved.Recipe with { Notes = new string('\u6599', 340_000) }, saved.Version, None));
+
+        Assert.Equal(saved.Version, (await Store.GetForUpdateAsync(user, "r-1", None))!.Version);
+    }
+
     [Fact]
     public async Task The_stores_own_records_are_unreachable_by_every_recipe_operation()
     {

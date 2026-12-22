@@ -148,6 +148,28 @@ public sealed class CosmosStoreFailuresTests
         Assert.IsType<CosmosFailureTranslatingIdempotencyStore>(services.GetRequiredService<IIdempotencyStore>());
     }
 
+    /// <summary>
+    /// The paged list and both erasers have Cosmos implementations of their own. Were one left on
+    /// the local store's path, the page would still answer (over the whole list) and the erasers
+    /// would fail only when first used. Resolving makes no request, so no emulator is needed.
+    /// </summary>
+    [Fact]
+    public void The_app_registers_the_Cosmos_paging_and_erasers()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Cosmos:Endpoint"] = "https://localhost:8081" })
+            .Build();
+        using var services = new ServiceCollection()
+            .AddSingleton<IConfiguration>(configuration)
+            .AddSingleton(TimeProvider.System)
+            .AddInfrastructure(Path.Combine(Path.GetTempPath(), "rv-unused-" + Guid.NewGuid().ToString("N"), "recipes.json"))
+            .BuildServiceProvider();
+
+        Assert.IsType<CosmosRecipePages>(services.GetRequiredService<IRecipePageReader>());
+        Assert.IsType<CosmosUserDataEraser>(services.GetRequiredService<IRecipeEraser>());
+        Assert.IsType<CosmosUserDataEraser>(services.GetRequiredService<IIdempotencyEraser>());
+    }
+
     private sealed class FailingIdempotencyStore(Exception failure) : IIdempotencyStore
     {
         public Task<string?> TryCreateAsync(IdempotencyRecord record, CancellationToken cancellationToken) => throw failure;

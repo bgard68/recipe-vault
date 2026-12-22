@@ -12,6 +12,13 @@ interface AppHeaderProps {
   storageMode: StorageMode;
   theme: 'light' | 'dark';
   importing: boolean;
+  /**
+   * The recipe list is loading. New, Import and Restore wait for it: a load that read the list
+   * before such a write was saved would then take the new recipe off the screen.
+   */
+  listLoading: boolean;
+  /** The last list load failed, so what is on screen is not the user's whole list. */
+  listFailed: boolean;
   fileInputRef: RefObject<HTMLInputElement | null>;
   onExport: () => void;
   onImportFile: (e: ChangeEvent<HTMLInputElement>) => void;
@@ -26,6 +33,8 @@ export function AppHeader({
   storageMode,
   theme,
   importing,
+  listLoading,
+  listFailed,
   fileInputRef,
   onExport,
   onImportFile,
@@ -56,7 +65,10 @@ export function AppHeader({
             type="button"
             className="icon-btn"
             onClick={onExport}
-            title="Export recipes as JSON"
+            // Only a list that has loaded is a backup: exporting before that, or after a failed
+            // load, saved an empty or outdated file that looked like a good one.
+            disabled={listLoading || listFailed}
+            title={listLoading || listFailed ? 'Export is available once your recipes have loaded' : 'Export recipes as JSON'}
             aria-label="Export recipes"
           >
             <Download size={18} />
@@ -65,7 +77,7 @@ export function AppHeader({
             type="button"
             className="icon-btn"
             onClick={() => fileInputRef.current?.click()}
-            disabled={importing}
+            disabled={importing || listLoading}
             title={importing ? 'Importing recipes…' : 'Import recipes from JSON'}
             aria-label="Import recipes"
           >
@@ -75,6 +87,7 @@ export function AppHeader({
             type="button"
             className="icon-btn"
             onClick={onRestoreSamples}
+            disabled={listLoading}
             title="Restore sample recipes"
             aria-label="Restore sample recipes"
           >
@@ -82,10 +95,13 @@ export function AppHeader({
           </button>
           <input
             name="importFile"
+            aria-label="Recipe JSON file to import"
             ref={fileInputRef}
             type="file"
             accept="application/json"
             className="sr-only"
+            // Hidden from sight only: the keyboard still reaches it, so it follows the button.
+            disabled={importing || listLoading}
             onChange={onImportFile}
           />
           <button
@@ -118,7 +134,7 @@ export function AppHeader({
             <LogOut size={18} />
           </button>
 
-          <button type="button" className="btn btn-primary" onClick={onNewRecipe}>
+          <button type="button" className="btn btn-primary" onClick={onNewRecipe} disabled={listLoading}>
             <Plus size={18} />
             New Recipe
           </button>

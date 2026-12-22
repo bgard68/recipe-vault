@@ -66,11 +66,15 @@ jobs:
       # Windows and ARM native runtimes, UseAppHost=false the native launcher (App Service starts
       # the app with `dotnet RecipeVault.WebApi.dll`), and DebugType=none the .pdb symbol files.
       # Measured locally: 52 files / 29 MB instead of 69 files / 46 MB.
+      # SourceRevisionId stamps this commit into the assembly: the SDK appends it to
+      # InformationalVersion ("1.0.0+<sha>"). The API reports it as X-Build on /api/health, which
+      # the health check below compares with this commit.
       - name: Publish (Release, linux-x64)
         run: >-
           dotnet publish server/src/RecipeVault.WebApi -c Release
           -r linux-x64 --self-contained false
           -p:UseAppHost=false -p:DebugType=none
+          -p:SourceRevisionId=${{ github.sha }}
           -o "${{ runner.temp }}/publish" --nologo
 
       - name: Audit the publish output
@@ -122,8 +126,13 @@ jobs:
           app-name: ${{ env.APP_NAME }}
           package: ${{ runner.temp }}/publish
 
-      # Fails the job unless the deployed app answers 200 on its health route. Retries cover the
-      # cold start after a deployment (F1 has no Always On).
+      # Fails the job unless the health route answers 200 from THIS build (X-Build is this commit,
+      # so the old build still answering does not count) and that build has reached its database
+      # (X-Store-Check: ok; "pending" means its first attempts are still running, "failed" that none
+      # has got an answer yet). It keeps asking for a fixed time, however fast the answers come, to
+      # cover the cold start after a deployment (F1 has no Always On), the switch from the old build
+      # and the database check: "failed" is not final, since the API asks its database again every
+      # minute (StartupStoreCheck.cs). The error names what the last try lacked.
       - name: Health check
         run: |
           # Ask Azure for the real hostname rather than assuming <app>.azurewebsites.net (newer
@@ -134,11 +143,49 @@ jobs:
           host=$(az webapp show --name "$APP_NAME" --resource-group "$rg" --query defaultHostName -o tsv)
           test -n "$host" || { echo "::error::No defaultHostName for web app '${APP_NAME}'"; exit 1; }
           url="https://${host}/api/health"
-          for i in $(seq 1 20); do
-            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$url") || code="curl-error-$?"
-            if [ "$code" = "200" ]; then echo "healthy ($url)"; exit 0; fi
-            echo "  $code (attempt $i/20)"
-            sleep 6
+          headers="$(mktemp)"
+          # The value of one response header, or nothing. Only plain characters are kept, since the
+          # value is printed in the log.
+          header() {
+            awk -v name="$1:" 'tolower($1) == tolower(name) { value = $2 } END { print value }' "$headers" \
+              | tr -cd '[:alnum:]._+-'
+          }
+          # Five minutes in all, each request at most 20 s and never past the end. The job's own
+          # limit (timeout-minutes) leaves room for it. A test in StartupStoreCheckTests.cs reads
+          # limit_seconds and fails if it gets too short for the API's database check.
+          limit_seconds=300
+          pause_seconds=6
+          deadline=$((SECONDS + limit_seconds))
+          attempt=0
+          while true; do
+            attempt=$((attempt + 1))
+            request_seconds=$((deadline - SECONDS))
+            if [ "$request_seconds" -gt 20 ]; then request_seconds=20; fi
+            code=$(curl -s -o /dev/null -D "$headers" -w '%{http_code}' --max-time "$request_seconds" "$url") || code="curl-error-$?"
+            if [ "$code" != "200" ]; then
+              problem="did not return 200 (last answer: $code)"
+            else
+              build="$(header X-Build)"
+              store="$(header X-Store-Check)"
+              if [ -z "$build" ]; then
+                problem="answered 200 without an X-Build header, so the build that answered is unknown (an older build?)"
+              elif [ "$build" != "$GITHUB_SHA" ]; then
+                problem="is still answered by another build ($build), not this commit ($GITHUB_SHA)"
+              else
+                case "$store" in
+                  ok) echo "healthy: this build is live and reaches its database ($url)"; exit 0 ;;
+                  failed) problem="is answered by this build, but it cannot reach its database (X-Store-Check: failed)" ;;
+                  pending) problem="is answered by this build, but its database check has not finished (X-Store-Check: pending)" ;;
+                  '') problem="is answered by this build, but without an X-Store-Check header, so its database is unchecked" ;;
+                  *) problem="is answered by this build, but with an unknown X-Store-Check value ($store)" ;;
+                esac
+              fi
+            fi
+            elapsed=$((limit_seconds - deadline + SECONDS))
+            echo "  attempt $attempt, ${elapsed}s of ${limit_seconds}s: $problem"
+            # Stop when a pause would leave no time for another request (--max-time 0 is no limit).
+            if [ $((SECONDS + pause_seconds)) -ge "$deadline" ]; then break; fi
+            sleep "$pause_seconds"
           done
-          echo "::error::$url did not return 200"
+          echo "::error::After $attempt attempts in ${elapsed}s, $url $problem"
           exit 1

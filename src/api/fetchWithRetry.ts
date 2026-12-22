@@ -22,6 +22,11 @@ export interface RetryRequestOptions {
    * API_ATTEMPT_TIMEOUT_MS by default.
    */
   attemptTimeoutMs?: number;
+  /**
+   * The longest Retry-After this call waits out; MAX_RETRY_AFTER_MS when unset. An import raises
+   * it, because its own rate limit asks for up to a minute (see importRecipesRequest).
+   */
+  maxRetryAfterMs?: number;
   /** Called with the 1-based attempt number just before each attempt is sent. */
   onAttempt?: (attempt: number) => void;
   /** Called when a failed attempt is about to be resent, with what happened to it. */
@@ -125,7 +130,13 @@ export async function fetchWithRetry(
     if (!mayRetry(attempt, { status: response.status, networkError: false })) {
       return response;
     }
-    const delay = retryDelayMs({ attempt, retryAfterHeader: response.headers.get('Retry-After'), random, now });
+    const delay = retryDelayMs({
+      attempt,
+      retryAfterHeader: response.headers.get('Retry-After'),
+      random,
+      now,
+      maxRetryAfterMs: options.maxRetryAfterMs,
+    });
     // The server asked for a longer wait than the app will sit through: surface the error now.
     if (delay === null) return response;
     // Release the discarded response's connection before waiting. cancel() rejects only when the

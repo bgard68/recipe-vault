@@ -25,6 +25,16 @@ interface UseDeleteAllDataOptions {
    * with "keep mine", a duplicate, an import or a samples restore). The delete waits for it.
    */
   writesInFlight: boolean;
+  /**
+   * True while the recipe list is loading. The delete waits for that too: a load that read the
+   * recipes before the delete would show them again after it.
+   */
+  listLoading?: boolean;
+  /**
+   * Called once every recipe is gone, before the success message: the app drops a list load that
+   * started meanwhile, and the idempotency keys of saves it may have repeated.
+   */
+  onDeleted?: () => void;
   /** Replaceable for tests; production deletes through the API client. */
   deleteAll?: typeof deleteAllMyData;
 }
@@ -51,6 +61,8 @@ export function useDeleteAllData({
   versions,
   reloadRecipes,
   writesInFlight,
+  listLoading = false,
+  onDeleted,
   deleteAll = deleteAllMyData,
 }: UseDeleteAllDataOptions) {
   const [showDeleteAll, setShowDeleteAll] = useState(false);
@@ -87,7 +99,7 @@ export function useDeleteAllData({
   // rating changes are not waited for: they only change a recipe, and one that is gone gets a
   // 404, which removes it from the list and says it was deleted elsewhere.
   const handleDeleteAll = async (typed: string) => {
-    if (typed !== DELETE_ALL_CONFIRMATION || inFlight.current || writesInFlight) return;
+    if (typed !== DELETE_ALL_CONFIRMATION || inFlight.current || writesInFlight || listLoading) return;
     inFlight.current = true;
     let isCurrent = () => false;
     try {
@@ -96,6 +108,7 @@ export function useDeleteAllData({
       setDeleteAllError(null);
       const { deletedCount } = await deleteAll(storageMode);
       if (!isCurrent()) return;
+      onDeleted?.();
       versions.clear();
       setRecipes([]);
       setSelectedRecipe(null);
@@ -121,6 +134,7 @@ export function useDeleteAllData({
     deletingAll,
     deleteAllError,
     waitingForWrites: writesInFlight,
+    waitingForLoad: listLoading,
     openDeleteAll,
     closeDeleteAll,
     handleDeleteAll,

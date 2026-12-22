@@ -52,11 +52,43 @@ function getRequestScopes(): string[] {
   return ['openid', 'profile', 'email'];
 }
 
-let msalInstance: PublicClientApplication | null = null;
-let initPromise: Promise<PublicClientApplication> | null = null;
+/** The part of MSAL's client this module uses. */
+export type MsalClient = Pick<
+  PublicClientApplication,
+  | 'initialize'
+  | 'getAllAccounts'
+  | 'setActiveAccount'
+  | 'acquireTokenSilent'
+  | 'acquireTokenPopup'
+  | 'loginPopup'
+  | 'logoutPopup'
+>;
+
+const createRealMsalClient = (config: Configuration): MsalClient => new PublicClientApplication(config);
+
+let createMsalClient = createRealMsalClient;
+let msalInstance: MsalClient | null = null;
+let initPromise: Promise<MsalClient> | null = null;
 let activeAccount: AccountInfo | null = null;
 
-async function getMsal(): Promise<PublicClientApplication> {
+/**
+ * Test seam only: builds the MSAL client with `create`, so a test can check the configuration
+ * and script Microsoft's answers. Starts with nobody signed in, as a page load does. Returns a
+ * function that puts the real client back. Production code never calls this.
+ */
+export function replaceMsalClientForTests(create: (config: Configuration) => MsalClient): () => void {
+  const use = (factory: typeof create) => {
+    createMsalClient = factory;
+    msalInstance = null;
+    initPromise = null;
+    activeAccount = null;
+    setCurrentSession(null);
+  };
+  use(create);
+  return () => use(createRealMsalClient);
+}
+
+async function getMsal(): Promise<MsalClient> {
   if (msalInstance) return msalInstance;
   if (initPromise) return initPromise;
 
@@ -88,7 +120,7 @@ async function getMsal(): Promise<PublicClientApplication> {
   };
 
   initPromise = (async () => {
-    const pca = new PublicClientApplication(config);
+    const pca = createMsalClient(config);
     await pca.initialize();
     msalInstance = pca;
     return pca;
@@ -195,39 +227,68 @@ export async function signInWithEntra(onWaiting?: () => void): Promise<AuthSessi
 
 /**
  * Returns a fresh Bearer JWT from Microsoft Entra External ID.
- * MSAL automatically rotates tokens silently using its PKCE refresh flow.
+ * MSAL automatically rotates tokens silently using its PKCE refresh flow. Throws, rather than
+ * returning a token, when the user signed out meanwhile or the renewal pop-up comes back with a
+ * different account.
  */
 export async function getApiBearerToken(forceRefresh = false): Promise<string | null> {
   if (!isEntraFrontendConfigured || !activeAccount) return null;
 
+  // The account this request is for: the user can sign out, and somebody else sign in, during
+  // any of the waits below.
+  const requestAccount = activeAccount;
   const pca = await getMsal();
+  const renewed = await acquireToken(pca, requestAccount, forceRefresh);
+  if (!renewed) return null;
+
+  assertStillSignedIn(requestAccount);
+  // MSAL returns whichever account the user picked in the pop-up, not necessarily the one asked
+  // for. Another account's token must not be used or recorded: the request, and every later one,
+  // would act on that account's recipes. Thrown, not null, so the request is never sent and the
+  // caller shows the reason.
+  if (renewed.account.homeAccountId !== requestAccount.homeAccountId) {
+    throw new Error(
+      'That is not the Microsoft account you are signed in with. Try again with the same account, or sign out first to switch accounts.'
+    );
+  }
+  return recordTokenResult(renewed.account, renewed);
+}
+
+/**
+ * Throws when `account` is no longer the one signed in: its token must not be used for, or
+ * recorded in, whatever session there is now.
+ */
+function assertStillSignedIn(account: AccountInfo): void {
+  if (activeAccount?.homeAccountId === account.homeAccountId) return;
+  throw new Error('You signed out before this finished, so it was stopped. Sign in and try again.');
+}
+
+/** A token result for the account, silently or else through a pop-up; null when MSAL gave none. */
+async function acquireToken(
+  pca: MsalClient,
+  account: AccountInfo,
+  forceRefresh: boolean
+): Promise<AuthenticationResult | null> {
   try {
-    const result = await pca.acquireTokenSilent({
-      account: activeAccount,
-      scopes: getRequestScopes(),
-      forceRefresh,
-    });
-    return recordTokenResult(activeAccount, result);
+    return await pca.acquireTokenSilent({ account, scopes: getRequestScopes(), forceRefresh });
   } catch (err) {
     // acquireTokenSilent throws an MSAL AuthError. InteractionRequiredAuthError means the
     // session needs the user again: a pop-up sign-in is tried, and its token is used. Any
     // other AuthError (network, cache, or a blocked or closed pop-up) returns null, so the
     // request goes out without a token and the API's 401 is what the user sees. A non-MSAL
-    // error is a bug (for example in buildSessionFromResult) and is rethrown.
+    // error is a bug and is rethrown.
     if (!(err instanceof AuthError)) throw err;
     if (!(err instanceof InteractionRequiredAuthError)) return null;
-    try {
-      const result = await pca.acquireTokenPopup({
-        account: activeAccount,
-        scopes: getRequestScopes(),
-      });
-      return recordTokenResult(result.account, result);
-    } catch (popupErr) {
-      // acquireTokenPopup throws an AuthError when the pop-up is blocked, closed or fails;
-      // the request then goes out without a token, as above. Anything else is rethrown.
-      if (!(popupErr instanceof AuthError)) throw popupErr;
-      return null;
-    }
+  }
+  // Nobody wants a pop-up for an account that signed out meanwhile.
+  assertStillSignedIn(account);
+  try {
+    return await pca.acquireTokenPopup({ account, scopes: getRequestScopes() });
+  } catch (popupErr) {
+    // acquireTokenPopup throws an AuthError when the pop-up is blocked, closed or fails;
+    // the request then goes out without a token, as above. Anything else is rethrown.
+    if (!(popupErr instanceof AuthError)) throw popupErr;
+    return null;
   }
 }
 

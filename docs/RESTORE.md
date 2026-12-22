@@ -154,7 +154,8 @@ Faster, but the app then runs on a billed account with no delete lock, outside w
    `--help` before running*).
 2. Set `Cosmos__Endpoint` on the web app to the restored account's document endpoint, for
    example with `az webapp config appsettings set`. Changing an app setting restarts the app.
-3. Check `/api/health` and sign in.
+3. Check that `/api/health` answers with the header `X-Store-Check: ok` (the API reached the
+   restored database when it restarted), and sign in.
 
 **Re-running provisioning switches it back.** `infra/main.bicep` sets `Cosmos__Endpoint` to
 the account it deploys (the original one), so the next `provision-azure.ps1` or `setup-all.ps1`
@@ -199,27 +200,45 @@ Any signed-in user can keep their own backup, with no Azure access:
 
 - **Export** (the download button in the header, "Export recipes as JSON") saves the recipes
   loaded in the app to `recipe-vault-backup-<YYYY-MM-DD>.json`, a JSON array of recipes
-  (`src/hooks/useImportExport.ts`). Sample recipes are included.
+  (`src/hooks/useImportExport.ts`). Sample recipes are included. The button works only once the
+  list has loaded.
 - **Import** ("Import recipes from JSON") reads a JSON array of recipes, or an object with a
   `recipes` array, and adds them to the signed-in user's account. Import **adds**: it does not
   replace or merge, and every recipe gets a new id, so importing a file whose recipes are still
-  there makes duplicates.
+  there makes duplicates. The one exception is an import that stopped part-way: importing the same
+  file again, **unchanged** and before reloading the page, adds only what is missing. After a
+  reload, or with a changed file, it can add the recipes already saved again. When the file has to
+  be corrected, first [take out what was imported](#when-an-import-stops-part-way).
 
 Limits that apply to an import (`docs/DATABASE.md`, [Limits](DATABASE.md#limits)):
 
-- At most **100 recipes per file**; extra entries are ignored. Split a larger backup into files
-  of 100 or fewer.
-- At most **1 MiB** per import request and about 1.8 MB per batch.
+- At most **100 recipes** and **1 MiB** per import request, and about 1.8 MB per batch. The web app
+  splits a larger backup into several requests, so the file itself does not need splitting. A
+  recipe too large to import even alone is left out and named.
 - At most **1,000 recipes per user** in total.
-- Entries with no title are skipped. Any other invalid entry refuses the **whole** import, and
-  the message names it, for example `Recipe 3: sourceUrl must be an http(s) URL.`
-  (`RecipeDrafts.cs`).
+- Entries with no title are skipped. Any other invalid entry stops the import: its whole request
+  (up to 100 recipes) is refused and later ones are not sent, but earlier ones stay saved. The
+  message names the entry by its place in the file, for example
+  `Recipe 3: sourceUrl must be an http(s) URL.` (`RecipeDrafts.cs`, `src/utils/importMessage.ts`).
 
 About links: a new recipe's links must be absolute `https` (`RecipeLink.cs`), and an import
 makes new recipes. The web app leaves out any `http` link from the backup before it sends it,
 and says how many it left out (`withoutHttpLinks` in `src/utils/format.ts`). Any other scheme
-(not http or https) is refused and fails the whole import with the message above, so such a
+(not http or https) is refused and stops the import with the message above, so such a
 link must be fixed or removed in the file first.
+
+### When an import stops part-way
+
+What to do depends on whether the file has to change (`src/utils/importMessage.ts`):
+
+| The message says | Do this |
+| --- | --- |
+| "import it again unchanged" (the service failed, not the file) | Import the same file again, before reloading the page. Nothing is added twice. |
+| An entry was refused, for example `Recipe 205: ...` | Take the recipes already imported out of the file, correct the entry, and import what is left. Recipes are imported in file order, so those are all the ones before the recipe the message names ("all those before Recipe 201"), except any it lists as too large. |
+| Some recipes are too large, and the others are in | Put only the too large ones, made smaller, in a new file. Importing the same file again would add the others again. |
+| "may be saved already" | The service did not confirm those recipes. Check the list in the app for them before importing a corrected file. |
+
+"Recipe 201" is the 201st entry of the file's array, entries without a title included.
 
 ## Restore one user from an exported file
 
@@ -235,13 +254,15 @@ link must be fixed or removed in the file first.
    reads only the recipe's own input fields from each entry (`RecipeInputMapper.cs`) and saves
    under the signed-in user (`RecipeDrafts.ForImport`). Imported recipes get new ids and new
    created and updated times.
-2. **Check the file.** It should be a JSON array of recipes, 100 or fewer per file, under 1 MiB.
-   Split it if not.
+2. **Check the file.** It should be a JSON array of recipes. It does not need splitting: the web
+   app sends a large file in several requests.
 3. **Clear what it replaces, if needed.** Import adds, so if the broken recipes are still in the
    account, the user deletes them first (or keeps both and tidies up afterwards). Mind the
    1,000-recipe cap.
 4. **The user signs in and imports.** Header > Import > pick the file. The app shows
-   "Imported N recipes". An import has to be done by the user themself: it always saves under
-   whoever is signed in.
+   "Imported N recipes", or how many were not imported, why, and
+   [what to do next](#when-an-import-stops-part-way). A large file can pause for up to a
+   minute at a time for the rate limit; keep the page open. An import has to be done by the user
+   themself: it always saves under whoever is signed in.
 5. **Check** the count and a few recipes, then delete the file if it came from the restored
    account, and delete the restored account once nothing else needs it.

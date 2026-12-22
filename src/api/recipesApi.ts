@@ -88,13 +88,20 @@ export async function deleteRecipe(id: string, mode: StorageMode, ifMatch?: stri
   else await httpDeleteRecipe(id, ifMatch);
 }
 
-/** Imports a backup. getIdempotencyKey works as for createRecipe. */
+/**
+ * Imports recipes in one request, all or nothing. The API reads only the first 100 of a request,
+ * so a backup is split first (importPlan.ts). getIdempotencyKey works as for createRecipe, the
+ * signal as for loadRecipes.
+ */
 export async function importRecipes(
   inputs: RecipeInput[],
   mode: StorageMode,
-  getIdempotencyKey: () => string
+  getIdempotencyKey: () => string,
+  signal?: AbortSignal
 ): Promise<VersionedRecipes> {
-  return mode === 'browser-local' ? localImportRecipes(inputs) : await httpImportRecipes(inputs, getIdempotencyKey());
+  return mode === 'browser-local'
+    ? localImportRecipes(inputs)
+    : await httpImportRecipes(inputs, getIdempotencyKey(), signal);
 }
 
 /**

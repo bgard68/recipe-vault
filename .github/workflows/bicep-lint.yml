@@ -10,6 +10,8 @@ name: Bicep lint
 # no-loc-expr-outside-params) from warning to error; and any remaining warning, such as a
 # compiler (BCP) warning, which the lint step below turns into a failure. The linter rules that
 # are off by default (for example use-recent-api-versions, which needs the network) stay off.
+# It also fails if the Cosmos DB container's default TTL or partition key, or the account's
+# throughput cap, is not the pinned value.
 #
 # Only when a template or its linter config can change: infra/** (bicepconfig.json included)
 # or this file. ci.yml and codeql.yml skip the templates (nothing there is C# or TypeScript), so
@@ -51,12 +53,56 @@ jobs:
         run: az bicep install --version v0.50.24
 
       # Build fails on any error, linter findings included (infra/bicepconfig.json makes them
-      # errors). The modules are built through main.bicep. The ARM JSON output is not needed,
-      # only the diagnostics.
+      # errors). The modules are built through main.bicep. main.bicep's ARM JSON is kept for the
+      # next step; for entra-tenant.bicep only the diagnostics matter.
       - name: Build the templates
         run: |
-          az bicep build --file infra/main.bicep --stdout > /dev/null
+          az bicep build --file infra/main.bicep --outfile "$RUNNER_TEMP/main.json"
           az bicep build --file infra/entra-tenant.bicep --stdout > /dev/null
+
+      # Three Cosmos DB values that compile and lint fine when wrong, but would lose data
+      # protection or money: the default TTL (a positive one deletes every recipe that old), the
+      # partition key (each user's recipes live under their own userId) and the account's throughput
+      # cap (above 1,000 RU/s the free tier ends). Checked in the compiled JSON, so it is what a
+      # deployment would send. Changing one on purpose means changing it here too.
+      - name: Check the pinned Cosmos DB settings
+        shell: python
+        run: |
+          import json
+          import os
+          import sys
+
+          ACCOUNT = "Microsoft.DocumentDB/databaseAccounts"
+          CONTAINER = "Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers"
+          PINNED = [
+              (ACCOUNT, ("capacity", "totalThroughputLimit"), 1000),
+              (CONTAINER, ("resource", "defaultTtl"), -1),
+              (CONTAINER, ("resource", "partitionKey", "paths"), ["/userId"]),
+          ]
+
+          with open(os.path.join(os.environ["RUNNER_TEMP"], "main.json"), encoding="utf-8") as template:
+              resources = json.load(template)["resources"]
+          # A list, or an object keyed by symbolic name when Bicep emits language version 2.0.
+          if isinstance(resources, dict):
+              resources = list(resources.values())
+
+          failed = False
+          for kind, path, wanted in PINNED:
+              name = f"{kind} {'.'.join(path)}"
+              found = [r for r in resources if r["type"] == kind]
+              if not found:
+                  print(f"::error file=infra/main.bicep::No {kind} resource, so {'.'.join(path)} cannot be checked")
+                  failed = True
+              for resource in found:
+                  value = resource["properties"]
+                  for key in path:
+                      value = value.get(key) if isinstance(value, dict) else None
+                  if value == wanted:
+                      print(f"{name} = {json.dumps(value)}")
+                  else:
+                      print(f"::error file=infra/main.bicep::{name} is {json.dumps(value)}, must be {json.dumps(wanted)}")
+                      failed = True
+          sys.exit(1 if failed else 0)
 
       # Lint fails on any error; a diagnostic still at warning level (a compiler BCP warning, or
       # a rule bicepconfig.json does not raise) fails it here too. Bicep prints diagnostics as

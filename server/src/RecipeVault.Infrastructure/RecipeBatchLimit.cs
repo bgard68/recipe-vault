@@ -35,7 +35,29 @@ public static class RecipeBatchLimit
             throw new RecipeBatchTooLargeException(size, MaxBatchBytes);
         }
     }
+
+    /// <summary>
+    /// Throws <see cref="RecipeTooLargeException"/> when one recipe of <paramref name="serializedBytes"/>
+    /// (as the stores write it) is over <see cref="MaxBatchBytes"/>. For an update: its request body
+    /// may be as large as an import's, and escaping can take that past Cosmos DB's 2 MB item limit,
+    /// which would otherwise surface as an unexpected error. The same bound as a batch, so any
+    /// recipe an import could save can also be saved again.
+    /// </summary>
+    public static void EnsureRecipeFits(long serializedBytes)
+    {
+        if (serializedBytes > MaxBatchBytes)
+        {
+            throw new RecipeTooLargeException(serializedBytes, MaxBatchBytes);
+        }
+    }
 }
+
+/// <summary>
+/// One recipe too large to store (<see cref="RecipeBatchLimit.EnsureRecipeFits"/>). Nothing was
+/// written. The HTTP layer answers it with 413. The message holds sizes only, never recipe content.
+/// </summary>
+public sealed class RecipeTooLargeException(long size, int limit)
+    : InvalidOperationException($"The recipe is {size} bytes, over the {limit}-byte limit; nothing was saved.");
 
 /// <summary>
 /// A batch of recipes too large to save in one all-or-nothing step (<see cref="RecipeBatchLimit"/>).

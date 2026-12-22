@@ -62,8 +62,11 @@ public sealed class LocalFileRecipeRepository(string filePath) : IRecipeReposito
             return recipe is null ? null : new VersionedRecipe(recipe, RecipeContentVersion.Of(recipe));
         }, cancellationToken);
 
-    public Task<ReplaceOutcome> ReplaceAsync(Recipe recipe, string version, CancellationToken cancellationToken) =>
-        LockedAsync(async ct =>
+    public Task<ReplaceOutcome> ReplaceAsync(Recipe recipe, string version, CancellationToken cancellationToken)
+    {
+        // The same size limit as the Cosmos store, so both accept the same edits.
+        RecipeBatchLimit.EnsureRecipeFits(RecipeBatchLimit.SerializedBytes([recipe]));
+        return LockedAsync(async ct =>
         {
             var all = await ReadAllAsync(ct);
             var index = all.FindIndex(r => r.UserId == recipe.UserId && r.Id == recipe.Id);
@@ -81,6 +84,7 @@ public sealed class LocalFileRecipeRepository(string filePath) : IRecipeReposito
             await WriteAllAsync(all, ct);
             return ReplaceOutcome.Replaced(recipe, RecipeContentVersion.Of(recipe));
         }, cancellationToken);
+    }
 
     public Task<IReadOnlyList<VersionedRecipe>> AddRangeAsync(string userId, IReadOnlyList<Recipe> recipes, CancellationToken cancellationToken)
     {

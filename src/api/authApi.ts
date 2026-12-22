@@ -2,6 +2,8 @@
 // chooses between Entra sign-in (authEntra.ts) and local preview (authLocalPreview.ts), using the
 // backend probe (authBackendProbe.ts). Components never import this; they go through useSession.
 import type { AuthSessionState, StorageMode } from '../types/recipe';
+import { reportError } from '../utils/errors';
+import { API_PROBE_TIMEOUT_MS } from './apiWakeup';
 import { probeBackendStorage, probeUntilAvailable } from './authBackendProbe';
 import {
   findSignedInAccount,
@@ -23,14 +25,32 @@ export {
 export { enterLocalPreview } from './authLocalPreview';
 export { getCurrentSession } from './authSessionStore';
 
+/**
+ * Starts waking a sleeping API while the user signs in. Its answer is not used: signInWithEntra
+ * checks the API again, waits for it, and stops with a message if it stays down.
+ */
+async function wakeApiInBackground(): Promise<void> {
+  try {
+    await probeBackendStorage(API_PROBE_TIMEOUT_MS);
+  } catch (err) {
+    // probeBackendStorage already turns "no API", "not yet" and a bad answer into a result, so
+    // only a bug throws here. It must not block or fail the sign-in screen, which does not
+    // depend on this check, so it goes to the console for a developer and no further.
+    reportError('Wake the recipe service', err);
+  }
+}
+
+/** `storage` is null when it is not known yet: signing in with Entra finds it out. */
 export async function initializeAuth(): Promise<{
   session: AuthSessionState | null;
-  storage: StorageMode;
+  storage: StorageMode | null;
 }> {
   if (isEntraFrontendConfigured) {
     const account = await findSignedInAccount();
     if (!account) {
-      return { session: null, storage: (await probeBackendStorage()).storage };
+      // Not awaited, so the sign-in screen shows at once; it handles its own errors.
+      void wakeApiInBackground();
+      return { session: null, storage: null };
     }
 
     // A signed-in user's recipes live behind the API, so falling back to browser-only storage

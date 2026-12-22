@@ -2,6 +2,7 @@ import type { Dispatch, SetStateAction } from 'react';
 import { createRecipe, deleteRecipe, getRecipe, updateRecipe, type VersionedRecipe } from '../api/recipesApi';
 import type { RecipeVersions } from '../api/recipeVersions';
 import type { Recipe, StorageMode } from '../types/recipe';
+import { isAlreadyGone } from '../utils/errors';
 
 /** The API calls the recipe mutation hooks make. Replaceable so the hooks can be tested. */
 export interface RecipeMutationsApi {
@@ -41,6 +42,32 @@ export function showLatest(ctx: RecipeMutationContext, { recipe, etag }: Version
   ctx.versions.set(recipe.id, etag);
   ctx.setRecipes((prev) => prev.map((r) => (r.id === recipe.id ? recipe : r)));
   ctx.setSelectedRecipe((cur) => (cur?.id === recipe.id ? recipe : cur));
+}
+
+/**
+ * Runs a keyed create to its end and forgets its key, since the next one is a new action. Null
+ * when the session changed meanwhile: the result is then nobody's to see.
+ *
+ * A 404 to a keyed create means an earlier try did save the recipe, and it was deleted since. The
+ * user wants it saved now, so that is a new action: `create` runs once more, with a new key. Any
+ * other error is not saved or not known to be, so it is rethrown and the key is kept.
+ */
+export async function finishKeyedCreate(
+  create: () => Promise<VersionedRecipe>,
+  forgetKey: () => void,
+  isCurrent: () => boolean
+): Promise<VersionedRecipe | null> {
+  let created: VersionedRecipe;
+  try {
+    created = await create();
+  } catch (err) {
+    if (!isAlreadyGone(err)) throw err;
+    forgetKey();
+    if (!isCurrent()) return null;
+    created = await create();
+  }
+  forgetKey();
+  return isCurrent() ? created : null;
 }
 
 /** Takes a recipe out of the list, its version and the detail dialog. */

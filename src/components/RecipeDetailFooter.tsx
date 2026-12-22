@@ -4,13 +4,15 @@ import type { Recipe } from '../types/recipe';
 
 interface RecipeDetailFooterProps {
   recipe: Recipe;
+  /** See RecipeDetailModal. */
+  editDisabled?: boolean;
   onEdit: (recipe: Recipe) => void;
   /** Resolves once the delete has finished, successfully or not (the caller reports errors). */
   onDelete: (recipe: Recipe) => Promise<void>;
 }
 
 /** The recipe view's bottom bar: Delete (asks to confirm first) and Edit. */
-export function RecipeDetailFooter({ recipe, onEdit, onDelete }: RecipeDetailFooterProps) {
+export function RecipeDetailFooter({ recipe, editDisabled = false, onEdit, onDelete }: RecipeDetailFooterProps) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
@@ -68,7 +70,7 @@ export function RecipeDetailFooter({ recipe, onEdit, onDelete }: RecipeDetailFoo
         </button>
       )}
 
-      <button type="button" className="btn btn-primary" onClick={() => onEdit(recipe)}>
+      <button type="button" className="btn btn-primary" onClick={() => onEdit(recipe)} disabled={editDisabled}>
         <Pencil size={16} />
         Edit Recipe
       </button>

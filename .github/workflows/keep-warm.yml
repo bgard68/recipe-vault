@@ -2,7 +2,8 @@ name: Keep API warm
 
 # The SPA is on Static Web Apps (CDN-backed, always warm) but the API is on App Service F1,
 # which has no Always On and unloads the instance after roughly 20 minutes idle. A cold start
-# makes the first request after that slow. This ping keeps the instance loaded.
+# makes the first request after that slow. This ping is a free, best-effort outage alert that can
+# be hours late, and it tries to keep the app loaded; GitHub's schedule guarantees neither.
 #
 # It hits /api/health, the same route the deploy health check uses.
 #
@@ -52,18 +53,27 @@ jobs:
           url="${API_URL%/}/api/health"
           echo "Pinging $url"
           body="$(mktemp)"
-          # Healthy means 200 with "status":"ok" in the body (HealthAndAuthEndpoints.cs). Up to 4
-          # tries, 60 s each, 30 s apart: an F1 cold start answers within that grace. Only an API
-          # that stays down or unhealthy through all of them fails the run, and the failed run
-          # is the alert.
+          headers="$(mktemp)"
+          # Healthy means 200 with "status":"ok" in the body (HealthAndAuthEndpoints.cs), and no
+          # X-Store-Check: failed header, which says the API has not reached its database since it
+          # started (it asks again every minute until it does). A missing header or "pending" (its
+          # first attempts still running) is not a failure. Up to 4 tries, 60 s each, 30 s apart: an
+          # F1 cold start answers within that grace. Only an API that stays down or unhealthy
+          # through all of them fails the run, and the failed run is the alert.
           for i in 1 2 3 4; do
-            code=$(curl -s -o "$body" -w '%{http_code}' --max-time 60 "$url") || code="no response"
-            if [ "$code" = "200" ] && grep -Eq '"status"[[:space:]]*:[[:space:]]*"ok"' "$body"; then
+            code=$(curl -s -o "$body" -D "$headers" -w '%{http_code}' --max-time 60 "$url") || code="no response"
+            if [ "$code" != "200" ]; then
+              problem="HTTP $code - the API looks down"
+            elif ! grep -Eq '"status"[[:space:]]*:[[:space:]]*"ok"' "$body"; then
+              problem="HTTP 200 without status ok - the API looks unhealthy"
+            elif grep -Eiq '^X-Store-Check:[[:space:]]*failed[[:space:]]*$' "$headers"; then
+              problem="the API is up but cannot reach its database (X-Store-Check: failed)"
+            else
               echo "Warm and healthy (attempt $i)."
               exit 0
             fi
-            echo "  attempt $i/4: HTTP $code, not healthy yet"
+            echo "  attempt $i/4: $problem"
             [ "$i" -lt 4 ] && sleep 30
           done
-          echo "::error::$url was not healthy (200 with status ok) after 4 attempts over about 4 minutes - the API looks down."
+          echo "::error::$url was not healthy after 4 attempts over about 4 minutes: $problem."
           exit 1

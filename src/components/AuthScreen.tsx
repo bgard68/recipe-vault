@@ -69,7 +69,11 @@ export function AuthScreen({
           </div>
         )}
 
-        {error && <div className="form-error">{error}</div>}
+        {error && (
+          <div className="form-error" role="alert">
+            {error}
+          </div>
+        )}
 
         {signIn.entraConfigured ? (
           <div className="auth-form">

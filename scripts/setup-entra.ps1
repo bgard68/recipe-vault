@@ -37,9 +37,19 @@
     Display name of the app registration. Default: RecipeVault.
 
 .PARAMETER RedirectUri
-    Extra site addresses, besides http://localhost:5173. Each one is registered as
+    Site addresses that may sign users in. Each one is registered as
     <address>/redirect.html, MSAL 5's redirect bridge page. Pass the Static Web App URL
-    after the first deploy.
+    after the first deploy. None is registered by default.
+
+.PARAMETER IncludeLocalhostRedirect
+    Also register http://localhost:5173, the local web dev server, so you can sign in while
+    developing. Off by default: the live site uses this same app registration, and with a
+    localhost address registered, sign-in results can also be sent to whatever listens on that
+    port of the user's own computer.
+
+    Leaving it out does not remove a localhost address that is already registered. The
+    script never removes one by itself, since someone may be using it; it lists what it
+    finds and prints the steps to remove it by hand.
 
 .PARAMETER UserFlowName
     Display name of the user flow. Default: RecipeVault sign-up and sign-in.
@@ -57,6 +67,7 @@
     ./scripts/setup-entra.ps1 -TenantId <external-tenant-id> -WhatIf
     ./scripts/setup-entra.ps1 -TenantId <external-tenant-id> -WriteEnvFile
     ./scripts/setup-entra.ps1 -TenantId <external-tenant-id> -RedirectUri https://<swa-host>
+    ./scripts/setup-entra.ps1 -TenantId <external-tenant-id> -IncludeLocalhostRedirect
 #>
 [CmdletBinding(SupportsShouldProcess)]
 param(
@@ -68,6 +79,8 @@ param(
 
     [ValidatePattern('^(https://[^\s/]+|http://localhost(:\d+)?)/?$')]
     [string[]]$RedirectUri = @(),
+
+    [switch]$IncludeLocalhostRedirect,
 
     [ValidateNotNullOrEmpty()]
     [string]$UserFlowName = 'RecipeVault sign-up and sign-in',
@@ -131,8 +144,10 @@ Write-Ok "external tenant '$($organization.displayName)' ($initialDomain)"
 # --------------------------------------------------------- app registration
 Write-Step "App registration '$AppName'"
 # Each site signs in through its redirect bridge page (redirect.html, MSAL 5). The bare site
-# address was the redirect URI before MSAL 5; it is no longer used, so it is removed.
-$siteOrigins = @($LocalRedirectUri) + $RedirectUri | ForEach-Object { $_.TrimEnd('/') }
+# address was the redirect URI before MSAL 5; it is no longer used, so it is removed for the
+# sites this run was asked to register.
+$siteOrigins = @($RedirectUri | ForEach-Object { $_.TrimEnd('/') })
+if ($IncludeLocalhostRedirect) { $siteOrigins += $LocalRedirectUri }
 $redirects = @($siteOrigins | ForEach-Object { "$_/redirect.html" })
 
 $app = (Invoke-Graph GET "applications?`$filter=displayName eq $(ConvertTo-ODataLiteral $AppName)").value | Select-Object -First 1
@@ -164,7 +179,8 @@ if (-not $app) {
     }
 } else {
     Write-Ok "exists, client id $($app.appId)"
-    $existing = @($app.spa.redirectUris)
+    # Filtered: an app registered without any address yet has none to compare.
+    $existing = @($app.spa.redirectUris | Where-Object { $_ })
     $obsolete = @($existing | Where-Object { $_.TrimEnd('/') -in $siteOrigins })
     $merged = @(@($existing | Where-Object { $_ -and $_ -notin $obsolete }) + $redirects | Sort-Object -Unique)
     $missing = @($merged | Where-Object { $_ -notin $existing })
@@ -173,6 +189,14 @@ if (-not $app) {
         Invoke-Graph PATCH "applications/$($app.id)" @{ spa = @{ redirectUris = $merged } } | Out-Null
         if ($missing.Count -gt 0) { Write-Ok "added redirect URIs: $($missing -join ', ')" }
         if ($obsolete.Count -gt 0) { Write-Ok "removed redirect URIs no longer used: $($obsolete -join ', ')" }
+    }
+    # Never removed here: someone may be signing in through it. Say so, and how to remove it.
+    $localhostLeft = @($merged | Where-Object { $_ -match '^https?://(localhost|127\.0\.0\.1)([:/]|$)' -and $_ -notin $redirects })
+    if ($localhostLeft.Count -gt 0) {
+        Write-Info "already registered and left in place, though this run did not ask for it: $($localhostLeft -join ', ')"
+        Write-Info 'If nobody develops against this app registration, remove it by hand: Microsoft Entra admin'
+        Write-Info "center, in this external tenant > App registrations > '$AppName' > Authentication > Redirect URI"
+        Write-Info 'configuration > Single-page application > delete that address > save. Signing in from it stops working.'
     }
     if (-not ($app.api.oauth2PermissionScopes | Where-Object { $_.value -eq $ScopeName })) {
         throw "The existing app '$AppName' has no '$ScopeName' scope. Add it under Expose an API, " +
@@ -332,6 +356,11 @@ if ($WriteEnvFile) {
 }
 
 Write-Step 'Next'
-Write-Info 'Local sign-in test: restart the web dev server, open http://localhost:5173 and sign up.'
+if ($IncludeLocalhostRedirect) {
+    Write-Info "Local sign-in test: restart the web dev server, open $LocalRedirectUri and sign up."
+} else {
+    Write-Info "Local sign-in test (optional): this run did not register $LocalRedirectUri. To allow it, re-run"
+    Write-Info 'this script with -IncludeLocalhostRedirect; it is added to the same app registration the live site uses.'
+}
 Write-Info 'Azure: sign back in to your subscription (az login), then run ./scripts/provision-azure.ps1'
 Write-Info 'After the first deploy: re-run this script with -RedirectUri <the Static Web App URL>.'

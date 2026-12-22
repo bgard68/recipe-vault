@@ -31,7 +31,14 @@ export function RecipeFormModal({
 }: RecipeFormModalProps) {
   const { details, setField, ingredients, setIngredients, steps, setSteps, fields } =
     useRecipeFormState(initial);
-  const [error, setError] = useState('');
+  // An object, not a string, so that failing again with the same message is a new error and
+  // scrolls into view again. The error is at the top of the scrolling fields and Save is in the
+  // fixed footer, so without this a failed Save on a scrolled form looks like nothing happened.
+  const [error, setError] = useState<{ message: string } | null>(null);
+  const errorRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (error) errorRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [error]);
 
   // Every way out of the form goes through here. While a save is in flight the form stays
   // open, so a failed save can still show its error and a late success cannot close a form
@@ -61,17 +68,17 @@ export function RecipeFormModal({
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (!details.title.trim()) {
-      setError('Please enter a recipe title.');
+      setError({ message: 'Please enter a recipe title.' });
       return;
     }
     const linkError =
       httpLinkError('Photo URL', details.imageUrl, initial?.imageUrl) ??
       httpLinkError('Source URL', details.sourceUrl, initial?.sourceUrl);
     if (linkError) {
-      setError(linkError);
+      setError({ message: linkError });
       return;
     }
-    setError('');
+    setError(null);
 
     try {
       await onSubmit(buildRecipeInput(fields));
@@ -79,7 +86,7 @@ export function RecipeFormModal({
       reportError('Save recipe', err);
       // A new recipe still being saved (409) keeps the form open with a "press Save again"
       // message; Save then resends the same key, so it cannot save twice.
-      setError(formSaveErrorMessage(err, !initial));
+      setError({ message: formSaveErrorMessage(err, !initial) });
     }
   };
 
@@ -118,7 +125,11 @@ export function RecipeFormModal({
         </div>
 
         <div className="form-scroll">
-          {error && <div className="form-error">{error}</div>}
+          {error && (
+            <div ref={errorRef} className="form-error" role="alert">
+              {error.message}
+            </div>
+          )}
 
           <RecipeFormDetailsFields details={details} setField={setField} />
 

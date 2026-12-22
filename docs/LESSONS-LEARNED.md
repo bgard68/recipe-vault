@@ -92,8 +92,10 @@ guessing.
 - **Root cause:** App Service F1 unloads an idle app, and waking it takes a minute or more; the
   web app gave up after about 30 seconds.
 - **Fix:** the web app keeps checking for up to 90 seconds and tells the user the service is
-  waking up (`d4803d3`; `src/api/apiWakeup.ts`).
-- **Prevention:** the `apiWakeup` tests. `keep-warm.yml` is scheduled to ping the API every 15
+  waking up (`d4803d3`; `src/api/apiWakeup.ts`). Later, the sign-in screen stopped waiting for the
+  API: it shows at once, a background health check starts waking the API, and any long wait comes
+  after the Microsoft pop-up (`src/api/authApi.ts`).
+- **Prevention:** the `apiWakeup`, `useSession` and `authEntra` tests. `keep-warm.yml` is scheduled to ping the API every 15
   minutes (re-enabled 21 December 2026, mainly as an outage alert), but GitHub's best-effort
   schedule has run it hours apart, longer than F1's idle unload, so it does not prevent cold
   starts (see
@@ -117,7 +119,8 @@ guessing.
 - **Fix:** throttling maps to 429 with `Retry-After`, outages and timeouts to 503 (`07c3dfc`,
   `3a4d179`); the SDK retries a 429 once instead of nine times, so the user is not left
   waiting (`71912d1`); the web app retries with capped, jittered backoff and honours
-  `Retry-After` up to 10 seconds (`658eec4`; `src/api/retryPolicy.ts`).
+  `Retry-After` up to 10 seconds (`658eec4`; `src/api/retryPolicy.ts`), or up to 60 seconds for
+  an import.
 - **Prevention:** API tests for each mapping; `retryPolicy` tests on mock timers.
 
 ### 9. Sample recipes failed to seed on a timeout
@@ -151,8 +154,12 @@ guessing.
   `Idempotent-Replayed`, a reused key with a different body gets 422, and one still in
   progress gets 409 (`30a0e89`). The web app keeps one key per form input, reuses it on every
   retry and on a second click of the same input, and starts a new key after a success
-  (`8193d70`).
-- **Prevention:** `CosmosIdempotencyTests` against the emulator; `idempotency` web tests.
+  (`8193d70`). Later, a duplicate and each chunk of an import got the same: the key is kept until
+  the copy, or the whole file, is saved (`src/hooks/useSubmissionKeys.ts`). A create or import
+  whose recipes were saved now answers with them even if the store is then too busy to mark the
+  key completed; before, it answered 429 or 503 (`IdempotencyKeyClaims.cs`).
+- **Prevention:** `CosmosIdempotencyTests` against the emulator; `KeyLeftPendingTests` over HTTP;
+  `idempotency`, `duplicateKeys` and `importInChunks` web tests.
 
 ### 12. Unbounded storage per user
 
@@ -197,7 +204,8 @@ guessing.
 - **Found by:** not recorded in the commit.
 - **Fix:** CI generates a fresh random key each run and masks it in the log (`ace260c`).
   Locally, you make your own throwaway key ([setup](setup.md#run-the-cosmos-db-tests)).
-- **Prevention:** nothing to store, so nothing to leak; gitleaks scans every push.
+- **Prevention:** nothing to store, so nothing to leak; gitleaks scans every push to
+  `main` and every pull request to it.
 
 ### 16. The Cosmos DB emulator crashed under one long run
 
@@ -279,7 +287,7 @@ guessing.
   the test logger rejects `=`; the runner then ran nothing.
 - **Fix:** every character in a log file name other than a letter or digit becomes `+`
   (`6112be2`).
-- **Prevention:** the script fails any named batch that runs zero tests, which is how the run
+- **Prevention:** the script fails any batch that runs zero tests, which is how the run
   showed the problem instead of passing.
 
 ### 21. A web test that Node could cancel
@@ -361,7 +369,8 @@ guessing.
 - **Root cause:** the deploy workflows had path filters (`bb76c02`), but CI's own triggers were
   never checked against the same rule when workflows changed.
 - **Fix:** CI skips changes that touch only Markdown, `docs/`, `LICENSE` or `.gitignore`
-  (`2d32671`). The secret scan still runs on every push.
+  (`2d32671`). The secret scan still runs on every push to `main` and every pull request
+  to it.
 - **It happened again:** a commit that changed docs, a Bicep comment and two PowerShell messages
   ran full CI and CodeQL, because "docs" had been read narrowly. CI and CodeQL now also skip
   `infra/`, the PowerShell scripts, local-only config and (for CI) the other workflows, and
@@ -423,13 +432,14 @@ problem was found.
 - Anything from a request is sanitised before it is logged.
 - Every edit and delete is conditional (`If-Match`, 412). Every create and import is idempotent
   (`Idempotency-Key`).
-- Store throttling and outages become 429 and 503 with `Retry-After`; clients retry with capped
-  backoff, and only what is safe to repeat.
+- Store throttling becomes 429 with `Retry-After`, and outages become 503 without it; clients
+  retry with capped backoff, and only what is safe to repeat.
 - Per-user storage, text, batch size and numbers are bounded at the API boundary.
 - Tests are the specification. Only the owner can approve weakening a test or moving it out of
   the blocking checks, and flakiness is measured with a soak before anyone asks.
 - Test logs are kept until they are no longer needed.
-- Every workflow has path filters: documentation deploys nothing and runs no build.
+- Every workflow started by a push or pull request has path filters, except the secret scan:
+  documentation deploys nothing and runs no build.
 - `.gitattributes` decides line endings.
 - Anything billed is opt-in. One-way and destructive infrastructure changes are warned about and
   locked.

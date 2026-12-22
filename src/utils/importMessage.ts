@@ -1,0 +1,134 @@
+// What the user is told when an import ends: how many recipes were imported, how many were not
+// and why, and what to do about the rest. Pure text; useImportExport shows it.
+import { ApiError, errorMessage, isKeyedSaveStillRunning, RequestTimeoutError } from './errors';
+import { droppedLinksNote } from './format';
+import type { ImportChunk, ImportEntry } from './importPlan';
+
+/** How an import ended. */
+export interface ImportOutcome {
+  /** Recipes in the file that could be imported (those with a title). */
+  total: number;
+  imported: number;
+  /** http links left out of the imported recipes. */
+  droppedLinks: number;
+  tooLarge: ImportEntry[];
+  /** The error that stopped the import, and the chunk it stopped at; null when none did. */
+  failure: { error: unknown; chunk: ImportChunk } | null;
+}
+
+/** Why an import stopped while its last chunk may still be saved on the server (a 409). */
+export const IMPORT_STILL_SAVING = 'The service is still saving some of them.';
+
+/** Why an import stopped when the service answered success with a body that is not JSON. */
+export const IMPORT_ANSWER_UNREADABLE = "The service's answer could not be read.";
+
+/**
+ * What to do after a failure that needs no change to the file. True only for the same file, and
+ * only while the page, and so its keys, stay loaded: a key covers a chunk's exact content.
+ */
+export const IMPORT_AGAIN_HINT =
+  'The file still holds the rest: import it again unchanged, before reloading this page, and nothing is added twice.';
+
+const NAMED_TITLES = 3;
+const MAX_TITLE_LENGTH = 40;
+
+const plural = (count: number) => (count === 1 ? 'recipe' : 'recipes');
+const sentence = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`);
+const shortTitle = (title: string) =>
+  title.length > MAX_TITLE_LENGTH ? `${title.slice(0, MAX_TITLE_LENGTH)}…` : title;
+/** The recipe by its place in the file, as the API's own messages name it. */
+const placeOf = (entry: ImportEntry) => `Recipe ${entry.position + 1}`;
+
+/**
+ * The failed request may have been saved all the same: no answer arrived, or not a final one, or
+ * an attempt before the last one may have done its work.
+ */
+function mayHaveBeenSaved(err: unknown): boolean {
+  if (err instanceof ApiError) {
+    return err.earlierAttemptMayHaveApplied || [409, 502, 503, 504].includes(err.status);
+  }
+  // fetch rejects with a TypeError when the connection fails. A SyntaxError is a success answer
+  // whose body is not JSON: authenticatedFetch rethrows that one, and handles an error answer's
+  // own bad body. (MSAL wraps its parse failures in an AuthError.)
+  return err instanceof RequestTimeoutError || err instanceof TypeError || err instanceof SyntaxError;
+}
+
+/**
+ * The reason, with the API's "Recipe 3: ..." (counted within the request) renumbered to the
+ * recipe's place in the file, which is where the user has to look for it.
+ */
+function reasonFor({ error, chunk }: NonNullable<ImportOutcome['failure']>): string {
+  if (isKeyedSaveStillRunning(error)) return IMPORT_STILL_SAVING;
+  if (error instanceof SyntaxError) return IMPORT_ANSWER_UNREADABLE;
+  const message = errorMessage(error, 'Import failed');
+  return sentence(
+    message.replace(/^Recipe (\d+):/, (whole, n: string) => {
+      const entry = chunk[Number(n) - 1];
+      return entry ? `${placeOf(entry)}:` : whole;
+    })
+  );
+}
+
+/** Names the first few by title and the others by place, so the user can find every one. */
+function tooLargeNote(tooLarge: ImportEntry[]): string {
+  const named = tooLarge.slice(0, NAMED_TITLES).map((e) => `"${shortTitle(e.title)}"`).join(', ');
+  const others = tooLarge.slice(NAMED_TITLES);
+  const more = others.length > 0 ? ` and ${others.length} more (${others.map(placeOf).join(', ')})` : '';
+  return `Too large to import: ${named}${more}.`;
+}
+
+/**
+ * What to do about the recipes not imported. When the file must be changed first (the API refused
+ * an entry, or one is too large), the changed file's chunks get new keys, so the recipes already
+ * imported would be added again: the user is told which to take out. Chunks go in file order and
+ * the import stops at the first failure, a chunk sent as two halves included, so those are all the
+ * recipes before the failed chunk, less any too large.
+ */
+function nextStep({ imported, tooLarge, failure }: ImportOutcome): string | null {
+  if (!failure) {
+    if (tooLarge.length === 0) return null;
+    // Everything else is in, and its keys are forgotten: even this same file would add it again.
+    return imported > 0
+      ? 'The others are in, and importing this file again would add them again: put only the too large ones, made smaller, in a new file.'
+      : 'Make them smaller, then import the file again.';
+  }
+  const { error, chunk } = failure;
+  const refused = error instanceof ApiError && error.status === 400;
+  if (!refused && tooLarge.length === 0) return IMPORT_AGAIN_HINT;
+
+  const steps: string[] = [];
+  if (imported > 0) {
+    const except = tooLarge.some((e) => e.position < chunk[0].position) ? ', except those too large' : '';
+    steps.push(
+      `Before you import a corrected file, take out the recipes already imported, or they are added again: all those before ${placeOf(chunk[0])}${except}.`
+    );
+  }
+  if (mayHaveBeenSaved(error)) {
+    const last = chunk[chunk.length - 1];
+    const which = chunk.length > 1 ? `${placeOf(chunk[0])} to ${placeOf(last)}` : placeOf(last);
+    steps.push(`${which} may be saved already: check your list before importing a corrected file.`);
+  }
+  return steps.length > 0 ? steps.join(' ') : 'Nothing was imported: correct the file, then import it again.';
+}
+
+/** The message shown when an import ends, however it ended. */
+export function importMessage(outcome: ImportOutcome): string {
+  const { total, imported, tooLarge, failure } = outcome;
+  const links = droppedLinksNote(outcome.droppedLinks);
+  const left = total - imported;
+  if (!failure && left <= 0) return `Imported ${imported} ${plural(imported)}${links}`;
+
+  const parts = [`Imported ${imported} of ${total} ${plural(total)}${links}.`];
+  if (failure) {
+    const what = mayHaveBeenSaved(failure.error) ? 'not confirmed as imported' : 'not imported';
+    parts.push(`${left} ${what}: ${reasonFor(failure)}`);
+  } else {
+    parts.push(`${left} not imported.`);
+    // A repeated import gets back what its first try saved, less any recipe deleted since.
+    if (left > tooLarge.length) parts.push('The service left out any deleted since an earlier try.');
+  }
+  if (tooLarge.length > 0) parts.push(tooLargeNote(tooLarge));
+  const next = nextStep(outcome);
+  if (next) parts.push(next);
+  return parts.join(' ');
+}

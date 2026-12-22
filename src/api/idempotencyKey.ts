@@ -2,9 +2,10 @@
 // made when the user's action starts and sent, unchanged, with every attempt of that action:
 // retries inside fetchWithRetry and the resend after a 401 token refresh. The server records the
 // key and, for a repeat, returns the recipes it saved as they are now, so a retried create saves
-// once. A new click is a new action and gets a new key, except that the recipe form reuses its
-// key while the submitted input is unchanged (see keyForSubmission). Browser-only mode sends no
-// request and makes no key.
+// once. A new click is a new action and gets a new key, except that a submission not yet known to
+// be saved keeps its key while its content is unchanged: the recipe form's (keyForSubmission), and
+// each duplicate's and each import chunk's (useSubmissionKeys). Browser-only mode sends no request
+// and makes no key.
 
 /** The keys the API accepts: 16 to 64 letters, digits, '-' or '_'. */
 export const IDEMPOTENCY_KEY_PATTERN = /^[A-Za-z0-9_-]{16,64}$/;

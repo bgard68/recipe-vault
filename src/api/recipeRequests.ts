@@ -82,11 +82,18 @@ export function deleteAllMyDataRequest(baseUrl: string): ApiRequest {
   };
 }
 
-/** POST /api/recipes/import for a backup's recipes. */
+/**
+ * The longest Retry-After an import waits out: the whole one-minute window of the API's import
+ * rate limit (RateLimitingSetup.cs, 10 a minute). A big backup is sent as many imports, so it can
+ * use up the window; giving up after the usual 10 s would leave it half imported.
+ */
+export const IMPORT_MAX_RETRY_AFTER_MS = 60_000;
+
+/** POST /api/recipes/import for up to MAX_IMPORT_RECIPES of a backup's recipes (importPlan.ts). */
 export function importRecipesRequest(baseUrl: string, inputs: RecipeInput[], idempotencyKey: string): ApiRequest {
   return {
     url: `${baseUrl}/api/recipes/import`,
     init: { method: 'POST', body: JSON.stringify({ recipes: inputs }) },
-    options: { idempotencyKey },
+    options: { idempotencyKey, maxRetryAfterMs: IMPORT_MAX_RETRY_AFTER_MS },
   };
 }

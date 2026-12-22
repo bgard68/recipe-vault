@@ -16,6 +16,9 @@ public sealed class InMemoryIdempotencyStore : IIdempotencyStore, IIdempotencyEr
 
     public int ReleaseCount { get; private set; }
 
+    /// <summary>When set, the write that marks a record completed fails with it and changes nothing.</summary>
+    public Exception? FailCompleteWith { get; set; }
+
     public IReadOnlyList<IdempotencyRecord> All
     {
         get
@@ -65,6 +68,11 @@ public sealed class InMemoryIdempotencyStore : IIdempotencyStore, IIdempotencyEr
     {
         // Like the Cosmos SDK, a cancelled token fails the call before anything is written.
         cancellationToken.ThrowIfCancellationRequested();
+        if (record.IsCompleted && FailCompleteWith is { } failure)
+        {
+            return Task.FromException<string?>(failure);
+        }
+
         lock (_gate)
         {
             var key = (record.UserId, record.Id);

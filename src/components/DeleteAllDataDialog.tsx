@@ -6,10 +6,15 @@ import { INITIAL_FOCUS_ATTRIBUTE, useDialogFocus } from '../hooks/useDialogFocus
 /** Shown, with the delete button disabled, while a save, duplicate, import or restore runs. */
 export const WAITING_FOR_WRITES_MESSAGE = 'Waiting for saves to finish…';
 
+/** Shown, with the delete button disabled, while the recipe list is loading. */
+export const WAITING_FOR_LOAD_MESSAGE = 'Waiting for your recipes to load…';
+
 interface DeleteAllDataModalProps {
   busy: boolean;
   /** A recipe write is still in flight: the delete waits for it (see useDeleteAllData). */
   waitingForWrites?: boolean;
+  /** The recipe list is loading: the delete waits for it too. */
+  waitingForLoad?: boolean;
   errorMessage: string | null;
   onConfirm: (typed: string) => void;
   onClose: () => void;
@@ -25,6 +30,7 @@ export function DeleteAllDataDialog({ state }: { state: DeleteAllDataState }) {
     <DeleteAllDataModal
       busy={state.deletingAll}
       waitingForWrites={state.waitingForWrites}
+      waitingForLoad={state.waitingForLoad}
       errorMessage={state.deleteAllError}
       onConfirm={(typed) => void state.handleDeleteAll(typed)}
       onClose={state.closeDeleteAll}
@@ -35,6 +41,7 @@ export function DeleteAllDataDialog({ state }: { state: DeleteAllDataState }) {
 export function DeleteAllDataModal({
   busy,
   waitingForWrites = false,
+  waitingForLoad = false,
   errorMessage,
   onConfirm,
   onClose,
@@ -43,6 +50,7 @@ export function DeleteAllDataModal({
   const panelRef = useRef<HTMLDivElement>(null);
   useDialogFocus(panelRef);
   const confirmed = typed === DELETE_ALL_CONFIRMATION;
+  const waiting = waitingForWrites || waitingForLoad;
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -54,7 +62,7 @@ export function DeleteAllDataModal({
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (confirmed && !busy && !waitingForWrites) onConfirm(typed);
+    if (confirmed && !busy && !waiting) onConfirm(typed);
   };
 
   return (
@@ -109,9 +117,9 @@ export function DeleteAllDataModal({
             />
           </label>
 
-          {waitingForWrites && (
+          {waiting && (
             <p className="muted-copy" role="status">
-              {WAITING_FOR_WRITES_MESSAGE}
+              {waitingForWrites ? WAITING_FOR_WRITES_MESSAGE : WAITING_FOR_LOAD_MESSAGE}
             </p>
           )}
 
@@ -119,7 +127,7 @@ export function DeleteAllDataModal({
             <button type="button" className="btn btn-secondary" onClick={onClose} disabled={busy}>
               Cancel
             </button>
-            <button type="submit" className="btn btn-danger-outline" disabled={!confirmed || busy || waitingForWrites}>
+            <button type="submit" className="btn btn-danger-outline" disabled={!confirmed || busy || waiting}>
               <Trash2 size={16} />
               {busy ? 'Deleting…' : 'Delete all my recipes'}
             </button>

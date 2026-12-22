@@ -12,9 +12,10 @@ public static class RecipeLink
     /// <summary>
     /// <paramref name="value"/> null: keep <paramref name="existing"/> (field not sent).
     /// Blank: cleared. Otherwise it must be an absolute https URL of at most
-    /// <see cref="RecipeRules.MaxUrlLength"/> characters; it is returned normalized. An http URL is
-    /// accepted only when it normalizes to exactly <paramref name="existing"/> (a stored link resent
-    /// unchanged).
+    /// <see cref="RecipeRules.MaxUrlLength"/> characters, both as sent and as stored: it is returned
+    /// normalized, and percent-encoding can make that up to nine times longer. An http URL, or one
+    /// over the length, is accepted only when it is <paramref name="existing"/> (a stored link
+    /// resent unchanged).
     /// </summary>
     public static bool TryNormalize(
         string? value,
@@ -37,9 +38,12 @@ public static class RecipeLink
             return true;
         }
 
-        if (trimmed.Length > RecipeRules.MaxUrlLength)
+        // A link stored before the stored form's length was checked can be over the limit. Like an
+        // old http link (below), it stays valid while it is resent unchanged.
+        var unchanged = string.Equals(trimmed, existing, StringComparison.Ordinal);
+        if (trimmed.Length > RecipeRules.MaxUrlLength && !unchanged)
         {
-            error = $"{field} must be at most {RecipeRules.MaxUrlLength} characters.";
+            error = TooLong(field);
             return false;
         }
 
@@ -54,15 +58,25 @@ public static class RecipeLink
         // resent unchanged: the web form sends every field on each save, so refusing it would make
         // the recipe impossible to edit without first deleting its link.
         // Older data may hold the link as typed rather than normalized, so either form matches.
-        if (uri.Scheme == Uri.UriSchemeHttp &&
-            !string.Equals(uri.AbsoluteUri, existing, StringComparison.Ordinal) &&
-            !string.Equals(trimmed, existing, StringComparison.Ordinal))
+        var stored = uri.AbsoluteUri;
+        unchanged |= string.Equals(stored, existing, StringComparison.Ordinal);
+        if (uri.Scheme == Uri.UriSchemeHttp && !unchanged)
         {
             error = $"{field} must be an https URL.";
             return false;
         }
 
-        normalized = uri.AbsoluteUri;
+        if (stored.Length > RecipeRules.MaxUrlLength)
+        {
+            // Encoding expanded it past the limit. Unchanged, normalized is already the existing
+            // value, kept exactly as it is; anything else is refused.
+            error = unchanged ? null : TooLong(field);
+            return unchanged;
+        }
+
+        normalized = stored;
         return true;
     }
+
+    private static string TooLong(string field) => $"{field} must be at most {RecipeRules.MaxUrlLength} characters.";
 }

@@ -28,7 +28,8 @@ export function App() {
   const { theme, toggleTheme } = useTheme();
   const auth = useSession({ notify: showToast });
   const { authReady, session, storageMode, captureSession } = auth;
-  const { recipes, setRecipes, versions, loading, loadError, fetchUserRecipes, clearRecipes } = useRecipes(auth);
+  const { recipes, setRecipes, versions, loading, loadError, fetchUserRecipes, clearRecipes, cancelLoad } =
+    useRecipes(auth);
   const filters = useRecipeFilters(recipes);
 
   const [showSecurity, setShowSecurity] = useState(false);
@@ -56,6 +57,12 @@ export function App() {
       importing: importExport.importing,
       restoringSamples: restore.restoringSamples,
     }),
+    listLoading: loading,
+    onDeleted: () => {
+      cancelLoad();
+      mutations.forgetSubmissions();
+      importExport.forgetSubmissions();
+    },
   });
 
   const { showForm, editingRecipe, openForm, closeForm } = useRecipeForm(mutations.startEditing);
@@ -105,6 +112,8 @@ export function App() {
         storageMode={storageMode}
         theme={theme}
         importing={importExport.importing}
+        listLoading={loading}
+        listFailed={loadError !== null}
         fileInputRef={importExport.fileInputRef}
         onExport={importExport.handleExport}
         onImportFile={(e) => void importExport.handleImportFile(e)}
@@ -135,6 +144,7 @@ export function App() {
           loadError={loadError}
           recipes={filters.filteredRecipes}
           totalCount={recipes.length}
+          writesInFlight={deleteAll.waitingForWrites}
           onRetry={() => session && void fetchUserRecipes(session.storage)}
           onAddFirst={() => openForm(null)}
           onClearFilters={filters.clearFilters}
@@ -154,6 +164,7 @@ export function App() {
       {selectedRecipe && (
         <RecipeDetailModal
           recipe={selectedRecipe}
+          editDisabled={mutations.quickUpdatingIds.has(selectedRecipe.id)}
           onClose={() => setSelectedRecipe(null)}
           onEdit={(r) => {
             setSelectedRecipe(null);

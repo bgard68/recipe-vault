@@ -63,6 +63,78 @@ public sealed class IdempotentRecipeServiceTests
         Assert.Single(_repository.All);
     }
 
+    private static RecipeStoreException StoreFailure(RecipeStoreFailureKind kind) =>
+        new(kind, TimeSpan.FromSeconds(1), "activity-1", new IOException("Simulated store failure."));
+
+    [Theory]
+    [InlineData(RecipeStoreFailureKind.Throttled)]
+    [InlineData(RecipeStoreFailureKind.Unavailable)]
+    public async Task A_create_already_saved_is_answered_even_if_the_key_cannot_be_completed(RecipeStoreFailureKind kind)
+    {
+        _store.FailCompleteWith = StoreFailure(kind);
+
+        var outcome = await _service.CreateAsync(User, Key, Soup, None);
+
+        Assert.True(outcome.KeyLeftPending);
+        Assert.False(outcome.Replayed);
+        Assert.Equal(RecipeResultStatus.Ok, outcome.Result.Status);
+        Assert.Equal(Assert.Single(_repository.All).Id, outcome.Result.Value!.Id);
+        Assert.Equal(IdempotencyRecord.Pending, Assert.Single(_store.All).Status);
+        Assert.Equal(0, _store.ReleaseCount);
+
+        // Once the pending record times out, a repeat takes it over and replays; still one recipe.
+        _store.FailCompleteWith = null;
+        _clock.Advance(IdempotencyRecord.InProgressTimeout + TimeSpan.FromSeconds(1));
+        var repeat = await _service.CreateAsync(User, Key, Soup, None);
+        Assert.True(repeat.Replayed);
+        Assert.False(repeat.KeyLeftPending);
+        Assert.Equal(outcome.Result.Value.Id, repeat.Result.Value!.Id);
+        Assert.Single(_repository.All);
+    }
+
+    [Fact]
+    public async Task An_import_already_saved_is_answered_even_if_the_key_cannot_be_completed()
+    {
+        _store.FailCompleteWith = StoreFailure(RecipeStoreFailureKind.Throttled);
+
+        var outcome = await _service.ImportAsync(User, Key, [Soup, new RecipeInput(Title: "Stew")], None);
+
+        Assert.True(outcome.KeyLeftPending);
+        Assert.Equal(2, outcome.Result.Value!.Count);
+        Assert.Equal(2, _repository.All.Count);
+    }
+
+    [Fact]
+    public async Task A_replay_of_an_earlier_attempts_save_also_survives_a_failed_completion()
+    {
+        var hash = IdempotencyKey.RequestHash(Soup);
+        var derivedId = IdempotencyKey.IdSequence(User, IdempotentOperation.Create, Key, hash)();
+        _repository.Add(InMemoryRecipeRepository.Sample(User, derivedId, title: "Soup"));
+        PutPending(IdempotentOperation.Create, hash, age: TimeSpan.FromMinutes(5));
+        _store.FailCompleteWith = StoreFailure(RecipeStoreFailureKind.Unavailable);
+
+        var outcome = await _service.CreateAsync(User, Key, Soup, None);
+
+        Assert.True(outcome.Replayed);
+        Assert.True(outcome.KeyLeftPending);
+        Assert.Equal(derivedId, outcome.Result.Value!.Id);
+    }
+
+    [Fact]
+    public async Task Any_other_failure_to_complete_the_key_still_propagates()
+    {
+        var bug = new InvalidOperationException("not the store's state");
+        _store.FailCompleteWith = bug;
+
+        Assert.Same(bug, await Assert.ThrowsAsync<InvalidOperationException>(() => _service.CreateAsync(User, Key, Soup, None)));
+    }
+
+    [Fact]
+    public async Task A_completed_key_is_not_reported_as_left_pending()
+    {
+        Assert.False((await _service.CreateAsync(User, Key, Soup, None)).KeyLeftPending);
+    }
+
     [Fact]
     public async Task A_repeat_replays_the_first_recipe_and_saves_nothing_more()
     {

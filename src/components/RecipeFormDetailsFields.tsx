@@ -118,6 +118,7 @@ export function RecipeFormDetailsFields({ details, setField }: RecipeFormDetails
                 type="button"
                 className={`star-btn ${star <= rating ? 'is-filled' : ''}`}
                 aria-label={`Set rating to ${star}`}
+                aria-pressed={star === rating}
                 onClick={() => setField('rating', star === rating ? 0 : star)}
               >
                 <Star size={18} fill={star <= rating ? 'currentColor' : 'none'} />

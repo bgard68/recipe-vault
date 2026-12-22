@@ -50,11 +50,19 @@ public sealed class InMemoryRecipeRepository(string backend = StorageBackends.Lo
     /// </summary>
     public TaskCompletionSource? ListWaitsForCancellation { get; set; }
 
-    public Task<IReadOnlyList<VersionedRecipe>> ListVersionedByUserAsync(string userId, CancellationToken cancellationToken)
+    /// <summary>Runs before each <see cref="ListVersionedByUserAsync"/>, given the user id: to hold lists open.</summary>
+    public Func<string, Task>? BeforeList { get; set; }
+
+    public async Task<IReadOnlyList<VersionedRecipe>> ListVersionedByUserAsync(string userId, CancellationToken cancellationToken)
     {
         if (ListWaitsForCancellation is { } started)
         {
-            return WaitForCancellationAsync(started, cancellationToken);
+            return await WaitForCancellationAsync(started, cancellationToken);
+        }
+
+        if (BeforeList is { } before)
+        {
+            await before(userId);
         }
 
         ThrowIfFailing();
@@ -63,13 +71,21 @@ public sealed class InMemoryRecipeRepository(string backend = StorageBackends.Lo
             .OrderByDescending(r => r.UpdatedAt, StringComparer.Ordinal)
             .Select(Versioned)
             .ToList();
-        return Task.FromResult(list);
+        return list;
     }
 
-    public Task<int> CountByUserAsync(string userId, CancellationToken cancellationToken)
+    /// <summary>Runs before each <see cref="CountByUserAsync"/>, given its token: to count, delay or fail it.</summary>
+    public Func<CancellationToken, Task>? BeforeCount { get; set; }
+
+    public async Task<int> CountByUserAsync(string userId, CancellationToken cancellationToken)
     {
         ThrowIfFailing();
-        return Task.FromResult(_recipes.Keys.Count(k => k.UserId == userId));
+        if (BeforeCount is { } before)
+        {
+            await before(cancellationToken);
+        }
+
+        return _recipes.Keys.Count(k => k.UserId == userId);
     }
 
     public Task<VersionedRecipe> UpsertAsync(Recipe recipe, CancellationToken cancellationToken)
@@ -110,17 +126,28 @@ public sealed class InMemoryRecipeRepository(string backend = StorageBackends.Lo
         }
     }
 
-    public Task<VersionedRecipe?> GetForUpdateAsync(string userId, string id, CancellationToken cancellationToken)
+    /// <summary>Runs before each <see cref="GetForUpdateAsync"/>, given the user and recipe ids: to hold updates open.</summary>
+    public Func<string, string, Task>? BeforeGetForUpdate { get; set; }
+
+    public async Task<VersionedRecipe?> GetForUpdateAsync(string userId, string id, CancellationToken cancellationToken)
     {
         ThrowIfFailing();
+        if (BeforeGetForUpdate is { } before)
+        {
+            await before(userId, id);
+        }
+
         var recipe = _recipes.GetValueOrDefault((userId, id));
-        return Task.FromResult(recipe is null ? null : new VersionedRecipe(recipe, RecipeContentVersion.Of(recipe)));
+        return recipe is null ? null : new VersionedRecipe(recipe, RecipeContentVersion.Of(recipe));
     }
 
     public Task<ReplaceOutcome> ReplaceAsync(Recipe recipe, string version, CancellationToken cancellationToken)
     {
         ThrowIfFailing();
         ReplaceCount++;
+
+        // Like the real stores: one recipe too large to store is refused before anything is written.
+        RecipeBatchLimit.EnsureRecipeFits(RecipeBatchLimit.SerializedBytes([recipe]));
         BeforeReplace?.Invoke(recipe);
         lock (_gate)
         {

@@ -93,7 +93,9 @@ public sealed class CosmosRecipeRepository(Container container, TimeProvider clo
             return ReplaceOutcome.NotFound;
         }
 
-        using var body = new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(recipe, RecipeJson.Options));
+        var json = JsonSerializer.SerializeToUtf8Bytes(recipe, RecipeJson.Options);
+        RecipeBatchLimit.EnsureRecipeFits(json.Length);
+        using var body = new MemoryStream(json);
         var options = new ItemRequestOptions { IfMatchEtag = version };
         using var response = await container.ReplaceItemStreamAsync(
             body, recipe.Id, new PartitionKey(recipe.UserId), options, cancellationToken);
