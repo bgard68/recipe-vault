@@ -45,6 +45,7 @@ function setup(created, answer = async () => ({ recipe: created, etag: '"1"' }))
       storageMode: 'cosmos',
       captureSession: () => () => true,
       notify: (message) => toasts.push(message),
+      recipes,
       setRecipes,
       setSelectedRecipe,
       versions,
@@ -95,7 +96,9 @@ test('a copy, which is never a favorite, is shown when only favorites were', asy
   act(() => view.result.current.filters.toggleFavoritesOnly());
   await act(() => view.result.current.mutations.handleDuplicate(recipe()));
   assert.ok(view.shown().includes('copy'));
-  assert.deepEqual(view.toasts, [`Recipe duplicated.${NOTE}`]);
+  assert.deepEqual(view.toasts, [
+    'Copy saved as "Soup (Copy)". The search and filters were cleared to show the copy.',
+  ]);
 });
 
 test('the filters that count are those at the end of the save, not at its start', async () => {

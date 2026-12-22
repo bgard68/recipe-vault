@@ -62,6 +62,7 @@ function setup({ outcomes = [], updateRecipe, initial = [recipe()] } = {}) {
       storageMode: 'cosmos',
       captureSession: () => () => true,
       notify: (m) => toasts.push(m),
+      recipes,
       setRecipes,
       setSelectedRecipe: () => undefined,
       versions,
@@ -108,7 +109,7 @@ test('when the earlier copy was saved and deleted since (404), a new copy is mad
   await duplicate();
   assert.equal(keys[1], keys[0]);
   assert.notEqual(keys[2], keys[1]);
-  assert.equal(toasts.at(-1), 'Recipe duplicated');
+  assert.equal(toasts.at(-1), 'Copy saved as "Soup (Copy)".');
 });
 
 test('when a new recipe was saved by an earlier try and deleted since (404), Save makes it again', async () => {

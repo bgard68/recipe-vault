@@ -24,7 +24,7 @@ export interface RecipeSaveContext extends RecipeMutationContext {
 }
 
 /** The message for a new recipe, which says so when the search and filters had to be cleared. */
-export const createdMessage = (message: string, filtersCleared = false): string =>
+const createdMessage = (message: string, filtersCleared = false): string =>
   filtersCleared ? `${message}. The search and filters were cleared to show it.` : message;
 
 /** A form save refused because the recipe changed elsewhere since the form was opened. */

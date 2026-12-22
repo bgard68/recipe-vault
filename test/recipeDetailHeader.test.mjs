@@ -60,7 +60,7 @@ const press = (key) => fireEvent.keyDown(document.activeElement, { key });
 test('the wide header has every action as a button, and the More menu is only for phones', () => {
   renderHeader();
   const wide = [...document.querySelectorAll('.modal-actions .wide-only')].map((b) => b.getAttribute('aria-label'));
-  assert.deepEqual(wide, ['Share recipe', 'Print recipe', 'Duplicate recipe', 'Edit recipe']);
+  assert.deepEqual(wide, ['Share recipe', 'Duplicate recipe', 'Print recipe', 'Edit recipe']);
   assert.ok(more().closest('.narrow-only'));
   assert.equal(more().getAttribute('aria-haspopup'), 'menu');
   assert.ok(isClosed());
@@ -101,16 +101,35 @@ test('the menu opens on its first item and closes on the button again', () => {
   renderHeader();
   fireEvent.click(more());
   assert.ok(isOpen());
-  assert.deepEqual(items(), ['Share recipe', 'Print recipe', 'Duplicate recipe', 'Edit recipe']);
+  assert.deepEqual(items(), ['Share recipe', 'Duplicate recipe', 'Print recipe', 'Edit recipe']);
   assert.equal(focused(), 'Share recipe');
   fireEvent.click(more());
   assert.ok(isClosed());
 });
 
+test('a double click on Duplicate makes one copy; a press a second later makes another', () => {
+  const realNow = performance.now;
+  let now = 5000;
+  performance.now = () => now;
+  try {
+    const calls = renderHeader();
+    const duplicate = screen.getByRole('button', { name: 'Duplicate recipe' });
+    fireEvent.click(duplicate);
+    now += 999;
+    fireEvent.click(duplicate);
+    assert.deepEqual(calls, [['duplicate', 'r1']]);
+    now += 1;
+    fireEvent.click(duplicate);
+    assert.deepEqual(calls, [['duplicate', 'r1'], ['duplicate', 'r1']]);
+  } finally {
+    performance.now = realNow;
+  }
+});
+
 test('without onShare there is no Share anywhere', () => {
   renderHeader({ onShare: undefined });
   fireEvent.click(more());
-  assert.deepEqual(items(), ['Print recipe', 'Duplicate recipe', 'Edit recipe']);
+  assert.deepEqual(items(), ['Duplicate recipe', 'Print recipe', 'Edit recipe']);
   assert.equal(screen.queryByRole('button', { name: 'Share recipe' }) === null, true);
 });
 
@@ -137,12 +156,12 @@ test('Up and Down go round, past an Edit that must wait, and Home and End go to 
     return focused();
   };
   assert.deepEqual(['ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowUp', 'Home', 'End'].map(after), [
+    'Duplicate recipe',
     'Print recipe',
-    'Duplicate recipe',
     'Share recipe',
-    'Duplicate recipe',
+    'Print recipe',
     'Share recipe',
-    'Duplicate recipe',
+    'Print recipe',
   ]);
 });
 

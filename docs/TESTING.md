@@ -2,7 +2,7 @@
 
 [Back to the main README](../README.md)
 
-**2,483 tests** across nine suites, run in CI on every change to code, tests or CI's own workflow.
+**2,506 tests** across nine suites, run in CI on every change to code, tests or CI's own workflow.
 Tests are the specification: a failing test means the code is wrong until shown otherwise, and
 no test is weakened, skipped or moved out of a blocking check without the owner's approval.
 
@@ -13,7 +13,7 @@ no test is weakened, skipped or moved out of a blocking check without the owner'
 | `server/tests/RecipeVault.UnitTests` | xUnit | 525 | nothing | Domain rules, the service layer, sharing, the local file store, idempotency, failure mapping, architecture rules, the Cosmos DB indexing policy covering every query |
 | `server/tests/RecipeVault.ApiTests` | xUnit, ASP.NET Core test host | 598 | nothing | Every endpoint over HTTP: auth, Entra tokens, conditional requests, idempotency keys, the meal plan and shopping list, shared links, choosing what to delete, limits, request bodies, rate limiting, errors, CORS, the start-up store check |
 | `server/tests/RecipeVault.CosmosTests` | xUnit | 127 | Cosmos DB emulator (Docker) | The Cosmos DB store against the real emulator: contract, versions, limits, idempotency, sample seeding, the cap's count charge, paging, deleting all of a user's data, the meal plan and shopping list, shared links |
-| `test/*.test.mjs` | Node test runner | 1,148 | nothing | Web app: API client, sign-in, retries, timeouts, idempotency keys, import, conflicts, the meal plan, the shopping list, sharing, scaling amounts, hooks, components, accessibility, architecture rules |
+| `test/*.test.mjs` | Node test runner | 1,171 | nothing | Web app: API client, sign-in, retries, timeouts, idempotency keys, import, conflicts, the meal plan, the shopping list, sharing, scaling amounts, hooks, components, accessibility, architecture rules |
 | `e2e/*.spec.ts` | Playwright (Chromium) | 18 | nothing (starts its own API and sites) | The real UI against the real API, end to end |
 | `scripts/test_deploy_targets.py` | Python unittest | 12 | Python | Which part of the app a push deploys (`scripts/deploy-targets.py`) |
 | `scripts/test_deploy_guard.py` | Python unittest | 16 | Python, git | That a deploy never replaces newer code that already succeeded (`scripts/deploy-guard.py`) |
@@ -114,6 +114,7 @@ Sign-in, import, list loading and accessibility:
 | `sessionOwnership`, `sessionChangeInHooks` | A request belongs to the session it started in: it is never sent or resent with the next user's token, and its errors are not shown to them |
 | `sessionExpiry`, `sessionExpiryBusy` | When a session ends, nothing the last user left open can be seen or saved by the next one, no action stays busy for them, and search and filters are reset; a late renewal or save is refused, signing in again works at once, and a token renewal closes nothing |
 | `duplicateKeys` | A duplicate or a new recipe keeps its key until it is saved, delete-all forgets the keys, and which recipes have a quick update running |
+| `useDuplicateRecipe`, `recipeCopy` | Duplicate leaves the original open, its message says which recipe is open, each copy gets its own title within the API's limit, and a retry finishes the same copy |
 | `listLoadGuards` | Delete-all sends nothing while the list loads and cancels a running load when it succeeds; an import waits out a 60-second `Retry-After`; a long message stays on screen longer, and an older message's timer never removes it |
 | `appListLoading` | The real app: what is disabled while the list loads or after a failed load, "Try again" waiting for an import, and Edit waiting for a favorite change |
 

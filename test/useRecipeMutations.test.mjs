@@ -75,8 +75,10 @@ function setup({
       storageMode: 'api',
       captureSession: () => () => true,
       notify: (m) => toasts.push(m),
+      recipes,
       setRecipes,
       setSelectedRecipe,
+      selectedRecipe: selected,
       versions,
       api,
       confirm,
@@ -319,11 +321,11 @@ test('delete "yes" after a 412 whose resend is answered 404: removed and told it
   assert.deepEqual(toasts, [DELETED_ELSEWHERE_MESSAGE]);
 });
 
-test('a finished duplicate replaces the shown recipe only if it is still the original', async () => {
+test('a finished duplicate leaves the original open, so the next edit is not made to the copy', async () => {
   const { api } = fakeApi({ createRecipe: [{ recipe: recipe({ id: 'copy' }), etag: '"c1"' }] });
   const { result } = setup({ api, initialSelected: recipe() });
   await act(() => result.current.mutations.handleDuplicate(recipe()));
-  assert.equal(result.current.selected?.id, 'copy');
+  assert.equal(result.current.selected?.id, 'r1');
 });
 
 test('a finished duplicate does not cover another recipe opened meanwhile, but is added and announced', async () => {
@@ -333,7 +335,7 @@ test('a finished duplicate does not cover another recipe opened meanwhile, but i
   await act(() => result.current.mutations.handleDuplicate(recipe()));
   assert.equal(result.current.selected?.id, 'r2');
   assert.deepEqual(result.current.recipes.map((r) => r.id), ['copy', 'r1', 'r2']);
-  assert.deepEqual(toasts, ['Recipe duplicated']);
+  assert.deepEqual(toasts, ['Copy saved as "Soup (Copy)".']);
 });
 
 test('duplicate leaves out a stored http link, keeps an https one, and says so', async () => {
@@ -344,7 +346,7 @@ test('duplicate leaves out a stored http link, keeps an https one, and says so',
   const sent = calls.find((c) => c.name === 'createRecipe').args[0];
   assert.equal('imageUrl' in sent, false);
   assert.equal(sent.sourceUrl, 'https://example.com/soup');
-  assert.deepEqual(toasts, ['Recipe duplicated - 1 http link was left out (links must be https)']);
+  assert.deepEqual(toasts, ['Copy saved as "Soup (Copy)". 1 http link was left out (links must be https).']);
 });
 
 test('a finished duplicate does not reopen a detail dialog the user closed meanwhile', async () => {

@@ -170,7 +170,8 @@ const press = (element) => {
 };
 const toast = () => document.querySelector('.toast').textContent;
 const dialogCount = () => document.querySelectorAll('[role="dialog"]').length;
-const CLEARED = 'Recipe duplicated. The search and filters were cleared to show it.';
+const COPIED = 'Copy saved as "Soup (Copy)".';
+const CLEARED = `${COPIED} The search and filters were cleared to show the copy.`;
 
 /** Holds the answer to the next writes until the returned function is called. */
 function holdWrites() {
@@ -204,7 +205,7 @@ test('a copy saved after its window was closed leaves the user in the view they 
   field.focus();
   fireEvent.change(field, { target: { value: 'oat mi' } });
   await release();
-  await waitFor(() => assert.equal(toast(), 'Recipe duplicated'));
+  await waitFor(() => assert.equal(toast(), COPIED));
   assert.deepEqual(current(), ['Shopping list']);
   assert.ok(document.activeElement === field, 'focus is still in the field');
   assert.equal(field.value, 'oat mi');
@@ -228,10 +229,11 @@ test('a copy made in a window over the meal plan is shown in the recipes, which 
   await openFavorites();
   await openFromPlan();
   press(button('Duplicate recipe'));
-  await waitFor(() => assert.equal(toast(), CLEARED));
+  await waitFor(() => assert.equal(toast(), `${CLEARED} You're still viewing the original.`));
   assert.deepEqual(current(), ['Recipes']);
-  assert.equal(dialogCount(), 1, 'the window shows the copy');
-  assert.ok(document.activeElement !== main(), 'focus stays in the window');
+  assert.equal(dialogCount(), 1);
+  assert.ok(screen.queryByRole('dialog', { name: 'Soup' }) !== null, 'the window still shows the original');
+  assert.ok(document.activeElement === button('Duplicate recipe'), 'focus stays on the button');
   press(button('Close'));
   assert.ok(document.activeElement === main(), 'the button that opened the window is gone');
 });

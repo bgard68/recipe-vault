@@ -71,7 +71,7 @@ function setup() {
       versions,
     };
     return {
-      mutations: useRecipeMutations({ ...context, api, confirm: (q) => (questions.push(q), true) }),
+      mutations: useRecipeMutations({ ...context, recipes, api, confirm: (q) => (questions.push(q), true) }),
       restore: useRestoreSamples(context),
       importExport: useImportExport({ ...context, recipes }),
       deleteAll: useDeleteAllData({

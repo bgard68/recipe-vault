@@ -37,7 +37,7 @@ function setup() {
   const held = (name) => () => new Promise((answer, fail) => calls.push({ name, answer, fail }));
   const api = { createRecipe: held('create'), updateRecipe: held('update'), getRecipe: held('get') };
   const { result, rerender } = renderHook(() => {
-    const [, setRecipes] = useState([RECIPE]);
+    const [recipes, setRecipes] = useState([RECIPE]);
     const [, setSelectedRecipe] = useState(null);
     const [versions] = useState(() => new RecipeVersions());
     const context = {
@@ -52,7 +52,7 @@ function setup() {
       versions,
     };
     return {
-      mutations: useRecipeMutations({ ...context, api }),
+      mutations: useRecipeMutations({ ...context, recipes, api }),
       deleteAll: useDeleteAllData({
         ...context,
         reloadRecipes: noop,

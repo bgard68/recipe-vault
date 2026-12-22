@@ -1,32 +1,20 @@
-import { getCurrentSession } from '../api/authSessionStore';
-import {
-  errorMessage,
-  isAlreadyGone,
-  isKeyedSaveStillRunning,
-  isPreconditionFailed,
-  reportError,
-  STILL_SAVING_MESSAGE,
-} from '../utils/errors';
+import { errorMessage, isAlreadyGone, isPreconditionFailed, reportError } from '../utils/errors';
 import type { Recipe, RecipeInput } from '../types/recipe';
-import { droppedLinksNote, withoutHttpLinks } from '../utils/format';
-import { withSavedFirst } from '../utils/recipeList';
-import { trackWrite } from '../utils/writesInFlight';
 import {
   CHANGED_ELSEWHERE_MESSAGE,
   DEFAULT_RECIPE_API,
-  finishKeyedCreate,
   removeDeletedElsewhere,
   removeRecipe,
   showLatest,
 } from './recipeMutationContext';
-import { createdMessage, useRecipeSave, type RecipeSaveContext } from './useRecipeSave';
+import { useDuplicateRecipe, type DuplicateRecipeContext } from './useDuplicateRecipe';
+import { useRecipeSave } from './useRecipeSave';
 import { useSessionRuns } from './useSessionRuns';
-import { useSubmissionKeys } from './useSubmissionKeys';
 
 /** Asked before deleting a recipe that changed since it was loaded. */
 export const DELETE_CHANGED_PROMPT = 'This recipe changed since you loaded it. Delete it anyway?';
 
-interface UseRecipeMutationsOptions extends RecipeSaveContext {
+interface UseRecipeMutationsOptions extends DuplicateRecipeContext {
   /** Asks the user a yes/no question; window.confirm by default, replaceable for tests. */
   confirm?: (message: string) => boolean;
 }
@@ -35,13 +23,14 @@ interface UseRecipeMutationsOptions extends RecipeSaveContext {
  * Saving, favoriting, rating, duplicating and deleting a recipe. Each change updates the list
  * (and the open detail dialog) only if the session it started in is still current. Every PUT
  * and DELETE carries the recipe's known version in If-Match; see useRecipeSave for the form's
- * conflict handling and below for the quick changes and delete.
+ * conflict handling, useDuplicateRecipe for the copy, and below for the quick changes and delete.
  */
 export function useRecipeMutations(options: UseRecipeMutationsOptions) {
-  const { storageMode, captureSession, notify, setRecipes, setSelectedRecipe, versions } = options;
+  const { storageMode, captureSession, notify, versions } = options;
   const api = options.api ?? DEFAULT_RECIPE_API;
   const confirm = options.confirm ?? ((message: string) => window.confirm(message));
   const save = useRecipeSave(options);
+  const { duplicating, handleDuplicate, forgetDuplicates } = useDuplicateRecipe(options);
   // One set for favorite AND rating: both are PUTs of the same recipe with the same If-Match, so
   // a second one sent while the first is in flight would be refused (412) because of the user's
   // own first change, and reported as "changed elsewhere".
@@ -53,9 +42,6 @@ export function useRecipeMutations(options: UseRecipeMutationsOptions) {
   // Kept per session, as the sample recipes have the same id in every account: one person's
   // unfinished change must not disable the next person's.
   const quickUpdates = useSessionRuns(captureSession);
-  // The copies being saved, by the recipe copied: deleting all recipes waits for them.
-  const duplicates = useSessionRuns(captureSession);
-  const duplicateKeys = useSubmissionKeys();
 
   /**
    * After a 412, shows the recipe as stored now and says so: the quick change is not re-applied
@@ -117,62 +103,6 @@ export function useRecipeMutations(options: UseRecipeMutationsOptions) {
   const handleRate = (recipe: Recipe, rating: number) =>
     quickUpdate(recipe, { rating }, 'Save rating', 'Could not save rating');
 
-  const handleDuplicate = async (recipe: Recipe) => {
-    // A second click while the copy is being saved would create a second copy.
-    const run = duplicates.begin(recipe.id);
-    if (!run) return;
-    const { isCurrent } = run;
-    try {
-      await duplicateRecipe(recipe, isCurrent);
-    } catch (err) {
-      reportError('Duplicate recipe', err);
-      if (!isCurrent()) return;
-      // A 409 means the copy is still being saved, not that it failed.
-      notify(isKeyedSaveStillRunning(err) ? STILL_SAVING_MESSAGE : errorMessage(err, 'Could not duplicate recipe'));
-    } finally {
-      duplicates.end(run);
-    }
-  };
-
-  const duplicateRecipe = async (recipe: Recipe, isCurrent: () => boolean) => {
-    // A copy is a new recipe, and the API refuses an http link on one: a link stored before the
-    // https-only rule is left out instead of failing the whole copy, and the user is told.
-    const { recipe: input, dropped } = withoutHttpLinks<RecipeInput>({
-      title: `${recipe.title} (Copy)`,
-      description: recipe.description,
-      category: recipe.category,
-      difficulty: recipe.difficulty,
-      prepTime: recipe.prepTime,
-      cookTime: recipe.cookTime,
-      servings: recipe.servings,
-      rating: recipe.rating,
-      favorite: false,
-      tags: [...recipe.tags],
-      ingredients: recipe.ingredients.map((i) => ({ ...i })),
-      steps: [...recipe.steps],
-      notes: recipe.notes,
-      imageUrl: recipe.imageUrl,
-      sourceUrl: recipe.sourceUrl,
-    });
-    // Made only if the API is called, and kept until the copy is known to be saved: Duplicate
-    // clicked again after a timeout finishes this copy instead of making a second one.
-    const copy = await finishKeyedCreate(
-      () =>
-        trackWrite(getCurrentSession()?.userId, () =>
-          api.createRecipe(input, storageMode, () => duplicateKeys.keyFor(recipe.id, input))
-        ),
-      () => duplicateKeys.forget(recipe.id, input),
-      isCurrent
-    );
-    if (!copy) return;
-    versions.set(copy.recipe.id, copy.etag);
-    setRecipes((prev) => withSavedFirst(prev, [copy.recipe]));
-    // Show the copy only in place of the original: the user may have closed it, opened another
-    // recipe or the form while the copy was being saved, and that must not be covered.
-    setSelectedRecipe((cur) => (cur?.id === recipe.id ? copy.recipe : cur));
-    notify(createdMessage(`Recipe duplicated${droppedLinksNote(dropped)}`, options.onCreated?.(copy.recipe)));
-  };
-
   /**
    * Deletes conditionally on the known version. On a 412 the user is asked whether to delete
    * the changed recipe anyway; yes deletes it at its current version, no shows that version.
@@ -230,12 +160,12 @@ export function useRecipeMutations(options: UseRecipeMutationsOptions) {
   /** After all recipes were deleted: saving the same content again is a new action. */
   const forgetSubmissions = () => {
     save.forgetSubmission();
-    duplicateKeys.reset();
+    forgetDuplicates();
   };
 
   return {
     ...save,
-    duplicating: duplicates.active.size > 0,
+    duplicating,
     quickUpdatingIds: quickUpdates.active,
     forgetSubmissions,
     handleToggleFavorite,

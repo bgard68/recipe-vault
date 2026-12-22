@@ -53,7 +53,7 @@ export function App() {
   const showCreated = useViewBehindWindow({ view, windowOpen, mainRef, resetView, showRecipe: filters.showRecipe });
 
   const recipeContext = { storageMode, captureSession, notify: showToast, setRecipes, setSelectedRecipe, versions };
-  const mutations = useRecipeMutations({ ...recipeContext, onCreated: showCreated });
+  const mutations = useRecipeMutations({ ...recipeContext, recipes, selectedRecipe, onCreated: showCreated });
   const restore = useRestoreSamples(recipeContext);
   const importExport = useImportExport({
     recipes,

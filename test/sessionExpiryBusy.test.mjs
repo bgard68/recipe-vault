@@ -48,7 +48,7 @@ function setup() {
   // A restore goes through the real API client, so it is held at the fetch.
   restoreApi = replaceApiDependenciesForTests({ getToken: async () => 'token', retry: { fetch: held('fetch') } });
   const { result, rerender } = renderHook(() => {
-    const [, setRecipes] = useState([RECIPE]);
+    const [recipes, setRecipes] = useState([RECIPE]);
     const [, setSelectedRecipe] = useState(null);
     const [versions] = useState(() => new RecipeVersions());
     const context = {
@@ -63,7 +63,7 @@ function setup() {
       versions,
     };
     return {
-      mutations: useRecipeMutations({ ...context, api }),
+      mutations: useRecipeMutations({ ...context, recipes, api }),
       restore: useRestoreSamples(context),
       deleteAll: useDeleteAllData({
         ...context,

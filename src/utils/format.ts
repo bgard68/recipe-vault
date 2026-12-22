@@ -150,11 +150,12 @@ export function withoutHttpLinks<T>(recipe: T): { recipe: T; dropped: number } {
   return { recipe: copy as T, dropped };
 }
 
-/** The end of a Duplicate or import message when http links were left out, else ''. */
-export function droppedLinksNote(dropped: number): string {
-  if (dropped === 0) return '';
-  return ` - ${dropped} http link${dropped === 1 ? ' was' : 's were'} left out (links must be https)`;
-}
+/** Says that http links were left out, without a full stop. */
+export const droppedLinksText = (dropped: number): string =>
+  `${dropped} http link${dropped === 1 ? ' was' : 's were'} left out (links must be https)`;
+
+/** The end of an import message when http links were left out, else ''. */
+export const droppedLinksNote = (dropped: number): string => (dropped === 0 ? '' : ` - ${droppedLinksText(dropped)}`);
 
 /** An http(s) link to render, or undefined. http stays allowed here: links saved before the
  * https-only rule must still open. */
