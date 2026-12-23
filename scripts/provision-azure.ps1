@@ -18,6 +18,8 @@
         deploy to the API web app and nothing else.
       * Cosmos DB gets continuous (7-day point-in-time) backup and a CanNotDelete lock.
         On an account that already exists the switch from periodic backup is ONE-WAY.
+      * Turns off session affinity on the API web app, new or existing. App Service has it
+        on by default, and it adds two cookies that the API does not need.
       * Sets the repository variables the deploy workflows read, and the `production`
         environment's secrets.
 

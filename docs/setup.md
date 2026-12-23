@@ -324,6 +324,8 @@ The script signs in with the Microsoft Graph PowerShell module because the Azure
 
 No secret parameters are needed. `infra/main.bicep` deploys Cosmos DB (free tier, keys disabled, continuous backup, delete lock), the API on App Service F1 with a managed identity, the Static Web App (Free), the GitHub deploy identity, and (only with `enableMonitoring`, off by default) Application Insights with a health check and alerts.
 
+It also turns off the API web app's session affinity (`clientAffinityEnabled: false`), which App Service has on by default. Affinity adds two `ARRAffinity` cookies to the API's responses; the API runs on one instance and keeps no session, so it needs neither. To check, `curl -sSI https://<api-host>/api/health` should show a `200` and no `Set-Cookie` line.
+
 > **One-way change:** on an existing Cosmos DB account with periodic backup, this deployment migrates it to continuous backup, which cannot be reversed. See the note under [Run it](#run-it).
 
 `infra/main.bicepparam` reads the Entra values from environment variables, so no value is ever written to a file in the repository. The subscription, tenant and region come from your `az login` session and the resource group. Every resource uses the resource group's region, so it must offer Static Web Apps.

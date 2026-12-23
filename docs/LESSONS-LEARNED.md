@@ -614,11 +614,15 @@ the reviews and the combined test run of the sweep's own changes, before release
 ### 48. Azure set cookies that the privacy page said were not there
 
 - **Symptom:** the live API's responses set two `ARRAffinity` cookies, while `privacy.html` says that
-  RecipeVault keeps no cookies.
+  RecipeVault keeps no cookies. The web app's own calls should not have stored them: they go to another
+  site without `credentials: 'include'`, and browsers then ignore cookies (not tested in a browser).
+  Opening an API address directly would have.
 - **Root cause:** App Service turns session affinity on unless the template says otherwise.
-- **Fix:** `clientAffinityEnabled: false` in `infra/main.bicep`. **The live setting is not changed yet:**
-  it changes with the next infrastructure deploy, or by hand.
-- **Prevention:** the template states the setting. No test looks at the live responses.
+- **Fix:** `clientAffinityEnabled: false` in `infra/main.bicep`, and the same setting on the live web app
+  with `az webapp update --client-affinity-enabled false` (2026-12-22, with the owner's approval). The next
+  health response had no cookies and said `ok`.
+- **Prevention:** the template states the setting, so provisioning again keeps it off. No test looks at the
+  live responses; [setup](setup.md#3-deploy-the-infrastructure) has a one-line check.
 
 ### 49. Tests that passed with the fault still there
 
