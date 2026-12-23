@@ -1,5 +1,6 @@
 import { MoreHorizontal, type LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useBackStep } from '../hooks/useBackStep';
 import '../moreActionsMenu.css';
 
 export interface MenuAction {
@@ -59,6 +60,7 @@ export function MoreActionsMenu({ actions, text }: MoreActionsMenuProps) {
     buttonRef.current?.focus();
     setOpen(false);
   };
+  useBackStep(closeToButton, open);
 
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key === 'Enter' && e.repeat) {

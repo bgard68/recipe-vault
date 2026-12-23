@@ -1,6 +1,7 @@
 using RecipeVault.Application;
 using RecipeVault.Application.Recipes;
 using RecipeVault.Domain.Recipes;
+using RecipeVault.Infrastructure.StoredForm;
 
 namespace RecipeVault.Infrastructure.LocalFile;
 
@@ -27,49 +28,47 @@ public sealed class LocalFileRecipeRepository(string filePath) : IRecipeReposito
         LockedAsync<IReadOnlyList<VersionedRecipe>>(async ct =>
         {
             var all = await ReadAllAsync(ct);
-            return all.Where(r => r.UserId == userId)
-                .OrderByDescending(r => r.UpdatedAt, StringComparer.Ordinal)
+            return all.Where(r => r.Value.UserId == userId)
+                .OrderByDescending(r => r.Value.UpdatedAt, StringComparer.Ordinal)
                 .Select(Versioned)
                 .ToList();
         }, cancellationToken);
 
     public Task<int> CountByUserAsync(string userId, CancellationToken cancellationToken) =>
-        LockedAsync(async ct => (await ReadAllAsync(ct)).Count(r => r.UserId == userId), cancellationToken);
+        LockedAsync(async ct => (await ReadAllAsync(ct)).Count(r => r.Value.UserId == userId), cancellationToken);
 
     public Task<VersionedRecipe> UpsertAsync(Recipe recipe, CancellationToken cancellationToken) =>
         LockedAsync(async ct =>
         {
             var all = await ReadAllAsync(ct);
-            var index = all.FindIndex(r => r.UserId == recipe.UserId && r.Id == recipe.Id);
+            var index = IndexOf(all, recipe.UserId, recipe.Id);
+            var saved = new StoredDocument<Recipe>(recipe);
             if (index >= 0)
             {
-                all[index] = recipe;
+                all[index] = saved;
             }
             else
             {
-                all.Insert(0, recipe);
+                all.Insert(0, saved);
             }
 
             await WriteAllAsync(all, ct);
-            return new VersionedRecipe(recipe, RecipeContentVersion.Of(recipe));
+            return Versioned(saved);
         }, cancellationToken);
 
     public Task<VersionedRecipe?> GetForUpdateAsync(string userId, string id, CancellationToken cancellationToken) =>
         LockedAsync(async ct =>
         {
             var all = await ReadAllAsync(ct);
-            var recipe = all.FirstOrDefault(r => r.UserId == userId && r.Id == id);
-            return recipe is null ? null : new VersionedRecipe(recipe, RecipeContentVersion.Of(recipe));
+            var index = IndexOf(all, userId, id);
+            return index < 0 ? null : Versioned(all[index]);
         }, cancellationToken);
 
-    public Task<ReplaceOutcome> ReplaceAsync(Recipe recipe, string version, CancellationToken cancellationToken)
-    {
-        // The same size limit as the Cosmos store, so both accept the same edits.
-        RecipeBatchLimit.EnsureRecipeFits(RecipeBatchLimit.SerializedBytes([recipe]));
-        return LockedAsync(async ct =>
+    public Task<ReplaceOutcome> ReplaceAsync(Recipe recipe, string version, CancellationToken cancellationToken) =>
+        LockedAsync(async ct =>
         {
             var all = await ReadAllAsync(ct);
-            var index = all.FindIndex(r => r.UserId == recipe.UserId && r.Id == recipe.Id);
+            var index = IndexOf(all, recipe.UserId, recipe.Id);
             if (index < 0)
             {
                 return ReplaceOutcome.NotFound;
@@ -80,11 +79,13 @@ public sealed class LocalFileRecipeRepository(string filePath) : IRecipeReposito
                 return ReplaceOutcome.Conflict;
             }
 
-            all[index] = recipe;
+            // The same size limit as the Cosmos store, so both accept the same edits.
+            var replacement = all[index].WithValue(recipe);
+            RecipeBatchLimit.EnsureRecipeFits(RecipeBatchLimit.SerializedBytes([recipe]) + replacement.UnknownBytes);
+            all[index] = replacement;
             await WriteAllAsync(all, ct);
-            return ReplaceOutcome.Replaced(recipe, RecipeContentVersion.Of(recipe));
+            return ReplaceOutcome.Replaced(recipe, RecipeContentVersion.Of(replacement));
         }, cancellationToken);
-    }
 
     public Task<IReadOnlyList<VersionedRecipe>> AddRangeAsync(string userId, IReadOnlyList<Recipe> recipes, CancellationToken cancellationToken)
     {
@@ -95,15 +96,16 @@ public sealed class LocalFileRecipeRepository(string filePath) : IRecipeReposito
         return LockedAsync<IReadOnlyList<VersionedRecipe>>(async ct =>
         {
             var all = await ReadAllAsync(ct);
-            if (recipes.Any(r => all.Exists(e => e.UserId == userId && e.Id == r.Id)))
+            if (recipes.Any(r => IndexOf(all, userId, r.Id) >= 0))
             {
                 // Like a Cosmos create conflict: the whole batch is refused and nothing is written.
                 throw new InvalidOperationException("A recipe in the batch already exists; nothing was saved.");
             }
 
-            all.InsertRange(0, recipes);
+            var added = AsNew(recipes);
+            all.InsertRange(0, added);
             await WriteAllAsync(all, ct);
-            return recipes.Select(Versioned).ToList();
+            return added.Select(Versioned).ToList();
         }, cancellationToken);
     }
 
@@ -119,18 +121,19 @@ public sealed class LocalFileRecipeRepository(string filePath) : IRecipeReposito
             var all = await ReadAllAsync(ct);
 
             // Like the Cosmos batch's create conflict: one taken id and nothing is written.
-            if (recipes.Any(r => all.Exists(e => e.UserId == userId && e.Id == r.Id)))
+            if (recipes.Any(r => IndexOf(all, userId, r.Id) >= 0))
             {
                 return null;
             }
 
-            if (recipes.Count > 0)
+            var added = AsNew(recipes);
+            if (added.Count > 0)
             {
-                all.InsertRange(0, recipes);
+                all.InsertRange(0, added);
                 await WriteAllAsync(all, ct);
             }
 
-            return recipes.Select(Versioned).ToList();
+            return added.Select(Versioned).ToList();
         }, cancellationToken);
     }
 
@@ -139,9 +142,9 @@ public sealed class LocalFileRecipeRepository(string filePath) : IRecipeReposito
         {
             var all = await ReadAllAsync(ct);
             return ids.Distinct(StringComparer.Ordinal)
-                .Select(id => all.FirstOrDefault(r => r.UserId == userId && r.Id == id))
-                .OfType<Recipe>()
-                .Select(Versioned)
+                .Select(id => IndexOf(all, userId, id))
+                .Where(index => index >= 0)
+                .Select(index => Versioned(all[index]))
                 .ToList();
         }, cancellationToken);
 
@@ -156,7 +159,7 @@ public sealed class LocalFileRecipeRepository(string filePath) : IRecipeReposito
         LockedAsync(async ct =>
         {
             var all = await ReadAllAsync(ct);
-            var index = all.FindIndex(r => r.UserId == userId && r.Id == id);
+            var index = IndexOf(all, userId, id);
             if (index < 0)
             {
                 return DeleteStatus.NotFound;
@@ -168,7 +171,7 @@ public sealed class LocalFileRecipeRepository(string filePath) : IRecipeReposito
             }
 
             // Every match, as before: a hand-edited file could hold the same id twice.
-            all.RemoveAll(r => r.UserId == userId && r.Id == id);
+            all.RemoveAll(r => r.Value.UserId == userId && r.Value.Id == id);
             await WriteAllAsync(all, ct);
             return DeleteStatus.Deleted;
         }, cancellationToken);
@@ -187,10 +190,10 @@ public sealed class LocalFileRecipeRepository(string filePath) : IRecipeReposito
             // Only samples the user does not have: a store seeded by the old first-run logic, or a
             // sample the user already edited, keeps its recipe as it is.
             var all = await ReadAllAsync(ct);
-            var missing = samples.Where(s => !all.Exists(e => e.UserId == userId && e.Id == s.Id)).ToList();
+            var missing = samples.Where(s => IndexOf(all, userId, s.Id) < 0).ToList();
             if (missing.Count > 0)
             {
-                all.InsertRange(0, missing);
+                all.InsertRange(0, AsNew(missing));
                 await WriteAllAsync(all, ct);
             }
 
@@ -214,9 +217,10 @@ public sealed class LocalFileRecipeRepository(string filePath) : IRecipeReposito
         return LockedAsync<IReadOnlyList<VersionedRecipe>>(async ct =>
         {
             var all = await ReadAllAsync(ct);
-            foreach (var sample in samples)
+            var restored = AsNew(samples);
+            foreach (var sample in restored)
             {
-                var index = all.FindIndex(r => r.UserId == userId && r.Id == sample.Id);
+                var index = IndexOf(all, userId, sample.Value.Id);
                 if (index >= 0)
                 {
                     all[index] = sample;
@@ -238,7 +242,7 @@ public sealed class LocalFileRecipeRepository(string filePath) : IRecipeReposito
                 await _markers.WriteAsync(markers, ct);
             }
 
-            return samples.Select(Versioned).ToList();
+            return restored.Select(Versioned).ToList();
         }, cancellationToken);
     }
 
@@ -250,7 +254,7 @@ public sealed class LocalFileRecipeRepository(string filePath) : IRecipeReposito
         LockedAsync(async ct =>
         {
             var all = await ReadAllAsync(ct);
-            var removed = all.RemoveAll(r => r.UserId == userId);
+            var removed = all.RemoveAll(r => r.Value.UserId == userId);
             if (removed > 0)
             {
                 await WriteAllAsync(all, ct);
@@ -261,7 +265,14 @@ public sealed class LocalFileRecipeRepository(string filePath) : IRecipeReposito
 
     public void Dispose() => _lock.Dispose();
 
-    private static VersionedRecipe Versioned(Recipe recipe) => new(recipe, RecipeContentVersion.Of(recipe));
+    private static VersionedRecipe Versioned(StoredDocument<Recipe> recipe) =>
+        new(recipe.Value, RecipeContentVersion.Of(recipe)) { UnknownBytes = recipe.UnknownBytes };
+
+    private static int IndexOf(List<StoredDocument<Recipe>> all, string userId, string id) =>
+        all.FindIndex(r => r.Value.UserId == userId && r.Value.Id == id);
+
+    private static List<StoredDocument<Recipe>> AsNew(IEnumerable<Recipe> recipes) =>
+        recipes.Select(r => new StoredDocument<Recipe>(r)).ToList();
 
     private static void RequireOwner(string userId, IReadOnlyList<Recipe> recipes)
     {
@@ -284,8 +295,8 @@ public sealed class LocalFileRecipeRepository(string filePath) : IRecipeReposito
         }
     }
 
-    private Task<List<Recipe>> ReadAllAsync(CancellationToken cancellationToken) => _file.ReadAllAsync(cancellationToken);
+    private Task<List<StoredDocument<Recipe>>> ReadAllAsync(CancellationToken cancellationToken) => _file.ReadAllAsync(cancellationToken);
 
-    private Task WriteAllAsync(List<Recipe> recipes, CancellationToken cancellationToken) =>
+    private Task WriteAllAsync(List<StoredDocument<Recipe>> recipes, CancellationToken cancellationToken) =>
         _file.WriteAllAsync(recipes, cancellationToken);
 }

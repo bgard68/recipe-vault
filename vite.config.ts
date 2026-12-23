@@ -1,5 +1,5 @@
 import { fileURLToPath } from 'node:url';
-import { defineConfig } from 'vite';
+import { defineConfig, normalizePath } from 'vite';
 import react from '@vitejs/plugin-react';
 
 export default defineConfig({
@@ -20,9 +20,11 @@ export default defineConfig({
     port: 5173,
     // The .NET API (server/) is not part of the frontend. Watching it made the dev server
     // crash with EBUSY when the API rewrote its local data file, and rebuild churn in bin/obj
-    // is wasted work.
+    // is wasted work. .claude/worktrees can hold many copies of the repo: watching 16 of them held
+    // the first page back by about 15 seconds. Only this checkout's own .claude is meant: a pattern
+    // for any .claude would also match every file of a dev server that runs inside a worktree.
     watch: {
-      ignored: ['**/server/**'],
+      ignored: ['**/server/**', `${normalizePath(import.meta.dirname)}/.claude/**`],
     },
     proxy: {
       '/api': {

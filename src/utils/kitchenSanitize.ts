@@ -28,6 +28,8 @@ export interface DocumentKind<T> {
   name: string;
   /** What it holds, in the plural: "items". */
   rowsName: string;
+  /** The field that holds its rows. */
+  listField: 'entries' | 'items';
   empty: T;
   /** How many rows it can hold, and the refusal of one with more. */
   full: { max: number; message: string };
@@ -175,6 +177,7 @@ const FULL_LIST = {
 export const MEAL_PLAN: DocumentKind<MealPlan> = {
   name: 'meal plan',
   rowsName: 'planned recipes',
+  listField: 'entries',
   empty: { entries: [] },
   full: FULL_PLAN,
   replacedText: (count) => removedNote(count).trim(),
@@ -189,6 +192,7 @@ export const MEAL_PLAN: DocumentKind<MealPlan> = {
 export const SHOPPING_LIST: DocumentKind<ShoppingList> = {
   name: 'shopping list',
   rowsName: 'items',
+  listField: 'items',
   empty: { items: [] },
   full: FULL_LIST,
   rows: ({ items }) => items.map(({ id, item }) => ({ id, name: item })),

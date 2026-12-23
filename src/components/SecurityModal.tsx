@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useBackdropClose } from '../hooks/useBackdropClose';
+import { useBackStep } from '../hooks/useBackStep';
 import { useDialogFocus } from '../hooks/useDialogFocus';
 import type { AuthSessionState } from '../types/recipe';
 import { errorMessage as messageOf, reportError } from '../utils/errors';
@@ -42,6 +43,10 @@ export function SecurityModal({
   useDialogFocus(panelRef);
   const backdrop = useBackdropClose(() => {
     if (!stoppingLinks) onClose();
+  });
+  useBackStep(() => {
+    if (stoppingLinks) return false;
+    onClose();
   });
   const isEntra = session.provider === 'entra-external-id';
 

@@ -21,6 +21,11 @@ interface AuthScreenProps {
   /** From useSession: the sign-in calls this screen makes. */
   signIn: SignInActions;
   onAuthenticated: (session: AuthSessionState) => void;
+  /**
+   * Set while this tab holds a sign-in that could not be resumed, which `alertMessage` explains. Only
+   * these two are then offered: anything else would look as if nobody were signed in.
+   */
+  stillSignedIn?: { tryAgain: () => void; signOut: () => void } | null;
 }
 
 export function AuthScreen({
@@ -28,6 +33,7 @@ export function AuthScreen({
   alertMessage,
   signIn,
   onAuthenticated,
+  stillSignedIn,
 }: AuthScreenProps) {
   const [name, setName] = useState('');
 
@@ -57,7 +63,16 @@ export function AuthScreen({
           </div>
         )}
 
-        {signIn.entraConfigured ? (
+        {stillSignedIn ? (
+          <div className="auth-form">
+            <button type="button" className="btn btn-primary auth-submit" onClick={stillSignedIn.tryAgain}>
+              Try again
+            </button>
+            <button type="button" className="btn btn-secondary auth-submit" onClick={stillSignedIn.signOut}>
+              Sign out
+            </button>
+          </div>
+        ) : signIn.entraConfigured ? (
           <div className="auth-form">
             <EntraSignIn signIn={signIn} onAuthenticated={onAuthenticated} />
             <button type="button" className="btn btn-secondary auth-submit" onClick={signIn.openDemo}>

@@ -12,7 +12,7 @@ compromised.
 ```mermaid
 flowchart LR
     U[Browser: React SPA] -- "sign-in pop-up (PKCE)" --> E[Entra External ID]
-    E -- "access token, kept in memory" --> U
+    E -- "tokens, kept in the tab's sessionStorage" --> U
     U -- "HTTPS + Bearer token" --> A[ASP.NET Core API<br/>App Service F1]
     A -- "managed identity, RBAC<br/>(no keys)" --> C[(Cosmos DB for NoSQL<br/>container Recipes, /userId)]
     S[Static Web Apps Free] -- "serves the SPA" --> U
@@ -52,10 +52,16 @@ choice below is marked with where its reason is recorded.
 - **Entra External ID.** Sign-up, sign-in, password and passcode handling, MFA and signing-key
   rotation are Microsoft's, so the app stores no password and handles none (README). Free up to
   50,000 monthly active users.
-- **MSAL with in-memory token storage.** Tokens live only in the page's memory, never in
-  `localStorage` or `sessionStorage`, so a script injected into the page later cannot read old
-  tokens from storage (README, `src/api/authEntra.ts`). The cost is a sign-in after a reload, and
-  sign-in through a pop-up rather than a redirect, which MSAL does not allow with memory storage.
+- **MSAL with tokens in `sessionStorage`.** The owner chose this over memory in December 2026, so that
+  a reload stays signed in. The account and its access, ID and refresh tokens stay in the tab until
+  sign-out or until the tab is closed (`src/api/entraClient.ts`). MSAL stores them there as plain text,
+  so a script injected into the page could read them; the CSP, which allows only the app's own scripts,
+  is what guards against that. `localStorage` is not used: every tab would share it, and it outlives
+  the tab. A refresh token works for 24 hours after sign-in, however often it is renewed, and
+  Microsoft offers no setting to shorten that
+  ([Microsoft](https://learn.microsoft.com/entra/identity-platform/refresh-tokens)). A tab the browser
+  restores, or a duplicate of a signed-in tab, may still be signed in, so people should sign out on a
+  shared computer. Sign-in stays a pop-up rather than a redirect, so the page keeps what is open in it.
 - **Static Web Apps Free.** It serves static files with HTTPS and holds only public sign-in
   identifiers, no client secret (README).
 - **React, TypeScript and Vite.** No reason was recorded; the commits only upgrade them.
@@ -84,11 +90,14 @@ per-user cap, the version checks or the Idempotency-Key protocol. A create and a
 `DefaultAzureCredential`; otherwise the local JSON file. Both pass the same contract tests. See
 [DATABASE.md](DATABASE.md).
 
+**Changing a stored field or a limit:** older documents, open browser tabs and an API rollback all mix old
+and new code and data. Follow [Changing stored data](DATABASE.md#changing-stored-data).
+
 ## Web app layout
 
 | Folder | Holds |
 | --- | --- |
-| `src/api` | Sign-in (`authApi.ts` over `authEntra.ts` for MSAL, `authDemo.ts` for the demo, `authLocalPreview.ts`, `authBackendProbe.ts`), the recipe API (`recipesApi.ts` over `recipesHttp.ts` and the browser-only `recipesLocal.ts`), list paging, retries, timeouts, idempotency keys, ETag tracking |
+| `src/api` | Sign-in (`authApi.ts` over `authEntra.ts` for Microsoft sign-in and `entraClient.ts` for MSAL's client and settings, `authDemo.ts` for the demo, `authLocalPreview.ts`, `authBackendProbe.ts`, `authStoredSignIn.ts` for what the tab keeps, `authOtherTabs.ts` for signing out duplicated tabs), the recipe API (`recipesApi.ts` over `recipesHttp.ts` and the browser-only `recipesLocal.ts`), list paging, retries, timeouts, idempotency keys, ETag tracking |
 | `src/hooks` | State and actions: recipes, saving, mutations, pasting a recipe, import and export, restore, delete-all, session |
 | `src/components` | The UI |
 | `src/utils`, `src/types`, `src/data` | Pure helpers, types, and the sample recipes |
@@ -104,9 +113,9 @@ that address) opens the app without an account (`src/api/authDemo.ts`). Its reci
 shopping list are in that browser's `localStorage`, under keys of their own. It has no sharing. It holds no token and sends nothing to the API or
 Microsoft, not even the health check that wakes the API; `useSession` fixes its storage to the browser. Fonts
 and recipe photos still load from their own sites. A bar says where the recipes are and offers
-sign-in. A reload stays in the demo; leaving it takes `demo` out of the address. MSAL keeps accounts
-only in memory, so loading `/?demo` starts the demo even for someone who was signed in a moment
-before; if MSAL ever did hold an account at start-up, the account would win. Demo recipes never move
+sign-in. A reload stays in the demo; leaving it takes `demo` out of the address. In a tab
+that is signed in, loading `/?demo` opens the account and not the demo. Signing out, an expired session
+and "Try the demo" itself remove the stored sign-in, so it never stands in the way. Demo recipes never move
 to an account by themselves: export them, sign in, then import the file. Two tabs that keep recipes
 in the browser share that storage, so a change is written into the recipe as it is stored at that
 moment, and only in the fields the user changed: another tab's changes to the other fields stay, and a
@@ -318,15 +327,18 @@ named after the hash, then the owner's share record, which must hold the same ha
 which must have the creation time in that record. It then reads the share record once more, so a link
 turned off meanwhile shows nothing. That is four point reads for a working link, one for an unknown
 token and none for a malformed one. A malformed, unknown, replaced or turned-off token, a deleted
-recipe and sharing being off all give the same 404.
+recipe and sharing being off all give the same 404. So does a link whose hash is in
+`Sharing:BlockedLinks`, which the endpoint checks before it reads anything.
 
 **How a link ends:** the owner turns sharing off for the recipe or for all recipes at once (**Account >
 Stop All Sharing…**), makes a new link, deletes the recipe, deletes all their recipes, or, for a shared
-sample, resets the samples to the originals.
+sample, resets the samples to the originals. Whoever runs the site can also
+[block one link](setup.md#take-down-a-reported-link); nothing stored changes, the recipe still shows as
+shared to its owner, and the owner can make a new link.
 
-**Sharing is off by default.** It is on only while `Sharing:ReportEmail` holds a valid address and
-`Sharing:Enabled` is `true`, its default. A mistake in either setting turns sharing off with a warning
-in the log, and does not stop the API. While it is off, no link opens and no new one can be made, but a link
+**Sharing is off by default.** It is on only while `Sharing:ReportEmail` holds a valid address,
+`Sharing:Enabled` is `true`, its default, and `Sharing:BlockedLinks` is empty or a valid list. A mistake
+in any of them turns sharing off with a warning in the log, and does not stop the API. While it is off, no link opens and no new one can be made, but a link
 can still be turned off. The stored records stay, so the links work again once sharing is back on
 ([setup](setup.md#shared-links-settings-and-takedown)). The address is a setting, not in the repository.
 `POST /api/shared` returns it with the recipe, and the shared page checks it and makes a "Report this
@@ -355,7 +367,7 @@ replaced or ended it before it was finished. The user can simply try again.
 nothing in the browser. It asks search engines not to list it. It loads the photo only after a click on
 "Show photo", next to the name of the site the photo comes from, because that site then sees the
 visit. A share link pasted into a tab where the app is running is offered in a new tab: opening it in
-place would end the session, which is only in that page's memory.
+place would lose an unsaved form.
 
 ## API
 
@@ -552,7 +564,7 @@ the user has deleted the saved recipes by then, that repeat saves them again.
 | One request attempt | 30 seconds | `src/api/retryPolicy.ts` |
 | Attempts per request | 3 | same |
 | Waiting for a sleeping API | 90 seconds, checked every 2-15 seconds | `src/api/apiWakeup.ts` |
-| Sign-in pop-up | 5 minutes | `src/api/authEntra.ts` |
+| Sign-in pop-up | 5 minutes | `src/api/entraClient.ts` |
 
 The sign-in screen does not wait for the API. Loading the page, except as the demo, sends one health
 check in the background, which starts waking a sleeping API while the user signs in. If the API is still asleep
@@ -614,6 +626,44 @@ of the meal plan and the shopping list count towards the same 16. For recipes, a
 16 KiB and grows as bytes arrive, so a request that has sent little holds little
 (`JsonBodyReader.cs`).
 
+### Daily byte budgets
+
+F1 sends at most 165 MB a day; past that, Microsoft's documentation says, every request gets a 403
+until midnight UTC (whether Azure enforces it on this Linux app was not tested). The rate limits count
+requests, not bytes, so the API also counts what it sends per UTC day and refuses requests before the
+app gets there (`DailyByteBudget.cs`):
+
+| Budget, MB per UTC day | Refuses new requests at | Cuts a running answer at |
+| --- | --- | --- |
+| Recipe lists, per user | 25 | 30 |
+| Other answers to a signed-in user, per user | 15 | 20, reads (`GET`) only |
+| Shared links, per address | 3 | 5 |
+| Shared links, in total | 30 | 35 |
+| Whole app | 110 for lists and shared links, 150 for other signed-in answers | 155, all but saves |
+
+- A refusal is a JSON 429 with `Retry-After` set to the seconds until midnight UTC. A cut closes the
+  connection, so the client sees a failed request, not a short answer; the next one gets the 429.
+- The answer to a save is never cut, because the save would look failed. Reads are, because nothing
+  caps how many one user runs at once: a minute's 120 large recipes would otherwise all get in before
+  any was counted. The answers to saves already running can still go past the limit.
+- Never refused: health, the auth status, deletes and ending the sharing of a recipe. Everything counts
+  towards the app's total, these included.
+- Counted as sent, after compression, plus 400 bytes per answer for headers. TLS and HTTP framing are
+  not counted; the gap between 155 and 165 leaves room for them and for saves already running.
+- Still possible: three accounts, or one person without an account sending about 236,000 requests (at
+  466 bytes per answer), can use up a day's lists for everyone, while deletes and health keep working.
+  Errors and refusals are never cut, so about 372,000 such requests in a day would reach Azure's own
+  limit.
+- The counts are in memory, for at most 10,000 users and 10,000 addresses; callers after that share one
+  count. A restart sets them back to zero, and so does F1 unloading the idle app, while Azure's own
+  count goes on. They therefore make running out much harder, not impossible.
+- When a budget runs out the API logs one line with the budget's name, never whose it is.
+- They hold on App Service only, unless `DailyBytes:Enabled` says otherwise. The other settings are in
+  the `DailyBytes` section of `appsettings.json`; a value that is not positive, or a cut below its
+  refusal, stops the API at startup.
+
+### The client address
+
 The client address is the rightmost `X-Forwarded-For` entry, the one App Service's front end
 appends. An IPv4 client is counted per address; an IPv6 client per /64 prefix, because one host
 usually holds a whole /64 and can pick a new address in it for every request; an IPv4-mapped
@@ -631,6 +681,16 @@ the second means something reached the app around the front end and could forge 
   app refuses its token, does not send the request and tells the user. If signing out of Microsoft
   fails, the sign-in screen says that the Microsoft account may still be signed in on this browser.
   After an expired session it says the same about a shared computer.
+- **The stored sign-in** is removed from the tab when the user signs out (before Microsoft's window
+  opens, so a blocked window changes nothing), when the session expires, when Microsoft no longer
+  accepts it, and when the stored data is damaged. An account that finishes in a window that was given
+  up, in a renewal meant for somebody else, or after sign-out is removed again at once. Only the
+  account that was accepted (MSAL's active account) is resumed after a reload. When it
+  cannot be resumed for now (the API or Microsoft does not answer), it stays stored, and the page says
+  so and offers only "Try again" and "Sign out". Signing out also ends the duplicates of that tab that
+  are running RecipeVault at that moment: they share the sign-in's random id, which is all that is sent
+  between tabs. A duplicate that is asleep, shows another page or is restored later is not reached and
+  may stay signed in. A tab with a sign-in of its own is left alone.
 - **Isolation:** a signed-in user's queries, reads and writes are scoped to that user's partition, so
   one user cannot reach another's recipes. The exception is a recipe its owner has shared: whoever has
   the link can read that one recipe ([Sharing](#sharing-a-recipe-by-link)). A user id in the form of a

@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.Azure.Cosmos;
 using RecipeVault.Application.Recipes;
 using RecipeVault.Domain.Recipes;
+using RecipeVault.Infrastructure.StoredForm;
 
 namespace RecipeVault.Infrastructure.Cosmos;
 
@@ -23,7 +24,7 @@ internal static class CosmosVersionedQuery
         CancellationToken cancellationToken)
     {
         var recipes = new List<VersionedRecipe>();
-        await foreach (var recipe in StreamAsync(container, query, userId, cancellationToken))
+        await foreach (var recipe in StreamAsync(container, query, userId, Read, cancellationToken))
         {
             recipes.Add(recipe);
         }
@@ -31,11 +32,15 @@ internal static class CosmosVersionedQuery
         return recipes;
     }
 
-    /// <summary>As <see cref="RunAsync"/>, reading the next page only when the caller gets to it.</summary>
-    public static async IAsyncEnumerable<VersionedRecipe> StreamAsync(
+    /// <summary>
+    /// What <paramref name="read"/> makes of each document, reading the next page only when the
+    /// caller gets to it.
+    /// </summary>
+    public static async IAsyncEnumerable<T> StreamAsync<T>(
         Container container,
         QueryDefinition query,
         string userId,
+        Func<JsonElement, T> read,
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         var options = new QueryRequestOptions { PartitionKey = new PartitionKey(userId) };
@@ -50,19 +55,21 @@ internal static class CosmosVersionedQuery
             using var page = await JsonDocument.ParseAsync(response.Content, cancellationToken: cancellationToken);
             foreach (var document in page.RootElement.GetProperty("Documents").EnumerateArray())
             {
-                yield return Read(document);
+                yield return read(document);
             }
         }
     }
 
-    /// <summary>One recipe document of a stream query's page, with its <c>_etag</c> as the version.</summary>
+    /// <summary>
+    /// One recipe document of a stream query's page, with its <c>_etag</c> as the version. Its unknown
+    /// fields are not measured, which would write every listed recipe out again for nothing.
+    /// </summary>
     internal static VersionedRecipe Read(JsonElement document)
     {
-        var recipe = document.Deserialize<Recipe>(RecipeJson.Options)
-            ?? throw new InvalidDataException("Cosmos DB returned an empty recipe document.");
+        var recipe = StoredDocument<Recipe>.Read(document);
         var etag = document.TryGetProperty(ETagProperty, out var value) && value.ValueKind == JsonValueKind.String
             ? value.GetString()!
             : throw new InvalidDataException("Cosmos DB returned a recipe without an ETag.");
-        return new VersionedRecipe(recipe, etag);
+        return new VersionedRecipe(recipe.Value, etag);
     }
 }

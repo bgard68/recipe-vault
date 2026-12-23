@@ -286,6 +286,7 @@ did before. A path being removed stops being used at once, and a query on it doe
 | Request body | 64 KiB to create, 1 MiB to update (so a large imported recipe can still be edited), 1 MiB per import, 1 KiB per restore | 413 | `RecipeEndpoints.cs` |
 | Recipe lists running at once, per user | 4 (`RateLimiting:UserConcurrentLists`) | 429 | `RateLimitingSetup.cs` |
 | Recipe updates, and meal plan and shopping list saves, running at once, per user | 16 in all (`RateLimiting:UserConcurrentUpdates`) | 429 | `RateLimitingSetup.cs` |
+| Bytes sent per UTC day | per user, per address and for the whole app ([the budgets](ARCHITECTURE.md#daily-byte-budgets)) | 429, `Retry-After` until midnight UTC | `DailyByteBudget.cs` |
 | Update retries on a write conflict | 3, then 409 | 409 | `RecipeService.cs` |
 | Meal plan | 200 entries; title 200 characters; servings a whole number 1-100; a real `YYYY-MM-DD` day | 400 | `KitchenRules.cs`, `MealPlanBuilder.cs` |
 | Shopping list | 300 items; item, amount and unit 300 characters each; up to 10 recipe titles of 200 characters per item | 400 | `KitchenRules.cs`, `ShoppingListBuilder.cs` |
@@ -297,6 +298,117 @@ The per-user cap is checked by counting and then writing, without a transaction,
 racing at the cap can both pass. It bounds storage; it is not an exact quota. The size limit is soft
 too, and small recipes can take an account to about twice its value
 ([why](ARCHITECTURE.md#concurrency-and-race-conditions)).
+
+The web app has copies of the recipe, meal plan, shopping list and import limits. Tests compare them
+with the C# source (`test/apiLimits.test.mjs`, `test/parsePastedRecipe.test.mjs`,
+`test/importPlan.test.mjs`), so a limit changes on both sides in one commit.
+
+## Changing stored data
+
+Read this before you add, rename or remove a stored field, or change a limit. There is no migration
+step: a document keeps its old shape until someone saves it again. So code and data of different ages
+always meet:
+
+- **Old data, new code.** A document saved before the change, a restored backup or an older exported file
+  does not have the new field.
+- **New data, old code.** A browser tab stays on the version it loaded, because nothing tells it to
+  reload. After a [rollback](setup.md#undo-a-bad-deploy) the older API reads what the newer one saved.
+
+**What the code does for you**
+
+- The API reads a recipe, meal plan, shopping list or share record that lacks a field with the default in
+  `StoredDefaults.cs`.
+- When the API saves a changed recipe, meal plan or shopping list, it keeps the stored fields it does not
+  know, also in each row, which it finds by its `id`. Those of a removed row are lost. So a rollback does
+  not erase a new field, unless it goes back to a version without `StoredDefaults.cs`.
+- A recipe update changes only the fields that were sent (`RecipeBuilder`), so an old tab leaves a new one
+  as it is.
+- An unknown field in a request is ignored, not refused. After a rollback, what a newer tab sends in it is
+  not saved.
+
+**What it does not do**
+
+- The meal plan and the shopping list are sent whole. A tab sends back the simple fields it does not know:
+  text, numbers, true or false, and lists of these, up to about 2,000 characters a row. It saves nothing
+  when the document holds something else it cannot hold, such as a new field with an object in it, a longer
+  text or more rows, and asks the user to reload (`src/utils/storedDocument.ts`). So keep a new field
+  simple. Tabs opened before the web app had that file still cut long texts and drop extra rows and unknown
+  fields when they save.
+- In these two documents the API refuses a missing field with a 400 (`KitchenBuilderTests`), so make a new
+  one optional.
+- Rows are saved as they are sent, a recipe's ingredients too. Once the API knows a new field in a row, a
+  save without it clears the stored value, and an old tab never sends one in an ingredient. So when it is
+  not sent, make the API keep the value stored in the row with the same `id`.
+
+**The order: read first, write later.** The version that can read the new shape goes live before the one
+that writes it. That takes two pushes. One push with both deploys the API first, but then no earlier version
+knows the new shape if you must roll back.
+
+**A nested field in a meal plan or shopping list row needs one more push, before these two:** the web app
+that knows it. If the API returns such a field first, even as a default, nobody with rows can save until
+they load the new web app.
+
+| Change | First push | Later push |
+| --- | --- | --- |
+| Add a field | The API reads and accepts it, optional and with a default in `StoredDefaults.cs`. A new kind of row has an `id`. The web app reads it. | The web app lets the user fill it in. |
+| Remove a field | In a recipe, the web app stops using it. Recipes from the API are not checked in the browser, so a tab that still uses the field can fail without it. In the meal plan or the shopping list, the API stops requiring it, or a save without it is a 400. | In a recipe, the API stops reading it. In the other two, the web app stops using it, and the API stops reading it in a push after that. |
+| Raise a limit | The web app reads up to the new limit, with a separate constant. Without that, the shared page refuses a recipe over the limit, and a longer meal plan or shopping list is shown in part and not saved. | `RecipeRules.cs` or `KitchenRules.cs` and the web app's copy, together. |
+
+- **Never rename a stored field, change its type or meaning, or use a removed name again.** Add a new field
+  instead. To rename it only in the C# code, keep the JSON name with
+  `[property: JsonPropertyName("...")]`.
+- **A removed field stays in the stored documents,** as one the API does not know. To erase the values you
+  need a separate job.
+- **Lowering a limit** leaves longer data in the store. A longer recipe can still be read, and an update is
+  refused only if it sends that field (`RecipeTextLimits.cs`). But the recipe form sends every field, so
+  the user must shorten the text before saving. Do not lower a limit of the meal plan or the shopping list:
+  the web app would show a longer one in part and save no change to it, so the user could not shorten it.
+- **After raising a limit,** the older API still reads the longer data, but refuses a save that sends it.
+  Check the request body limits above too.
+- **The number of tags and the number ranges of a recipe are different.** The API does not refuse a value
+  over them: it drops the extra tags and moves the number into the range, and says nothing
+  (`RecipeBuilder.cs`). After lowering one, or after raising one and rolling back, the next save from the
+  recipe form does that to the stored values.
+- Leave time between the two pushes, so that old tabs are closed or reloaded. The app cannot tell you when
+  that is.
+
+**Tests to extend**
+
+| Part | Tests |
+| --- | --- |
+| Defaults, "not sent", limits | `RecipeBuilderTests`, `RecipeTextLimitsTests`, `KitchenBuilderTests` |
+| Every store saves and reads it | `RecipeRepositoryContract`, `UserDocumentStoreContract`, `CosmosRecipeRepositoryTests` |
+| Older and newer stored documents | `StoredShapeContract`, `StoredShapeEndpointTests` |
+| Requests, unknown and missing fields | `RecipeEndpointTests`, `KitchenEndpointTests` |
+| What a stranger with a link sees | `RecipeSharingServiceTests`, `test/sharedRecipePage.test.mjs` |
+| The web app's readers | `test/recipeSanitize.test.mjs`, `test/kitchenApi.test.mjs`, `test/userDocument.test.mjs` |
+| An older tab and a newer meal plan or shopping list | `test/newerDocument.test.mjs` |
+
+Some of these tests hold today's limits as numbers on purpose, so changing a limit means deciding to
+change them.
+
+**Example: add an optional `cuisine` to a recipe**
+
+First push:
+
+1. `Recipe.cs`: add `string? Cuisine` as the last parameter, without a C# default, so that nothing compiles
+   until `StoredDefaults.cs` has one too: null, which is not stored. `StoredShapeContract` must then list
+   it as optional, like `ImageUrl`.
+2. `RecipeRules.cs`: add `MaxCuisineLength`. Add the same number to `RECIPE_LIMITS` in
+   `src/utils/pastedLimits.ts`, or `parsePastedRecipe.test.mjs` fails.
+3. `RecipeInput.cs` and `RecipeInputMapper.cs`: read it from the request. `RecipeBuilder.cs`: not sent
+   keeps the stored value, and blank clears it. `RecipeTextLimits.cs`: check it only when it was sent.
+4. `src/types/recipe.ts`: add `cuisine?: string`. It stays optional, because an older API does not send it.
+   `src/api/recipeSanitize.ts`: read it, or the demo loses it at the next load.
+5. Leave `SharedRecipe.cs` alone, unless strangers with a link should see it. A test lists its fields.
+
+Later push:
+
+1. Add it to the form (`buildRecipeInput.ts`) and show it.
+2. `src/hooks/useDuplicateRecipe.ts`: add it to the copy, which lists its fields one by one. Nothing warns
+   you if it is missing, and the copy has no cuisine.
+3. `src/api/retriedConflict.ts`: add how it is compared, or a save that was sent twice can ask about a
+   conflict that is not there.
 
 ## Throttling and failures
 

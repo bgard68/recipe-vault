@@ -6,10 +6,16 @@
 // A request belongs to the session it started in: it is never sent, or sent again, under another
 // one. getToken answers for whoever is signed in when it is called, so a request held up over a
 // sign-out and a sign-in would otherwise act on the next person's recipes.
-import { ApiError, isDomException, RequestTimeoutError, SessionChangedError } from '../utils/errors.ts';
+import {
+  ApiError,
+  DamagedAnswerError,
+  isDomException,
+  RequestTimeoutError,
+  SessionChangedError,
+} from '../utils/errors.ts';
 import { captureApiSession } from './authSessionStore.ts';
 import { fetchWithRetry, type RetryDependencies, type RetryRequestOptions } from './fetchWithRetry.ts';
-import { API_ATTEMPT_TIMEOUT_MS, mayHaveReachedEndpoint } from './retryPolicy.ts';
+import { API_ATTEMPT_TIMEOUT_MS, mayHaveReachedEndpoint, parseRetryAfterMs } from './retryPolicy.ts';
 
 export interface AuthenticatedFetchDependencies {
   /** Returns the bearer token, or null when signed out; forceRefresh skips the token cache. */
@@ -96,6 +102,7 @@ async function sendAuthenticated<T>(
   // Attempts of this call; `before` carries what they did across the resend after a 401.
   let attempts = 0;
   let mayHaveApplied = before.mayHaveApplied;
+  const isRead = ['GET', 'HEAD'].includes((init?.method ?? 'GET').toUpperCase());
 
   // The one place a request is refused because its session ended. Run before a token is asked
   // for (it would be the next person's) and, by fetchWithRetry, before every attempt.
@@ -106,7 +113,6 @@ async function sendAuthenticated<T>(
     // Only an attempt answered 401 is known to have done nothing. Even a 429 does not prove it:
     // delete-all can be throttled part-way through (see shouldRetry).
     const sentBefore = before.resent || attempts > 0;
-    const isRead = ['GET', 'HEAD'].includes((init?.method ?? 'GET').toUpperCase());
     throw new SessionChangedError(Boolean(options.followsWrite) || (sentBefore && !isRead), cause);
   };
 
@@ -178,6 +184,7 @@ async function sendAuthenticated<T>(
       etag,
       retried: before.resent || attempts > 1,
       earlierAttemptMayHaveApplied: mayHaveApplied,
+      retryAfterMs: parseRetryAfterMs(response.headers.get('Retry-After')),
     });
   }
 
@@ -186,7 +193,10 @@ async function sendAuthenticated<T>(
   } catch (err) {
     // The attempt's time limit also bounds reading the body (see fetchWithRetry). A body that
     // stalls past it rejects with a TimeoutError DOMException, reported like any other timeout.
-    // Everything else (a malformed body, a dropped stream) is rethrown unchanged.
+    // A read whose body is malformed (SyntaxError) or broke off (TypeError) is a
+    // DamagedAnswerError; the API can cut a recipe list off when the day's traffic is used up.
+    // Everything else is rethrown unchanged, a write's damaged answer included: that write may
+    // have been saved, and callers tell so by the error's type (importMessage.ts).
     //
     // Known limit, accepted: the status line said the write succeeded but its body did not
     // arrive in time, so a saved PUT is reported as "did not answer". The form stays open with
@@ -195,6 +205,7 @@ async function sendAuthenticated<T>(
     // edit and "Keep my changes" saves it again harmlessly. Nothing is lost or duplicated, and a
     // body stalling for 30 s after its headers is rare enough not to justify a special path.
     if (isDomException(err, 'TimeoutError')) throw new RequestTimeoutError(attemptTimeoutMs, err);
+    if (isRead && (err instanceof SyntaxError || err instanceof TypeError)) throw new DamagedAnswerError(err);
     throw err;
   }
 }

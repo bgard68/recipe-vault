@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { useBackdropClose } from '../hooks/useBackdropClose';
+import { useBackStep } from '../hooks/useBackStep';
 import { INITIAL_FOCUS_ATTRIBUTE, useDialogFocus } from '../hooks/useDialogFocus';
 
 interface ShoppingListClearDialogProps {
@@ -13,6 +14,7 @@ export function ShoppingListClearDialog({ count, onConfirm, onClose }: ShoppingL
   const panelRef = useRef<HTMLDivElement>(null);
   useDialogFocus(panelRef);
   const backdrop = useBackdropClose(onClose);
+  useBackStep(onClose);
 
   useEffect(() => {
     // On document, as in SaveConflictDialog, so a window listener underneath does not get it too.

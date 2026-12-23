@@ -156,6 +156,7 @@ export function App() {
         alertMessage={auth.alertMessage}
         signIn={auth.signIn}
         onAuthenticated={auth.handleAuthenticated}
+        stillSignedIn={auth.stillSignedIn}
       />
     );
   }

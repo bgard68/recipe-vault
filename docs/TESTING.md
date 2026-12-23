@@ -2,7 +2,7 @@
 
 [Back to the main README](../README.md)
 
-**2,770 tests** across eleven suites, run in CI on every change to code, tests or CI's own workflow.
+**3,185 tests** across eleven suites, run in CI on every change to code, tests or CI's own workflow.
 Tests are the specification: a failing test means the code is wrong until shown otherwise, and
 no test is weakened, skipped or moved out of a blocking check without the owner's approval.
 
@@ -10,11 +10,11 @@ no test is weakened, skipped or moved out of a blocking check without the owner'
 
 | Suite | Framework | Tests run | Needs | What it covers |
 | --- | --- | --- | --- | --- |
-| `server/tests/RecipeVault.UnitTests` | xUnit | 574 | nothing | Domain rules, the service layer, sharing, the local file store, idempotency, failure mapping, architecture rules, the Cosmos DB indexing policy covering every query |
-| `server/tests/RecipeVault.ApiTests` | xUnit, ASP.NET Core test host | 627 | nothing | Every endpoint over HTTP: auth, Entra tokens, conditional requests, idempotency keys, the meal plan and shopping list, shared links, choosing what to delete, limits, request bodies, rate limiting, errors, CORS, the start-up store check |
-| `server/tests/RecipeVault.CosmosTests` | xUnit | 129 | Cosmos DB emulator (Docker) | The Cosmos DB store against the real emulator: contract, versions, limits, idempotency, sample seeding, the cap's count charge, paging, deleting all of a user's data, the meal plan and shopping list, shared links |
-| `test/*.test.mjs` | Node test runner | 1,331 | nothing | Web app: API client, sign-in, retries, timeouts, idempotency keys, import, conflicts, the meal plan, the shopping list, sharing, scaling amounts, hooks, components, accessibility, architecture rules |
-| `e2e/*.spec.ts` | Playwright (Chromium) | 18 | nothing (starts its own API and sites) | The real UI against the real API, end to end |
+| `server/tests/RecipeVault.UnitTests` | xUnit | 669 | nothing | Domain rules, the service layer, sharing, the local file store, keeping what a newer version stored, idempotency, failure mapping, architecture rules, the Cosmos DB indexing policy covering every query |
+| `server/tests/RecipeVault.ApiTests` | xUnit, ASP.NET Core test host | 748 | nothing | Every endpoint over HTTP: auth, Entra tokens, conditional requests, idempotency keys, the meal plan and shopping list, shared links, blocking one of them, choosing what to delete, limits, request bodies, rate limiting, the daily traffic limit, errors, CORS, the start-up store check |
+| `server/tests/RecipeVault.CosmosTests` | xUnit | 183 | Cosmos DB emulator (Docker) | The Cosmos DB store against the real emulator: contract, versions, keeping what a newer version stored, limits, idempotency, sample seeding, the cap's count charge, paging, deleting all of a user's data, the meal plan and shopping list, shared links |
+| `test/*.test.mjs` | Node test runner | 1,469 | nothing | Web app: API client, sign-in, staying signed in after a reload, the Back button, retries, timeouts, idempotency keys, import, conflicts, the meal plan, the shopping list, sharing, scaling amounts, hooks, components, accessibility, architecture rules |
+| `e2e/*.spec.ts` | Playwright (Chromium) | 25 | nothing (starts its own API and sites) | The real UI against the real API, end to end, and the browser's Back button |
 | `scripts/test_deploy_targets.py` | Python unittest | 12 | Python | Which part of the app a push deploys (`scripts/deploy-targets.py`) |
 | `scripts/test_deploy_guard.py` | Python unittest | 16 | Python, git | That a deploy never replaces newer code that already succeeded (`scripts/deploy-guard.py`) |
 | `scripts/test_runtime_guard.py` | Python unittest | 14 | Python | That an API build for another .NET version than the web app runs is not deployed (`scripts/runtime-guard.py`) |
@@ -25,7 +25,7 @@ no test is weakened, skipped or moved out of a blocking check without the owner'
 Counts are the tests each suite ran locally on 2026-12-22, except the Cosmos DB suite: its count is
 taken from the source, not from a local run, and CI runs it (see [In CI](#in-ci)). A test with
 several inputs counts once per input when it runs, but `dotnet test --list-tests` lists some of
-those tests once, so it shows fewer (546 and 619 for the first two).
+those tests once, so it shows fewer (641 and 740 for the first two).
 
 ## Run them
 
@@ -72,12 +72,12 @@ The whole API runs in-process over HTTP, with an in-memory store (`LocalFileStor
 | Sign-in | `AuthBypassTests`, `AuthorizationTests`, `EntraJwtTests` |
 | Endpoints | `RecipeEndpointTests`, `SampleRecipeEndpointTests`, `LocalFileStoreEndpointTests` |
 | Meal plan and shopping list | `KitchenEndpointTests` (saving only over the version read, limits, one user's documents kept from another), `LocalFileKitchenTests` |
-| Sharing | `SharingEndpointTests` (the same answer for every link that does not work, only the listed fields shown, the token in no log), `SharingSettingsTests` (the report address, the pause and the two rate limits), `StopAllSharingEndpointTests` (only the caller's links end, also while sharing is off) |
+| Sharing | `SharingEndpointTests` (the same answer for every link that does not work, only the listed fields shown, the token in no log), `SharingSettingsTests` (the report address, the pause and the two rate limits), `BlockedLinksTests` (a link that was taken down, and mistakes in the list), `StopAllSharingEndpointTests` (only the caller's links end, also while sharing is off) |
 | Deleting data | `DeleteChosenDataTests` (exactly the chosen parts, and nothing without the right confirmation) |
 | Concurrency | `ConditionalRequestTests`, `ETagsInListTests` |
 | Idempotency | `IdempotencyKeyTests`, `KeyLeftPendingTests` (a saved create or import answers 201 even if its key could not be marked completed) |
 | Limits and input | `RecipeLimitEndpointTests`, `StorageLimitEndpointTests` (422 and nothing saved past 20 MB), `SizeCheckQueueEndpointTests` (a size check that waited too long is a 429 and nothing is saved), `BodyLimitTests`, `JsonBodyBufferTests`, `LargeRecipeUpdateTests`, `NonFiniteNumberTests`, `JsonContentTypeTests` (415), `InvalidTextBodyTests` (text that is not valid Unicode) |
-| Resilience | `StoreFailureTests`, `RateLimitingTests`, `ConcurrentListLimitTests`, `ConcurrentUpdateLimitTests`, `ErrorHandlingAndCorsTests`, `StartupStoreCheckTests` (the health headers, and `unavailable` while the check has failed), `StoreOutageWatchTests` (a later outage shows and ends by itself, and health requests never read the store), `HealthHeadTests` (`HEAD` answers like `GET`) |
+| Resilience | `StoreFailureTests`, `RateLimitingTests`, `ConcurrentListLimitTests`, `ConcurrentUpdateLimitTests`, `DailyByteBudgetTests` (each budget's refusal and cut, and that saves and health go on), `DailyByteCountTests`, `ResponseByteMeterTests` (what counts, on Kestrel), `ErrorHandlingAndCorsTests`, `StartupStoreCheckTests` (the health headers, and `unavailable` while the check has failed), `StoreOutageWatchTests` (a later outage shows and ends by itself, and health requests never read the store), `HealthHeadTests` (`HEAD` answers like `GET`) |
 | Response headers | `SecurityHeadersTests` (`nosniff` on answers, refusals and errors) |
 
 ### Cosmos DB tests (`RecipeVault.CosmosTests`)
@@ -112,7 +112,8 @@ Sign-in, import, list loading and accessibility:
 
 | File | What it checks |
 | --- | --- |
-| `authEntra` | With a fake MSAL client: tokens stay in memory, the API gets the access token and never the ID token, renewal falls back to a pop-up, and a renewal that returns another account, or ends after sign-out, is refused and nothing is sent |
+| `staySignedIn` | The real app over the installed MSAL, with Microsoft's answers scripted: a reload stays signed in without a pop-up, and only as the person who was signed in; sign-out, expiry, a refused or damaged stored sign-in and the demo leave nothing stored; a duplicate of the tab is signed out too, also while it waits; when the API or Microsoft does not answer, the page says that the user is still signed in and offers only "Try again" and "Sign out"; blocked storage still works |
+| `authEntra` | With a fake MSAL client: where tokens are kept, the API gets the access token and never the ID token, renewal falls back to a pop-up, and a renewal that returns another account, or ends after sign-out, is refused and nothing is sent |
 | `useSession` | Replies meant for an earlier session can be told apart, a failed Microsoft sign-out is shown, and the sign-in screen does not wait for the API |
 | `signInAgain`, `signInAgainMsal` | "Start again" after a closed sign-in window: only the latest sign-in signs anybody in, and the second file checks that against the installed MSAL; the account window shows a renewed sign-in |
 | `expiryWhileEditing` | The real app: a 401 on the meal plan or shopping list does not close the open recipe form, and the session ends when the form closes unless a save worked |
@@ -275,8 +276,8 @@ with the shellcheck and pyflakes in its image checking every `run:` step. Any fi
   service does not. The two large-batch tests are checked against the emulator in a non-blocking
   job, and the same rules are checked without it.
 - **Real Entra sign-in.** API tests sign their own tokens with a test key and check every
-  validation rule; the web tests use a fake MSAL client, or in `signInAgainMsal` the installed MSAL with
-  Microsoft's answers scripted; the end-to-end tests use the local
+  validation rule; the web tests use a fake MSAL client, or in `signInAgainMsal` and
+  `staySignedIn` the installed MSAL with Microsoft's answers scripted; the end-to-end tests use the local
   sign-in bypass. Signing in through Microsoft is checked by hand after setup.
 - **Pasting a recipe, and most of the demo, in a real browser.** The web tests cover both. The Playwright
   tests do not paste, and use the demo only for the meal plan, the shopping list and deleting the list.

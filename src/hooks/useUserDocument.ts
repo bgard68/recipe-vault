@@ -16,6 +16,8 @@ export interface DocumentSession {
 
 /** A UserDocument, and what the app needs around it: signing out and deleting data. */
 export interface OwnedDocument<T> extends UserDocument<T> {
+  /** See DocumentSnapshot. */
+  incomplete: boolean;
   /**
    * Saves what is not saved yet and waits for it, but no longer than `limitMs`. Resolves to true
    * when everything is stored; false also when a change was refused, which `problem` tells. For
@@ -124,6 +126,7 @@ export function useUserDocument<T>(
     status: 'loading',
     saving: false,
     problem: null,
+    incomplete: false,
   }));
   // Checked while rendering, so the last user's document is not shown even in the one render
   // between the end of their session and the effect that closes the store.

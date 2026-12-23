@@ -8,7 +8,10 @@ import { API_PROBE_TIMEOUT_MS } from './apiWakeup';
 import { probeBackendStorage, probeUntilAvailable } from './authBackendProbe';
 import { isDemoLink, isDemoSession, removeDemoLink, startDemo } from './authDemo';
 import {
+  endWithOtherTabs,
   findSignedInAccount,
+  forgetEntraSignIn,
+  hasStoredSignIn,
   isEntraFrontendConfigured,
   resumeEntraSession,
   signOutOfEntra,
@@ -20,6 +23,7 @@ export { probeBackendStorage } from './authBackendProbe';
 export { isDemoSession, openDemo } from './authDemo';
 export {
   getApiBearerToken,
+  hasStoredSignIn,
   isEntraFrontendConfigured,
   isSignInTimedOut,
   refreshEntraSession,
@@ -47,6 +51,8 @@ async function wakeApiInBackground(): Promise<void> {
 interface StartUp {
   session: AuthSessionState | null;
   storage: StorageMode | null;
+  /** The sign-in stored in this tab is no longer accepted, and was removed. */
+  expired?: boolean;
 }
 
 let startingUp: Promise<StartUp> | null = null;
@@ -67,7 +73,7 @@ async function startUp(): Promise<StartUp> {
     const account = await findSignedInAccount();
     if (!account) {
       // Before the wake-up check: the demo sends the API nothing. Looking for an account makes no
-      // network request either: it reads what MSAL holds in memory, and MSAL only asks the browser
+      // network request either: it reads what MSAL stored in this tab, and MSAL only asks the browser
       // whether Microsoft's sign-in extension is installed.
       if (isDemoLink()) {
         const demo = startDemo();
@@ -87,9 +93,15 @@ async function startUp(): Promise<StartUp> {
     // before giving up, and then fail loudly instead.
     const probe = await probeUntilAvailable();
     if (!probe.apiAvailable) {
-      throw new Error('The recipe service is not responding. Wait a minute, then reload the page to try again.');
+      // A duplicate of this tab was signed out meanwhile, which signed this one out too.
+      if (!hasStoredSignIn()) return { session: null, storage: null };
+      throw new Error(
+        'You are still signed in on this tab, but the recipe service is not responding. Wait a minute, then try again.'
+      );
     }
-    return { session: await resumeEntraSession(account, probe), storage: probe.storage };
+    const resumed = await resumeEntraSession(account, probe);
+    if (resumed === 'expired') return { session: null, storage: probe.storage, expired: true };
+    return { session: resumed, storage: probe.storage };
   }
 
   // Local preview mode (only when Entra External ID env vars are not configured yet)
@@ -100,11 +112,19 @@ async function startUp(): Promise<StartUp> {
 /**
  * Ends a session the API no longer accepts, so requests and token renewals still running for it are
  * refused as after a sign-out. Nobody chose to sign out, so Microsoft is not told and no pop-up
- * opens. MSAL keeps the old account in memory until the page reloads, but the next sign-in makes
- * its own account the active one.
+ * opens. The account and its tokens are removed from the tab, or the next reload would sign it back
+ * in and the demo could not be opened.
  */
 export function endExpiredSession(): void {
-  setCurrentSession(null);
+  forgetEntraSignIn();
+}
+
+/**
+ * Calls `onEnded` once a sign-out in a duplicate of this tab has ended the sign-in here as well.
+ * Returns the way to stop. Only Microsoft sign-in has duplicates to tell.
+ */
+export function subscribeToSignOutElsewhere(onEnded: () => void): () => void {
+  return isEntraFrontendConfigured ? endWithOtherTabs(onEnded) : () => undefined;
 }
 
 export async function signOut(): Promise<void> {
@@ -115,11 +135,13 @@ export async function signOut(): Promise<void> {
     return;
   }
 
-  forgetLocalPreview();
-  const wasEntra = getCurrentSession()?.provider === 'entra-external-id';
-  setCurrentSession(null);
-
-  if (wasEntra && isEntraFrontendConfigured) {
+  // Without a session there can still be a stored sign-in, one that could not be resumed.
+  if (isEntraFrontendConfigured && (getCurrentSession()?.provider === 'entra-external-id' || hasStoredSignIn())) {
+    // Not forgetLocalPreview as well: it throws when the browser blocks sessionStorage, and
+    // Microsoft would then not be told.
     await signOutOfEntra();
+    return;
   }
+  forgetLocalPreview();
+  setCurrentSession(null);
 }

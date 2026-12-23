@@ -1,5 +1,7 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using RecipeVault.Application.Sharing;
+using RecipeVault.Infrastructure.StoredForm;
 
 namespace RecipeVault.Infrastructure.LocalFile;
 
@@ -8,6 +10,8 @@ namespace RecipeVault.Infrastructure.LocalFile;
 /// (<c>&lt;store&gt;.shares.json</c>). Each call is a whole-file read-modify-write under one lock,
 /// which makes every conditional write a true compare-and-swap. A pending lookup past its time is
 /// treated as gone, as Cosmos DB's ttl does. A file that cannot be parsed is an error, never reset.
+/// As every write rewrites the whole file, each row keeps the fields only a newer version of the app
+/// knows (<see cref="StoredDocument{T}"/>); a new link's record starts afresh, as in Cosmos DB.
 /// </summary>
 public sealed class LocalFileRecipeShareStore(string recipeFilePath, TimeProvider clock) : IRecipeShareStore, IDisposable
 {
@@ -16,14 +20,14 @@ public sealed class LocalFileRecipeShareStore(string recipeFilePath, TimeProvide
     public string FilePath { get; } = recipeFilePath + ".shares.json";
 
     public Task<VersionedRecipeShare?> GetAsync(string userId, string recipeId, CancellationToken cancellationToken) =>
-        ReadAsync(content => content.Shares.Find(s => IsFor(s, userId, recipeId)), cancellationToken);
+        ReadAsync(content => content.Shares.Find(s => IsFor(s, userId, recipeId))?.Value, cancellationToken);
 
     public Task<bool> TrySaveAsync(RecipeShare share, string? version, CancellationToken cancellationToken) =>
         ChangeAsync(
             content =>
             {
                 var index = content.Shares.FindIndex(s => IsFor(s, share.UserId, share.RecipeId));
-                if ((index < 0 ? null : content.Shares[index].Version) != version)
+                if ((index < 0 ? null : content.Shares[index].Value.Version) != version)
                 {
                     return false;
                 }
@@ -33,7 +37,7 @@ public sealed class LocalFileRecipeShareStore(string recipeFilePath, TimeProvide
                     content.Shares.RemoveAt(index);
                 }
 
-                content.Shares.Add(new VersionedRecipeShare(share, Guid.NewGuid().ToString("N")));
+                content.Shares.Add(new(new VersionedRecipeShare(share, Guid.NewGuid().ToString("N"))));
                 return true;
             },
             cancellationToken);
@@ -44,7 +48,7 @@ public sealed class LocalFileRecipeShareStore(string recipeFilePath, TimeProvide
         await ChangeAsync(
             content =>
             {
-                changed = content.Shares.Exists(s => IsFor(s, userId, recipeId) && s.Version != version);
+                changed = content.Shares.Exists(s => IsFor(s, userId, recipeId) && s.Value.Version != version);
                 return !changed && content.Shares.RemoveAll(s => IsFor(s, userId, recipeId)) > 0;
             },
             cancellationToken);
@@ -53,15 +57,15 @@ public sealed class LocalFileRecipeShareStore(string recipeFilePath, TimeProvide
 
     public Task<IReadOnlyList<string>> ListRecipeIdsAsync(string userId, CancellationToken cancellationToken) =>
         ReadAsync<IReadOnlyList<string>>(
-            content => content.Shares.Where(s => s.Share.UserId == userId).Select(s => s.Share.RecipeId).ToList(),
+            content => content.Shares.Select(s => s.Value.Share).Where(s => s.UserId == userId).Select(s => s.RecipeId).ToList(),
             cancellationToken);
 
     public Task AddPendingLookupAsync(ShareLookup lookup, CancellationToken cancellationToken) =>
         ChangeAsync(
             content =>
             {
-                content.Lookups.Add(new Entry(
-                    lookup.TokenHash, lookup.UserId, lookup.RecipeId, clock.GetUtcNow() + IRecipeShareStore.PendingLifetime));
+                content.Lookups.Add(new(new Entry(
+                    lookup.TokenHash, lookup.UserId, lookup.RecipeId, clock.GetUtcNow() + IRecipeShareStore.PendingLifetime)));
                 return true;
             },
             cancellationToken);
@@ -70,31 +74,32 @@ public sealed class LocalFileRecipeShareStore(string recipeFilePath, TimeProvide
         ChangeAsync(
             content =>
             {
-                var index = content.Lookups.FindIndex(l => l.TokenHash == lookup.TokenHash);
+                var index = content.Lookups.FindIndex(l => l.Value.TokenHash == lookup.TokenHash);
                 if (index < 0)
                 {
                     return false;
                 }
 
-                content.Lookups[index] = content.Lookups[index] with { ExpiresAt = null };
+                var pending = content.Lookups[index];
+                content.Lookups[index] = pending.WithValue(pending.Value with { ExpiresAt = null });
                 return true;
             },
             cancellationToken);
 
     public Task<ShareLookup?> GetLookupAsync(string tokenHash, CancellationToken cancellationToken) =>
         ReadAsync(
-            content => content.Lookups.Find(l => l.TokenHash == tokenHash) is { } found
+            content => content.Lookups.Find(l => l.Value.TokenHash == tokenHash)?.Value is { } found
                 ? new ShareLookup(found.TokenHash, found.UserId, found.RecipeId)
                 : null,
             cancellationToken);
 
     public Task DeleteLookupAsync(string tokenHash, CancellationToken cancellationToken) =>
-        ChangeAsync(content => content.Lookups.RemoveAll(l => l.TokenHash == tokenHash) > 0, cancellationToken);
+        ChangeAsync(content => content.Lookups.RemoveAll(l => l.Value.TokenHash == tokenHash) > 0, cancellationToken);
 
     public void Dispose() => _lock.Dispose();
 
-    private static bool IsFor(VersionedRecipeShare entry, string userId, string recipeId) =>
-        entry.Share.UserId == userId && entry.Share.RecipeId == recipeId;
+    private static bool IsFor(StoredDocument<VersionedRecipeShare> entry, string userId, string recipeId) =>
+        entry.Value.Share.UserId == userId && entry.Value.Share.RecipeId == recipeId;
 
     private Task<T> ReadAsync<T>(Func<Content, T> read, CancellationToken cancellationToken) =>
         LockedAsync(async () => read(await LoadAsync(cancellationToken)), cancellationToken);
@@ -134,7 +139,7 @@ public sealed class LocalFileRecipeShareStore(string recipeFilePath, TimeProvide
             }
 
             var now = clock.GetUtcNow();
-            content.Lookups.RemoveAll(l => l.ExpiresAt <= now);
+            content.Lookups.RemoveAll(l => l.Value.ExpiresAt <= now);
             return content;
         }
     }
@@ -152,7 +157,12 @@ public sealed class LocalFileRecipeShareStore(string recipeFilePath, TimeProvide
         }
     }
 
-    internal sealed record Content(List<VersionedRecipeShare> Shares, List<Entry> Lookups);
+    internal sealed record Content(List<StoredDocument<VersionedRecipeShare>> Shares, List<StoredDocument<Entry>> Lookups)
+    {
+        /// <summary>What a newer version stored beside the shares and lookups.</summary>
+        [JsonExtensionData]
+        public Dictionary<string, JsonElement>? Unknown { get; init; }
+    }
 
     /// <summary>A lookup; <see cref="ExpiresAt"/> only while it is pending.</summary>
     internal sealed record Entry(string TokenHash, string UserId, string RecipeId, DateTimeOffset? ExpiresAt);

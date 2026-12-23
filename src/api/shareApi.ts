@@ -3,6 +3,7 @@
 // loads it. The owner's token source is passed in instead (see useShareLink.ts).
 import type { SharedRecipe } from '../types/kitchen';
 import { ApiError, isDomException } from '../utils/errors';
+import { RECIPE_LIMITS } from '../utils/pastedLimits';
 import { isReportAddress, isShareToken } from '../utils/shareLink';
 import { API_BASE_URL } from './apiBaseUrl';
 import { API_PROBE_TIMEOUT_MS, API_WAKE_BUDGET_MS, waitForApi } from './apiWakeup';
@@ -13,6 +14,7 @@ import {
 } from './authenticatedFetch';
 import { abortableSleep } from './fetchWithRetry';
 import { sanitizeRecipe } from './recipeSanitize';
+import { isLongWait, parseRetryAfterMs } from './retryPolicy';
 
 type OwnerOptions = Pick<AuthenticatedRequestOptions, 'isSessionCurrent' | 'signal' | 'maxAttempts'>;
 
@@ -100,6 +102,8 @@ export type SharedRecipeAnswer =
   | { kind: 'gone' }
   /** Too many requests from this address. */
   | { kind: 'busy' }
+  /** The API sends no more shared recipes today. */
+  | { kind: 'used-up' }
   | { kind: 'failed' };
 
 interface ReadSharedOptions {
@@ -148,12 +152,21 @@ async function requestSharedRecipe(token: string, signal: AbortSignal): Promise<
       signal: attemptSignal,
     });
     if (STARTING_STATUSES.has(response.status)) return null;
-    if (response.status === 429) return { kind: 'busy' };
+    if (response.status === 429) {
+      return { kind: isLongWait(parseRetryAfterMs(response.headers.get('Retry-After'))) ? 'used-up' : 'busy' };
+    }
     const isJson = (response.headers.get('Content-Type') ?? '').includes('application/json');
     // A 404 page from anything but the API says nothing about the link.
     if (response.status === 404 && isJson) return { kind: 'gone' };
     if (!response.ok || !isJson) return { kind: 'failed' };
-    const body = parseBounded(await response.text()) as { recipe?: unknown; reportEmail?: unknown } | null;
+    const text = await response.text().catch((err: unknown) => {
+      // The answer broke off part-way, so the API is running: not a start-up to wait for, and each
+      // new try would use up more of the day's traffic. The person can press "Try again".
+      if (err instanceof TypeError) return null;
+      throw err;
+    });
+    if (text === null) return { kind: 'failed' };
+    const body = parseBounded(text) as { recipe?: unknown; reportEmail?: unknown } | null;
     const recipe = toSharedRecipe(body?.recipe);
     // A recipe that cannot be reported is not shown.
     if (!recipe || !isReportAddress(body?.reportEmail)) return { kind: 'failed' };
@@ -170,15 +183,12 @@ async function requestSharedRecipe(token: string, signal: AbortSignal): Promise<
   }
 }
 
-/** Above the largest recipe the limits below allow, even with every character escaped. */
+/** Above the largest recipe RECIPE_LIMITS allows, even with every character escaped. */
 const MAX_ANSWER_LENGTH = 4 * 1024 * 1024;
 
 function parseBounded(text: string): unknown {
   return text.length > MAX_ANSWER_LENGTH ? null : (JSON.parse(text) as unknown);
 }
-
-// The API's limits (RecipeRules.cs).
-const LIMITS = { title: 200, description: 2000, url: 2048, tag: 50, step: 2000, steps: 100, ingredients: 200, ingredientField: 300 };
 
 const tooMany = (value: unknown, max: number) => Array.isArray(value) && value.length > max;
 
@@ -191,22 +201,26 @@ export function toSharedRecipe(value: unknown): SharedRecipe | null {
   if (typeof value !== 'object' || value === null) return null;
   const raw = value as Record<string, unknown>;
   // Checked first, so that a huge list is not worked through.
-  if (tooMany(raw.steps, LIMITS.steps) || tooMany(raw.ingredients, LIMITS.ingredients) || tooMany(raw.tags, 100)) {
+  if (
+    tooMany(raw.steps, RECIPE_LIMITS.MaxSteps) ||
+    tooMany(raw.ingredients, RECIPE_LIMITS.MaxIngredients) ||
+    tooMany(raw.tags, 100)
+  ) {
     return null;
   }
   const clean = sanitizeRecipe(raw, { recipeId: () => '', ingredientId: () => '', userId: '' }, '');
   if (!clean) return null;
   const { title, description, category, difficulty, prepTime, cookTime, servings, tags, ingredients, steps } = clean;
   const fits =
-    title.length <= LIMITS.title &&
-    description.length <= LIMITS.description &&
-    tags.every((tag) => tag.length <= LIMITS.tag) &&
-    steps.every((step) => step.length <= LIMITS.step) &&
+    title.length <= RECIPE_LIMITS.MaxTitleLength &&
+    description.length <= RECIPE_LIMITS.MaxDescriptionLength &&
+    tags.every((tag) => tag.length <= RECIPE_LIMITS.MaxTagLength) &&
+    steps.every((step) => step.length <= RECIPE_LIMITS.MaxStepLength) &&
     ingredients.every((ing) =>
-      [ing.id, ing.amount, ing.unit, ing.item].every((field) => field.length <= LIMITS.ingredientField)
+      [ing.id, ing.amount, ing.unit, ing.item].every((field) => field.length <= RECIPE_LIMITS.MaxIngredientFieldLength)
     );
   if (!fits) return null;
-  const url = (link: string | undefined) => (link && link.length <= LIMITS.url ? link : undefined);
+  const url = (link: string | undefined) => (link && link.length <= RECIPE_LIMITS.MaxUrlLength ? link : undefined);
   return {
     title,
     description,

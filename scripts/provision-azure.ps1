@@ -52,7 +52,7 @@
     The address where readers report a shared recipe. Sharing recipes is on only when it is set.
     Left out, the address the API has now is kept; '' removes it, which turns sharing off. Passed
     like -AlertEmail, and never printed. Sharing paused in the portal (Sharing__Enabled) stays
-    paused either way.
+    paused either way, and shared links that were taken down (Sharing__BlockedLinks) stay down.
 
 .EXAMPLE
     ./scripts/provision-azure.ps1 -WhatIf
@@ -99,13 +99,14 @@ function Read-EnvFile {
 
 function Get-LiveSharing {
     <#
-        The sharing settings the API has now: the report address ('' when none) and whether sharing
-        is enabled, which is true only when the setting is missing or says true, as the API reads
-        it. A failed or empty read stops the script: deploying without these values would clear the
-        address or end a pause.
+        The sharing settings the API has now: the report address ('' when none), the hashes of the
+        blocked links as they are written there ('' when none), and whether sharing is enabled,
+        which is true only when the setting is missing or says true, as the API reads it. A failed
+        or empty read stops the script: deploying without these values would clear the address, end
+        a pause or open the blocked links again.
     #>
     param([Parameter(Mandatory)][string]$ResourceGroup)
-    $live = @{ ReportEmail = ''; Enabled = $true }
+    $live = @{ ReportEmail = ''; Enabled = $true; BlockedLinks = '' }
     $json = Invoke-Native az webapp list --resource-group $ResourceGroup --query '[].name' --output json
     if (-not $json) { throw "Azure did not say which web apps are in $ResourceGroup. Nothing was deployed; re-run." }
     $names = @($json | ConvertFrom-Json | Where-Object { $_ })
@@ -127,11 +128,17 @@ function Get-LiveSharing {
     # Names as the API reads them: ':' means the same as '__', and case does not matter (nor to -eq).
     $emails = @($settings | Where-Object { ($_.name -replace ':', '__') -eq 'Sharing__ReportEmail' })
     $switches = @($settings | Where-Object { ($_.name -replace ':', '__') -eq 'Sharing__Enabled' })
-    if ($emails.Count -gt 1 -or $switches.Count -gt 1) {
+    $blocked = @($settings | Where-Object { ($_.name -replace ':', '__') -eq 'Sharing__BlockedLinks' })
+    if ($emails.Count -gt 1 -or $switches.Count -gt 1 -or $blocked.Count -gt 1) {
         throw 'The API has a Sharing setting twice, with its name written in two ways. Remove one in the portal, then re-run.'
+    }
+    # The template would drop these, and the links in them would open again.
+    if ($settings | Where-Object { ($_.name -replace ':', '__') -like 'Sharing__BlockedLinks__*' }) {
+        throw 'The API has Sharing__BlockedLinks in numbered parts. Put all the hashes in one Sharing__BlockedLinks, separated by commas, then re-run.'
     }
     if ($emails) { $live.ReportEmail = [string]$emails[0].value }
     if ($switches) { $live.Enabled = ([string]$switches[0].value).Trim() -eq 'true' }
+    if ($blocked) { $live.BlockedLinks = [string]$blocked[0].value }
     $live
 }
 
@@ -139,7 +146,7 @@ function Hide-Text {
     <# $Text with every value in $Values replaced, for output that may quote a setting. #>
     param([AllowEmptyString()][string]$Text, [string[]]$Values)
     foreach ($value in $Values | Where-Object { $_ }) {
-        $Text = $Text.Replace($value, '<report address>', [StringComparison]::OrdinalIgnoreCase)
+        $Text = $Text.Replace($value, '<hidden sharing setting>', [StringComparison]::OrdinalIgnoreCase)
     }
     $Text
 }
@@ -220,11 +227,13 @@ if (-not $EnableMonitoring) {
 }
 # The template sets every app setting, so what the API has now has to be sent again to stay.
 # Running this script never turns sharing on, except by giving -SharingReportEmail.
-$liveSharing = if ($existingGroup) { Get-LiveSharing -ResourceGroup $ResourceGroup } else { @{ ReportEmail = ''; Enabled = $true } }
+$liveSharing = if ($existingGroup) { Get-LiveSharing -ResourceGroup $ResourceGroup } else { @{ ReportEmail = ''; Enabled = $true; BlockedLinks = '' } }
 $keepReportEmail = -not $PSBoundParameters.ContainsKey('SharingReportEmail')
 $reportEmail = if ($keepReportEmail) { $liveSharing.ReportEmail } else { $SharingReportEmail }
 $env:RV_SHARING_REPORT_EMAIL = $reportEmail
 $env:RV_SHARING_ENABLED = $liveSharing.Enabled.ToString().ToLowerInvariant()
+$env:RV_SHARING_BLOCKED_LINKS = $liveSharing.BlockedLinks
+$hidden = @($reportEmail, $liveSharing.ReportEmail, $liveSharing.BlockedLinks)
 if (-not $reportEmail) {
     Write-Info 'no report address: sharing recipes will be off (turn it on with -SharingReportEmail)'
 } elseif ($keepReportEmail) {
@@ -235,6 +244,7 @@ if (-not $reportEmail) {
 if (-not $liveSharing.Enabled) {
     Write-Info 'sharing recipes is paused and stays paused (Sharing__Enabled on the API web app)'
 }
+if ($liveSharing.BlockedLinks) { Write-Ok 'the shared links that were taken down stay down' }
 $deployArgs = @(
     'deployment', 'group', 'create',
     '--resource-group', $ResourceGroup,
@@ -242,15 +252,15 @@ $deployArgs = @(
     '--parameters', (Join-Path $RepoRoot 'infra/main.bicepparam')
 )
 if (-not $PSCmdlet.ShouldProcess($ResourceGroup, 'deploy infra/main.bicep')) {
-    Hide-Text (Invoke-Native az @deployArgs --what-if) $reportEmail, $liveSharing.ReportEmail | Write-Host
+    Hide-Text (Invoke-Native az @deployArgs --what-if) $hidden | Write-Host
     Write-Step 'Stopping here: -WhatIf (the Azure what-if above shows what the deployment would change)'
     return
 }
 try {
     $deployed = Invoke-Native az @deployArgs --query properties.outputs --output json
 } catch {
-    # Azure's message can quote what was sent, so it is shown without the address.
-    throw (Hide-Text $_.Exception.Message $reportEmail, $liveSharing.ReportEmail)
+    # Azure's message can quote what was sent, so it is shown without the address and the hashes.
+    throw (Hide-Text $_.Exception.Message $hidden)
 }
 $outputs = $deployed | ConvertFrom-Json
 $webAppName = $outputs.webAppName.value

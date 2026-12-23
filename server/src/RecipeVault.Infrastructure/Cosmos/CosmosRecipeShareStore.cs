@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.Azure.Cosmos;
 using RecipeVault.Application.Sharing;
+using RecipeVault.Infrastructure.StoredForm;
 
 namespace RecipeVault.Infrastructure.Cosmos;
 
@@ -35,7 +36,7 @@ public sealed class CosmosRecipeShareStore(Container container) : IRecipeShareSt
             }
 
             response.EnsureSuccessStatusCode();
-            var document = await JsonSerializer.DeserializeAsync<ShareDocument>(response.Content, RecipeJson.Options, cancellationToken)
+            var document = (await JsonSerializer.DeserializeAsync<StoredDocument<ShareDocument>>(response.Content, RecipeJson.Options, cancellationToken))?.Value
                 ?? throw new InvalidDataException("Cosmos DB returned an empty share record.");
             var etag = response.Headers.ETag ?? throw new InvalidDataException("Cosmos DB returned a share record without an ETag.");
             return new VersionedRecipeShare(
@@ -45,6 +46,8 @@ public sealed class CosmosRecipeShareStore(Container container) : IRecipeShareSt
     public Task<bool> TrySaveAsync(RecipeShare share, string? version, CancellationToken cancellationToken) =>
         CosmosStoreFailures.GuardAsync(async () =>
         {
+            // Written whole: a new link starts afresh, without what a newer version of the app kept
+            // about the link it replaces.
             var id = RecordId(share.RecipeId);
             var partition = new PartitionKey(share.UserId);
             using var body = Serialize(new ShareDocument(
@@ -137,7 +140,7 @@ public sealed class CosmosRecipeShareStore(Container container) : IRecipeShareSt
             }
 
             response.EnsureSuccessStatusCode();
-            var document = await JsonSerializer.DeserializeAsync<LookupDocument>(response.Content, RecipeJson.Options, cancellationToken)
+            var document = (await JsonSerializer.DeserializeAsync<StoredDocument<LookupDocument>>(response.Content, RecipeJson.Options, cancellationToken))?.Value
                 ?? throw new InvalidDataException("Cosmos DB returned an empty share lookup.");
             return new ShareLookup(tokenHash, document.OwnerId, document.RecipeId);
         });

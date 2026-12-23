@@ -38,7 +38,7 @@ internal static class RecipeEndpoints
         // callers with a 401 before a handler runs; the list has its own 401 message.
         var recipes = app.MapGroup("/api/recipes");
         recipes.MapGet("/", RecipeListEndpoint.ListAsync)
-            .WithMetadata(new UnauthenticatedMessage(SignInToViewMessage))
+            .WithMetadata(new UnauthenticatedMessage(SignInToViewMessage), new DailyByteLimit(DailyByteKind.Lists))
             .RequireRateLimiting(RateLimitingSetup.ListPolicy);
         recipes.MapGet("/{id}", GetAsync);
         recipes.MapPost("/", CreateAsync).RequireJsonBody();

@@ -124,6 +124,13 @@ function SharedRecipeView({ token }: { token: string }) {
             sent it for a new one.
           </p>
         )}
+        {/* No "Try again" button: until the limit resets it would only fail again. */}
+        {state.kind === 'used-up' && (
+          <p role="alert" className="shared-message">
+            Shared recipes have reached their daily limit. This link may still work. Please try again later: the limit
+            resets within 24 hours.
+          </p>
+        )}
         {(state.kind === 'busy' || state.kind === 'failed') && (
           <>
             <p role="alert" className="shared-message">

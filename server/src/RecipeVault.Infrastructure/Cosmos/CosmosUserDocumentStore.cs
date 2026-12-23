@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json;
 using Microsoft.Azure.Cosmos;
 using RecipeVault.Application.UserDocuments;
+using RecipeVault.Infrastructure.StoredForm;
 
 namespace RecipeVault.Infrastructure.Cosmos;
 
@@ -10,33 +11,24 @@ namespace RecipeVault.Infrastructure.Cosmos;
 /// partition under a fixed id per kind. A document has a <c>docType</c> (recipes do not), so no
 /// recipe query returns one, and a reserved id (<see cref="ReservedIds"/>), so no recipe route can
 /// touch one. The version is the document's <c>_etag</c>. Creating at a fixed id lets exactly one
-/// of two first saves win. A throttled or unavailable Cosmos DB leaves here as the Application's
-/// store exception (<see cref="CosmosStoreFailures"/>).
+/// of two first saves win. A replace keeps the fields only a newer version of the app knows
+/// (<see cref="StoredDocument{T}"/>). A throttled or unavailable Cosmos DB leaves here as the
+/// Application's store exception (<see cref="CosmosStoreFailures"/>).
 /// </summary>
 public sealed class CosmosUserDocumentStore(Container container) : IUserDocumentStore
 {
     public Task<VersionedUserDocument<T>?> GetAsync<T>(string userId, string kind, CancellationToken cancellationToken)
         where T : class =>
         CosmosStoreFailures.GuardAsync<VersionedUserDocument<T>?>(async () =>
-        {
-            using var response = await container.ReadItemStreamAsync(
-                UserDocumentRecord.IdFor(kind), new PartitionKey(userId), cancellationToken: cancellationToken);
-            if (response.StatusCode == HttpStatusCode.NotFound)
-            {
-                return null;
-            }
-
-            response.EnsureSuccessStatusCode();
-            var record = await JsonSerializer.DeserializeAsync<UserDocumentRecord<T>>(response.Content, RecipeJson.Options, cancellationToken);
-            var content = record?.Content ?? throw new InvalidDataException("Cosmos DB returned a user document without content.");
-            return new VersionedUserDocument<T>(content, ETag(response));
-        });
+            await ReadStoredAsync<T>(userId, kind, cancellationToken) is { } stored
+                ? new VersionedUserDocument<T>(stored.Record.Value.Content, stored.ETag)
+                : null);
 
     public Task<string?> TryCreateAsync<T>(string userId, string kind, T document, CancellationToken cancellationToken)
         where T : class =>
         CosmosStoreFailures.GuardAsync<string?>(async () =>
         {
-            using var body = Serialize(userId, kind, document);
+            using var body = Serialize(new StoredDocument<UserDocumentRecord<T>>(Record(userId, kind, document)));
             using var response = await container.CreateItemStreamAsync(body, new PartitionKey(userId), cancellationToken: cancellationToken);
             if (response.StatusCode == HttpStatusCode.Conflict)
             {
@@ -51,7 +43,13 @@ public sealed class CosmosUserDocumentStore(Container container) : IUserDocument
         where T : class =>
         CosmosStoreFailures.GuardAsync<string?>(async () =>
         {
-            using var body = Serialize(userId, kind, document);
+            if (await ReadStoredAsync<T>(userId, kind, cancellationToken) is not { } stored
+                || !string.Equals(stored.ETag, version, StringComparison.Ordinal))
+            {
+                return null;
+            }
+
+            using var body = Serialize(stored.Record.WithValue(Record(userId, kind, document)));
             var options = new ItemRequestOptions { IfMatchEtag = version };
             using var response = await container.ReplaceItemStreamAsync(
                 body, UserDocumentRecord.IdFor(kind), new PartitionKey(userId), options, cancellationToken);
@@ -75,11 +73,34 @@ public sealed class CosmosUserDocumentStore(Container container) : IUserDocument
             }
         });
 
-    private static MemoryStream Serialize<T>(string userId, string kind, T document)
+    private async Task<(StoredDocument<UserDocumentRecord<T>> Record, string ETag)?> ReadStoredAsync<T>(
+        string userId,
+        string kind,
+        CancellationToken cancellationToken)
+        where T : class
+    {
+        using var response = await container.ReadItemStreamAsync(
+            UserDocumentRecord.IdFor(kind), new PartitionKey(userId), cancellationToken: cancellationToken);
+        if (response.StatusCode == HttpStatusCode.NotFound)
+        {
+            return null;
+        }
+
+        response.EnsureSuccessStatusCode();
+        var record = await JsonSerializer.DeserializeAsync<StoredDocument<UserDocumentRecord<T>>>(
+            response.Content, RecipeJson.Options, cancellationToken);
+        return record?.Value.Content is null
+            ? throw new InvalidDataException("Cosmos DB returned a user document without content.")
+            : (record, ETag(response));
+    }
+
+    private static UserDocumentRecord<T> Record<T>(string userId, string kind, T document)
         where T : class =>
-        new(JsonSerializer.SerializeToUtf8Bytes(
-            new UserDocumentRecord<T>(UserDocumentRecord.IdFor(kind), userId, UserDocumentRecord.UserDocumentDocType, document),
-            RecipeJson.Options));
+        new(UserDocumentRecord.IdFor(kind), userId, UserDocumentRecord.UserDocumentDocType, document);
+
+    private static MemoryStream Serialize<T>(StoredDocument<T> document)
+        where T : class =>
+        new(JsonSerializer.SerializeToUtf8Bytes(document, RecipeJson.Options));
 
     private static string ETag(ResponseMessage response) =>
         response.Headers.ETag ?? throw new InvalidDataException("Cosmos DB returned a user document without an ETag.");

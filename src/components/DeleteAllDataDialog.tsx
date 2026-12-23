@@ -2,6 +2,7 @@ import { Trash2, X } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { DELETE_ALL_CONFIRMATION, type DeleteAllDataState } from '../hooks/useDeleteAllData';
 import { useBackdropClose } from '../hooks/useBackdropClose';
+import { useBackStep } from '../hooks/useBackStep';
 import { useDialogFocus } from '../hooks/useDialogFocus';
 import { deleteButtonLabel, waitReason, type DataPart, type DocumentPart, type PartCounts } from '../utils/deleteParts';
 import { DeleteChoices } from './DeleteChoices';
@@ -75,6 +76,10 @@ export function DeleteAllDataModal({
   useDialogFocus(panelRef);
   const backdrop = useBackdropClose(() => {
     if (!busy) onClose();
+  });
+  useBackStep(() => {
+    if (busy) return false;
+    onClose();
   });
   const confirmed = typed === DELETE_ALL_CONFIRMATION;
   const waiting = waitReason(chosen, { waitingForWrites, waitingForLoad, savingDocuments });

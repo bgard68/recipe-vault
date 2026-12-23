@@ -273,7 +273,7 @@ test('after an expired sign-in the demo opens only by a page load, which drops t
   render(h(App));
   fireEvent.click(await screen.findByRole('button', { name: SIGN_IN }));
   await screen.findByText(/Your session expired/);
-  assert.notEqual(await getApiBearerToken(), null, 'the old account is still in memory');
+  assert.equal(await getApiBearerToken(), null, 'the old account is gone');
   click('Try the demo');
   assert.deepEqual(navigations, ['/?demo']);
   assert.equal(screen.queryByText(DEMO_LABEL), null, 'no demo beside the old account');

@@ -45,8 +45,8 @@ function opener<T>(name: 'meal-plan' | 'shopping-list', kind: DocumentKind<T>): 
     return {
       kind,
       load: async () => localLoadDocument(key, kind),
-      save: async (value, etag, { onSend }) => {
-        const saved = localSaveDocument(key, kind, value, etag);
+      save: async (value, etag, { onSend, unknown }) => {
+        const saved = localSaveDocument(key, kind, value, etag, unknown);
         // Stored by now, so closing the page cannot stop it.
         onSend?.(true);
         return saved;

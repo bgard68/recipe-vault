@@ -1,0 +1,70 @@
+namespace RecipeVault.WebApi.Hosting;
+
+/// <summary>
+/// How much the API sends per UTC day, bound from the <c>DailyBytes</c> configuration section. In
+/// megabytes of 1,000,000 bytes, the smaller of the two meanings, so the count errs on the safe side.
+/// "Refuse" is where the next request gets a 429; "cut" is where an answer already being sent is
+/// broken off, because one that began just under the first limit can still be large.
+/// </summary>
+public sealed class DailyByteOptions
+{
+    public const string SectionName = "DailyBytes";
+
+    public const long BytesPerMegabyte = 1_000_000;
+
+    /// <summary>Whether the budgets hold. Not set: only on App Service, whose daily limit they protect.</summary>
+    public bool? Enabled { get; set; }
+
+    /// <summary>Recipe lists (<c>GET /api/recipes</c>), per signed-in user.</summary>
+    public int UserListsRefuseMegabytes { get; set; } = 25;
+
+    public int UserListsCutMegabytes { get; set; } = 30;
+
+    /// <summary>Everything else a signed-in user is sent.</summary>
+    public int UserOtherRefuseMegabytes { get; set; } = 15;
+
+    /// <summary>
+    /// Reads (GET) among those only: nothing caps how many run at once, so without it a minute's worth
+    /// of large recipes requested together would all get in before any was counted. The answer to a save
+    /// is never cut, because the save would look failed.
+    /// </summary>
+    public int UserOtherReadsCutMegabytes { get; set; } = 20;
+
+    /// <summary>Shared links opened (<c>POST /api/shared</c>), per client address.</summary>
+    public int SharedRefuseMegabytes { get; set; } = 3;
+
+    public int SharedCutMegabytes { get; set; } = 5;
+
+    /// <summary>Shared links opened by everyone together.</summary>
+    public int SharedInTotalRefuseMegabytes { get; set; } = 30;
+
+    public int SharedInTotalCutMegabytes { get; set; } = 35;
+
+    /// <summary>Everything the API sends: from here on, lists and shared links are refused.</summary>
+    public int AppRefuseListsAndSharedMegabytes { get; set; } = 110;
+
+    /// <summary>Everything the API sends: from here on, the other signed-in answers are refused too.</summary>
+    public int AppRefuseOtherMegabytes { get; set; } = 150;
+
+    /// <summary>
+    /// Everything the API sends: here, lists, other reads and shared links being sent are broken off.
+    /// Several accounts that start large reads together are all let in before any of it is counted.
+    /// </summary>
+    public int AppCutMegabytes { get; set; } = 155;
+
+    internal bool AllPositive =>
+        UserListsRefuseMegabytes > 0 && UserListsCutMegabytes > 0
+        && UserOtherRefuseMegabytes > 0 && UserOtherReadsCutMegabytes > 0
+        && SharedRefuseMegabytes > 0 && SharedCutMegabytes > 0
+        && SharedInTotalRefuseMegabytes > 0 && SharedInTotalCutMegabytes > 0
+        && AppRefuseListsAndSharedMegabytes > 0 && AppRefuseOtherMegabytes > 0 && AppCutMegabytes > 0;
+
+    /// <summary>A cut below its refusal would break off answers that were let in on purpose.</summary>
+    internal bool NoCutBelowItsRefusal =>
+        UserListsCutMegabytes >= UserListsRefuseMegabytes
+        && UserOtherReadsCutMegabytes >= UserOtherRefuseMegabytes
+        && SharedCutMegabytes >= SharedRefuseMegabytes
+        && SharedInTotalCutMegabytes >= SharedInTotalRefuseMegabytes
+        && AppCutMegabytes >= AppRefuseListsAndSharedMegabytes
+        && AppCutMegabytes >= AppRefuseOtherMegabytes;
+}

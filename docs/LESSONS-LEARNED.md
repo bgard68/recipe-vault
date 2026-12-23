@@ -33,6 +33,8 @@ guessing.
 | The database was down and the health check said "ok" | [45](#45-a-database-outage-after-start-up-did-not-show) |
 | A test passed while the thing it checks was broken | [49](#49-tests-that-passed-with-the-fault-still-there) |
 | "Nothing has changed" was shown when something had | [51](#51-a-message-said-nothing-had-changed-without-knowing-it) |
+| One person could stop the free app for the rest of the day | [52](#52-one-person-could-use-up-the-days-outgoing-traffic) |
+| A rollback or an old tab could erase newer data | [53](#53-older-code-erased-or-refused-what-a-newer-version-stored) |
 
 ## Security
 
@@ -371,7 +373,7 @@ guessing.
 
 - **Symptom:** redirect sign-in failed with `in_mem_redirect_unavailable`.
 - **Found by:** not recorded in the commit.
-- **Root cause:** tokens are kept only in memory, which does not survive a full-page redirect.
+- **Root cause:** tokens were kept only in memory, which does not survive a full-page redirect.
 - **Fix:** the short-lived redirect state moved to `sessionStorage` and a cookie (`da75fe1`);
   later, MSAL 5 sign-in moved to pop-ups with a `redirect.html` bridge (`287cc70`), and the
   pop-up got five minutes, because a sign-up waiting for an emailed code timed out (`81b35dd`).
@@ -656,6 +658,74 @@ the reviews and the combined test run of the sweep's own changes, before release
 - **Prevention:** the `stopAllSharing` web test answers a first try with 429 and 503, and the next with 401
   and 403.
 
+## After the sweep
+
+Entries 52 to 56 were fixed in the commit that added them to this page. The reviews of the whole app on
+2026-12-22 found 52 to 54; 55 and 56 were known trade-offs until the owner decided to change them. The
+reviews before release found the faults in the first fixes of 52 and 53.
+
+### 52. One person could use up the day's outgoing traffic
+
+- **Symptom:** App Service F1 sends at most 165 MB a day, and Microsoft's documentation says that every
+  request then gets a 403 until midnight UTC (not tested on this app). One account loading up to 20 MB of
+  recipes again and again, or one large shared recipe opened again and again, could use that up.
+- **Root cause:** the rate limits counted requests, not bytes. The first fix let several accounts together
+  pass the limit for the whole app: their running answers were counted against it, but never cut.
+- **Fix:** the API counts the bytes it sends per UTC day, for each user, each address, all shared links and
+  the whole app. A spent budget is a 429, and a running answer is cut, except the answer to a save
+  (`DailyByteBudget.cs`). A restart sets the counts back to zero, so this makes running out much harder,
+  not impossible ([what is left](ARCHITECTURE.md#daily-byte-budgets)).
+- **Prevention:** `DailyByteBudgetTests`, one of them with large reads of four accounts at once.
+
+### 53. Older code erased or refused what a newer version stored
+
+- **Symptom:** after a rollback, or in a tab opened before an update, a save would have dropped fields that
+  the older code did not know. A stored recipe without a field that the code expected could be a 500.
+- **Root cause:** the API and the web app rebuilt a document from the fields they knew. The first fix still
+  lost data when ingredients had the same `id`, as imported and older recipes can: only one of them kept
+  its unknown fields. Some of the web app's copies of the C# limits were compared by no test, so either
+  side could change alone.
+- **Fix:** the API keeps unknown fields, matches rows with the same `id` in their order, and has a default
+  for each missing field (`StoredShape.cs`, `StoredDefaults.cs`). The web app sends unknown fields of the
+  meal plan and shopping list back, or does not save (`storedDocument.ts`).
+- **Prevention:** `StoredShapeContract` runs against every store, `newerDocument` covers the web app, and
+  `apiLimits` compares the limits with the C# source. The steps for a change are in
+  [DATABASE.md](DATABASE.md#changing-stored-data).
+
+### 54. The phone's Back button left the app
+
+- **Symptom:** Back left the app instead of closing the open window, the meal plan or the shopping list.
+- **Root cause:** opening them added nothing to the browser's history.
+- **Fix:** each open step has one history entry, and Back closes the top one. A form with unsaved text asks
+  first, and a window that is busy stays open (`backSteps.ts`, `useBackStep.ts`).
+- **Prevention:** the `backSteps` web test, and `e2e/backButton.spec.ts` in a real browser. A new window
+  needs `useBackStep` too.
+
+### 55. A reload signed people out
+
+- **Symptom:** every reload ended on the sign-in screen.
+- **Root cause:** a design decision: tokens were kept only in memory and never written to the browser's
+  storage.
+- **Fix:** the owner chose `sessionStorage` (`entraClient.ts`). The price is that the tokens are in the tab as
+  plain text until sign-out or until the tab is closed, so a script injected into the page could read them.
+  The Content-Security-Policy, which allows only the app's own scripts, guards against that. A restored or
+  duplicated tab may still be signed in ([why](ARCHITECTURE.md#why-this-stack)).
+- **Prevention:** the `staySignedIn` web test runs this over the installed MSAL: a reload stays signed in as
+  the same person, and sign-out, expiry and damaged data leave nothing stored.
+
+### 56. One reported link could not simply be taken down
+
+- **Symptom:** the only setting that stopped a reported link paused sharing for everyone. Removing one link
+  meant deleting records in the database by hand, with a data role that even the subscription's owner does
+  not have by default.
+- **Root cause:** sharing had one switch for all links, and none for one.
+- **Fix:** `Sharing:BlockedLinks` lists the hashes of blocked links. Such a link answers like one that never
+  existed, and the others keep working (`SharingOptions.cs`). A mistake in the list pauses all sharing, so
+  that no link stays open by accident. The author can still make a new link. The
+  [steps](setup.md#take-down-a-reported-link) have not been tried on the live site.
+- **Prevention:** `BlockedLinksTests`. The provisioning script passes the list on, because a deployment
+  without it would open the links again.
+
 ## What caught what
 
 | Gate | Caught |
@@ -669,7 +739,7 @@ the reviews and the combined test run of the sweep's own changes, before release
 | Infrastructure what-if | 14 |
 | The owner | 30 |
 | Senior reviews of the released code | 35-48, and the later parts of 10 and 12 |
-| Reviews of a change before release | 49, 51, and the faults in the first fixes of 12, 37, 38, 40, 43 and 45 |
+| Reviews of a change before release | 49, 51, and the faults in the first fixes of 12, 37, 38, 40, 43, 45, 52 and 53 |
 | A test run on the combined change | 33, 50 |
 
 The commits for entries 1-3, 5, 6, 8-13, 15, 26, 28, 29, 31, 32 and 34 do not record how each
@@ -692,6 +762,9 @@ problem was first found.
 - A new test is seen to fail without its fix. Layout is tested in a browser, not by repeating the CSS.
 - A message says that nothing changed only when the app knows it: an earlier attempt may have worked.
 - A rule that leaves text out is tested with the real text most like it, which must stay.
+- A free plan's limit is guarded in its own unit: bytes are counted as bytes, not as requests.
+- Stored data is read by older and newer code, so a change to it follows
+  [the guide](DATABASE.md#changing-stored-data).
 - Work done in parts is tested together before it is committed.
 - Test logs are kept until they are no longer needed.
 - Every workflow started by a push or pull request has path filters, except the secret scan:

@@ -2,6 +2,7 @@
 // under its own localStorage key per user id, with the API's rules for versions and limits.
 import { ApiError } from '../utils/errors';
 import type { DocumentKind } from '../utils/kitchenSanitize';
+import { readDocument, withUnknownFields, type UnknownFields } from '../utils/storedDocument';
 import type { StoredDocument } from './kitchenHttp';
 
 /** The version of a document that was never saved, as the API gives it. */
@@ -36,22 +37,28 @@ function parseStored(raw: string | null): unknown {
 // error reaches useUserDocument, which shows it and keeps the change.
 export function localLoadDocument<T>(key: string, kind: DocumentKind<T>): StoredDocument<T> {
   const raw = localStorage.getItem(key);
-  return { value: kind.read(parseStored(raw)) ?? kind.empty, etag: versionOf(raw) };
+  return { ...(readDocument(kind, parseStored(raw)) ?? { value: kind.empty }), etag: versionOf(raw) };
 }
 
 /**
  * Throws a 412 ApiError, as the API does, when another tab changed the document since `etag`.
  * Nothing is awaited between the check and the write, so nothing else in this tab comes between.
  */
-export function localSaveDocument<T>(key: string, kind: DocumentKind<T>, value: T, etag: string): StoredDocument<T> {
+export function localSaveDocument<T>(
+  key: string,
+  kind: DocumentKind<T>,
+  value: T,
+  etag: string,
+  unknown?: UnknownFields
+): StoredDocument<T> {
   const refusal = kind.refusal(value);
   if (refusal) throw new ApiError(refusal, 400);
   if (versionOf(localStorage.getItem(key)) !== etag) {
     throw new ApiError(`The ${kind.name} was changed in another tab.`, 412);
   }
-  const raw = JSON.stringify(value);
+  const raw = JSON.stringify(withUnknownFields(kind, value, unknown));
   localStorage.setItem(key, raw);
-  return { value, etag: versionOf(raw) };
+  return { value, ...(unknown && { unknown }), etag: versionOf(raw) };
 }
 
 export function localForgetDocument(key: string): void {

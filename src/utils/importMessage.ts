@@ -1,6 +1,6 @@
 // What the user is told when an import ends: how many recipes were imported, how many were not
 // and why, and what to do about the rest. Pure text; useImportExport shows it.
-import { ApiError, errorMessage, isKeyedSaveStillRunning, RequestTimeoutError } from './errors';
+import { ApiError, asksForLongWait, errorMessage, isKeyedSaveStillRunning, RequestTimeoutError } from './errors';
 import { droppedLinksNote } from './format';
 import type { ImportChunk, ImportEntry } from './importPlan';
 
@@ -36,6 +36,13 @@ export const IMPORT_ANSWER_UNREADABLE = "The service's answer could not be read.
  */
 export const IMPORT_AGAIN_HINT =
   'The file still holds the rest: import it again unchanged, before reloading this page, and nothing is added twice.';
+
+/**
+ * The same when a daily limit stopped the import. The server forgets a chunk's key after 24 hours
+ * (IdempotencyRecord.Retention), so a later try would add the recipes already imported again.
+ */
+export const IMPORT_AFTER_LIMIT_HINT =
+  'To add the rest, keep this page open and import the same file again after the limit resets, but within 24 hours. Nothing is added twice.';
 
 const NAMED_TITLES = 3;
 const LISTED_PLACES = 10;
@@ -110,7 +117,7 @@ function nextStep({ imported, tooLarge, failure }: ImportOutcome): string | null
   }
   const { error, chunk } = failure;
   const refused = error instanceof ApiError && error.status === 400;
-  if (!refused && tooLarge.length === 0) return IMPORT_AGAIN_HINT;
+  if (!refused && tooLarge.length === 0) return asksForLongWait(error) ? IMPORT_AFTER_LIMIT_HINT : IMPORT_AGAIN_HINT;
 
   const steps: string[] = [];
   if (imported > 0) {

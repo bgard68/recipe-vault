@@ -39,6 +39,10 @@ param sharingReportEmail string = ''
 @description('False pauses sharing recipes, whatever sharingReportEmail holds. Every deployment sets it, so pass the live value to keep a pause made in the portal (scripts/provision-azure.ps1 does).')
 param sharingEnabled bool = true
 
+@secure()
+@description('Shared links that were taken down: the SHA-256 hashes of their tokens, separated by commas (docs/setup.md, Take down a reported link). Every deployment sets it, so pass the live value to keep it (scripts/provision-azure.ps1 does); left out, every blocked link opens again. Never commit it to main.bicepparam.')
+param sharingBlockedLinks string = ''
+
 @description('Put a CanNotDelete lock on the Cosmos DB account, so neither it nor its database and container can be deleted until the lock is removed. See docs/setup.md for teardown.')
 param enableCosmosDeleteLock bool = true
 
@@ -295,6 +299,10 @@ resource webApp 'Microsoft.Web/sites@2024-04-01' = {
         {
           name: 'Sharing__Enabled'
           value: sharingEnabled ? 'true' : 'false'
+        }
+        {
+          name: 'Sharing__BlockedLinks'
+          value: sharingBlockedLinks
         }
       ], enableMonitoring ? [
         {

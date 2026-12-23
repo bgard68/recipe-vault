@@ -1,6 +1,6 @@
-// Entra sign-in with a fake MSAL client: tokens are kept in memory only, the API gets the access
-// token and never the ID token, renewal falls back to a pop-up, and a token for another account
-// is refused.
+// Entra sign-in with a fake MSAL client: tokens are kept in the tab's session storage, the API gets
+// the access token and never the ID token, renewal falls back to a pop-up, and a token for another
+// account is refused.
 import './support/dom.mjs';
 import { API_SCOPE } from './support/entraEnv.mjs';
 import assert from 'node:assert/strict';
@@ -58,10 +58,10 @@ const needsPopup = {
   },
 };
 
-test('MSAL is told to keep tokens in memory only', async () => {
+test("MSAL is told to keep tokens in this tab's session storage", async () => {
   const msal = await signedInAsAlice();
   assert.equal(msal.configs.length, 1);
-  assert.equal(msal.configs[0].cache.cacheLocation, 'memoryStorage');
+  assert.equal(msal.configs[0].cache.cacheLocation, 'sessionStorage');
 });
 
 test('the API gets the access token, not the ID token, and the API scope is asked for', async () => {

@@ -2,6 +2,7 @@ import { RotateCcw, X } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import type { SampleRestoreMode } from '../api/sampleRestore';
 import { useBackdropClose } from '../hooks/useBackdropClose';
+import { useBackStep } from '../hooks/useBackStep';
 import { useDialogFocus } from '../hooks/useDialogFocus';
 import type { RestoreSamplesState } from '../hooks/useRestoreSamples';
 
@@ -42,6 +43,10 @@ export function RestoreSamplesModal({
   useDialogFocus(panelRef);
   const backdrop = useBackdropClose(() => {
     if (!busy) onClose();
+  });
+  useBackStep(() => {
+    if (busy) return false;
+    onClose();
   });
 
   useEffect(() => {

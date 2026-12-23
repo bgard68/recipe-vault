@@ -107,6 +107,12 @@ export function useKitchen({ auth, view, recipes, formOpen, notify }: UseKitchen
   // How many ingredients fitted is known only once the additions were applied to the stored list.
   useEffect(() => {
     if (unreported.length === 0 || list.status !== 'ready') return;
+    if (list.incomplete) {
+      // None of them will be stored, so they are not said to be added.
+      notify(list.problem ?? '');
+      setUnreported([]);
+      return;
+    }
     const counts = unreported.map(({ count }) => count());
     notify(
       addedMessage(

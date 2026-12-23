@@ -1,7 +1,10 @@
 // The meal plan, the shopping list and shared recipes: the shapes the API and the web app agree on.
 import type { Ingredient, RecipeCategory, RecipeDifficulty } from './recipe';
 
-/** The API's limits (KitchenRules.cs); a longer list or text is refused with a 400. */
+/**
+ * The API's limits (KitchenRules.cs); a longer list or text is refused with a 400.
+ * test/apiLimits.test.mjs reads that file and fails when a number here differs.
+ */
 export const KITCHEN_LIMITS = {
   planEntries: 200,
   shoppingItems: 300,

@@ -25,7 +25,9 @@ Bicep templates, app settings or browser storage.
   restored or reset.
 - Delete your recipes, meal plan, shopping list or all three at once from Account, after typing
   `DELETE` to confirm.
-- Sign-up and sign-in through Microsoft Entra External ID; tokens are kept only in memory.
+- Sign-up and sign-in through Microsoft Entra External ID. A reload stays signed in;
+  tokens stay in the tab's storage until you sign out or close the tab. A restored or duplicated tab
+  may still be signed in, so sign out on a shared computer.
 - Safe under retries and races: idempotent creates and imports, and a "changed elsewhere" dialog
   instead of silently overwriting another tab's edit.
 - Waits for a sleeping free-tier API and says so, instead of failing.
@@ -61,7 +63,7 @@ compromised account: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 | Layer | Service | How secrets are eliminated |
 | --- | --- | --- |
 | **User login and token rotation** | **Microsoft Entra External ID** (50,000 MAU/month free) | Handles sign-up, email passcode/password/social login, MFA, and auto-rotated RS256 signing keys. No password exists in the app or the database. |
-| **Browser token handling** | **MSAL (`@azure/msal-browser`)** | `cacheLocation: 'memoryStorage'`: tokens live **only in memory**, never in `localStorage` or `sessionStorage`. |
+| **Browser token handling** | **MSAL (`@azure/msal-browser`)** | `cacheLocation: 'sessionStorage'`: tokens stay in **that tab's `sessionStorage`**, as plain text, until sign-out or until the tab is closed, never in `localStorage` or a cookie. The CSP allows only the app's own scripts. Why, and what removes them: [ARCHITECTURE.md](docs/ARCHITECTURE.md#why-this-stack). |
 | **Frontend hosting** | **Azure Static Web Apps (Free)** | Static assets and TLS only; holds only public OAuth identifiers (no client secret). |
 | **API runtime** | **ASP.NET Core (.NET 11) on Azure App Service, Linux F1 (Free)** | A **system-assigned managed identity** (`DefaultAzureCredential`). Validates Entra RS256 tokens with the framework's JWT bearer handler, which fetches, caches and rotates the signing keys. |
 | **Database** | **Azure Cosmos DB for NoSQL (free tier)** | `disableLocalAuth: true` **disables the account keys at the platform level**. Access is only through Cosmos DB RBAC (**Built-in Data Contributor**) for the API's managed identity. One container: `Recipes` (`/userId`). |
@@ -88,7 +90,8 @@ compromised account: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
   `DefaultAzureCredential`). `appsettings.Development.json` is git-ignored.
 - **`infra/main.bicep`**: **no `listKeys()` calls** and **no secret parameters**; enforces
   `disableLocalAuth: true` on Cosmos DB and Application Insights.
-- **Browser storage**: tokens are **never** stored in `localStorage` or `sessionStorage`.
+- **Browser storage**: a signed-in user's own tokens are in that tab's `sessionStorage` until sign-out
+  or until the tab is closed. They are **never** in `localStorage` or a cookie.
 - **The repository**: gitleaks scans every push to `main` and every pull request to it.
 
 ## Quick start

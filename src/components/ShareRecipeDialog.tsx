@@ -1,6 +1,7 @@
 import { Copy, Link, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useBackdropClose } from '../hooks/useBackdropClose';
+import { useBackStep } from '../hooks/useBackStep';
 import { useDialogFocus } from '../hooks/useDialogFocus';
 import { useShareLink } from '../hooks/useShareLink';
 import '../share.css';
@@ -41,6 +42,11 @@ function ShareDialogPanel({ recipe, onClose }: ShareRecipeDialogProps) {
   const backdrop = useBackdropClose(() => {
     // A stray click must not lose a link that cannot be shown again.
     if (!busy && !link) onClose();
+  });
+  // As Escape does, also with a link shown.
+  useBackStep(() => {
+    if (busy) return false;
+    onClose();
   });
 
   useEffect(() => {

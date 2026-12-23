@@ -47,7 +47,12 @@ export function fakeMsal(methods = {}) {
       return {
         initialize: async () => undefined,
         getAllAccounts: () => [],
+        // An account a test says MSAL holds at start-up is the one that was signed in.
+        getActiveAccount() {
+          return this.getAllAccounts()[0] ?? null;
+        },
         setActiveAccount: () => undefined,
+        clearCache: async () => undefined,
         loginPopup: method('loginPopup'),
         logoutPopup: method('logoutPopup'),
         acquireTokenSilent: method('acquireTokenSilent'),

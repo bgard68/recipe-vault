@@ -224,6 +224,10 @@ test('the demo has the planner and the list, keeps them, offers no sharing and c
   await expect(page.getByRole('menuitem', { name: 'Print recipe' })).toBeVisible();
   await expect(page.getByRole('menuitem', { name: /share/i })).toHaveCount(0);
   await page.setViewportSize({ width: 1280, height: 720 });
+  // The wider window closes the menu, which then leaves its history entry; only the recipe's is left.
+  // A reload in the same millisecond is lost, as the browser then does only one of the two.
+  await expect(page.getByRole('menu')).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => window.history.state as unknown)).toEqual({ backSteps: 1 });
 
   await page.reload();
   const plan = await openView(page, 'Meal plan');

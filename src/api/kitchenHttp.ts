@@ -1,6 +1,7 @@
 // The meal plan and the shopping list over HTTP: each is one document per user, read and written
 // whole, with its version in ETag and If-Match. kitchenApi.ts picks this or kitchenLocal.ts.
 import type { DocumentKind } from '../utils/kitchenSanitize';
+import { readDocument, withUnknownFields, type ReadDocument, type UnknownFields } from '../utils/storedDocument';
 import { API_BASE_URL } from './apiBaseUrl';
 import {
   authenticatedFetch,
@@ -13,8 +14,7 @@ import { getApiBearerToken } from './authEntra';
 export type KitchenPath = '/api/meal-plan' | '/api/shopping-list';
 
 /** A document as stored, and the version to send back when changing it. */
-export interface StoredDocument<T> {
-  value: T;
+export interface StoredDocument<T> extends ReadDocument<T> {
   etag: string;
 }
 
@@ -27,6 +27,8 @@ export interface SaveDocumentOptions extends DocumentRequestOptions {
    * a try failed: only the page can send the next one.
    */
   onSend?: (outlivesPage: boolean) => void;
+  /** What the version `etag` was read with, to store again. */
+  unknown?: UnknownFields;
 }
 
 const DEFAULT_DEPENDENCIES: AuthenticatedFetchDependencies = { getToken: getApiBearerToken };
@@ -54,9 +56,9 @@ let keepaliveBytes = 0;
  * an empty document: the next save would replace what the user has stored with nothing.
  */
 function checked<T>(kind: DocumentKind<T>, { body, etag }: FetchedJson<unknown>): StoredDocument<T> {
-  const value = kind.read(body);
-  if (value === null || etag === null) throw new Error('The recipe service gave an answer that cannot be used.');
-  return { value, etag };
+  const read = readDocument(kind, body);
+  if (read === null || etag === null) throw new Error('The recipe service gave an answer that cannot be used.');
+  return { ...read, etag };
 }
 
 export async function httpLoadDocument<T>(
@@ -74,10 +76,10 @@ export async function httpSaveDocument<T>(
   kind: DocumentKind<T>,
   value: T,
   etag: string,
-  { onSend, ...request }: SaveDocumentOptions
+  { onSend, unknown, ...request }: SaveDocumentOptions
 ): Promise<StoredDocument<T>> {
   const options: AuthenticatedRequestOptions = { ...request, onResend: () => onSend?.(false) };
-  const body = JSON.stringify(value);
+  const body = JSON.stringify(withUnknownFields(kind, value, unknown));
   const bytes = new TextEncoder().encode(body).length;
   const keepalive = keepaliveBytes + bytes <= MAX_KEEPALIVE_BYTES;
   const reserved = keepalive ? bytes : 0;

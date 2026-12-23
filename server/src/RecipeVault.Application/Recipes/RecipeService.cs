@@ -108,7 +108,7 @@ public sealed class RecipeService(IRecipeRepository repository, ISampleRecipeSou
                 return RecipeResult<Recipe>.NotFound();
             }
 
-            var edited = await EditAsync(current.Recipe, input, cancellationToken);
+            var edited = await EditAsync(current, input, cancellationToken);
             if (edited.Status != RecipeResultStatus.Ok)
             {
                 return edited;
@@ -154,7 +154,7 @@ public sealed class RecipeService(IRecipeRepository repository, ISampleRecipeSou
             return RecipeResult<Recipe>.PreconditionFailed(current.Version, PreconditionFailedMessage);
         }
 
-        var edited = await EditAsync(current.Recipe, input, cancellationToken);
+        var edited = await EditAsync(current, input, cancellationToken);
         if (edited.Status != RecipeResultStatus.Ok)
         {
             return edited;
@@ -176,9 +176,9 @@ public sealed class RecipeService(IRecipeRepository repository, ISampleRecipeSou
     /// fields applied. Or the refusal: input that is not valid, or growth past
     /// <see cref="RecipeStorageLimit.MaxBytesPerUser"/>.
     /// </summary>
-    private async Task<RecipeResult<Recipe>> EditAsync(Recipe current, RecipeInput input, CancellationToken cancellationToken)
+    private async Task<RecipeResult<Recipe>> EditAsync(VersionedRecipe current, RecipeInput input, CancellationToken cancellationToken)
     {
-        var built = RecipeBuilder.Build(input, current.UserId, current, NewId, clock.GetUtcNow());
+        var built = RecipeBuilder.Build(input, current.Recipe.UserId, current.Recipe, NewId, clock.GetUtcNow());
         if (!built.IsValid)
         {
             return RecipeResult<Recipe>.Invalid(built.Error);

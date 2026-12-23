@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useBackdropClose } from '../hooks/useBackdropClose';
+import { useBackStep } from '../hooks/useBackStep';
 import { useDialogFocus } from '../hooks/useDialogFocus';
 import type { Recipe } from '../types/recipe';
 import { DirectionsList } from './DirectionsList';
@@ -54,6 +55,20 @@ export function RecipeDetailModal({
   const panelRef = useRef<HTMLDivElement | null>(null);
   useDialogFocus(panelRef);
   const backdrop = useBackdropClose(onClose);
+
+  const deleting = useRef(false);
+  const handleDelete = async (toDelete: Recipe) => {
+    deleting.current = true;
+    try {
+      await onDelete(toDelete);
+    } finally {
+      deleting.current = false;
+    }
+  };
+  useBackStep(() => {
+    if (deleting.current) return false;
+    onClose();
+  });
 
   useEffect(() => {
     setServings(recipe.servings);
@@ -114,7 +129,7 @@ export function RecipeDetailModal({
           </div>
         </div>
 
-        <RecipeDetailFooter recipe={recipe} editDisabled={editDisabled} onEdit={onEdit} onDelete={onDelete} />
+        <RecipeDetailFooter recipe={recipe} editDisabled={editDisabled} onEdit={onEdit} onDelete={handleDelete} />
       </div>
     </div>
   );

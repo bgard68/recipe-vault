@@ -8,7 +8,17 @@ namespace RecipeVault.Application.Recipes;
 /// entity tag, quoted (<c>"..."</c>), so the API can send it as the <c>ETag</c> header unchanged
 /// and compare an <c>If-Match</c> with it as an ordinal string.
 /// </summary>
-public sealed record VersionedRecipe(Recipe Recipe, string Version);
+public sealed record VersionedRecipe(Recipe Recipe, string Version)
+{
+    /// <summary>
+    /// How much the stored recipe takes beyond <see cref="Recipe"/>: the fields a newer version of the
+    /// app added, which the store keeps through <see cref="IRecipeRepository.ReplaceAsync"/> and this
+    /// version cannot show. They count towards the user's space (<see cref="RecipeStorageLimit"/>).
+    /// Always set by <see cref="IRecipeRepository.GetForUpdateAsync"/>. A list may leave it at 0 when
+    /// the store has its own <see cref="IRecipeRepository.HoldsMoreThanAsync"/>, as Cosmos DB's does.
+    /// </summary>
+    public long UnknownBytes { get; init; }
+}
 
 /// <summary>Helpers for a list of <see cref="VersionedRecipe"/>.</summary>
 public static class VersionedRecipes

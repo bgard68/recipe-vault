@@ -2,6 +2,7 @@ using System.Text.Json;
 using RecipeVault.Application;
 using RecipeVault.Domain.Recipes;
 using RecipeVault.Infrastructure.Samples;
+using RecipeVault.Infrastructure.StoredForm;
 
 namespace RecipeVault.Infrastructure.LocalFile;
 
@@ -16,12 +17,12 @@ internal sealed class RecipeFile(string filePath)
 
     public string FilePath { get; } = filePath;
 
-    public async Task<List<Recipe>> ReadAllAsync(CancellationToken cancellationToken)
+    public async Task<List<StoredDocument<Recipe>>> ReadAllAsync(CancellationToken cancellationToken)
     {
         var stream = JsonFile.OpenIfExists(FilePath);
         if (stream is null)
         {
-            var seeded = Samples.ForUser(LocalDevUser.UserId).ToList();
+            var seeded = Samples.ForUser(LocalDevUser.UserId).Select(r => new StoredDocument<Recipe>(r)).ToList();
             await WriteAllAsync(seeded, cancellationToken);
             return seeded;
         }
@@ -36,10 +37,10 @@ internal sealed class RecipeFile(string filePath)
                     $"The local recipe store '{FilePath}' does not hold a JSON array. Fix or delete the file.");
             }
 
-            return document.RootElement.Deserialize<List<Recipe>>(RecipeJson.Options) ?? [];
+            return document.RootElement.Deserialize<List<StoredDocument<Recipe>>>(RecipeJson.Options) ?? [];
         }
     }
 
-    public Task WriteAllAsync(List<Recipe> recipes, CancellationToken cancellationToken) =>
+    public Task WriteAllAsync(List<StoredDocument<Recipe>> recipes, CancellationToken cancellationToken) =>
         JsonFile.WriteAtomicAsync(FilePath, recipes, RecipeJson.Indented, cancellationToken);
 }

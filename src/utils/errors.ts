@@ -1,5 +1,6 @@
 // Shared error helpers for the frontend. Nothing here sends data anywhere: reportError only
 // writes to the browser console, where a developer reproducing a problem will look.
+import { isLongWait } from '../api/retryPolicy.ts';
 
 /** The error's own message when it is an Error, otherwise the caller's fallback text. */
 export function errorMessage(err: unknown, fallback: string): string {
@@ -29,6 +30,8 @@ export interface ApiErrorDetails {
    * before the endpoint ran (a 429 from the rate limiter), or there was none.
    */
   earlierAttemptMayHaveApplied?: boolean;
+  /** The wait the response asked for (parseRetryAfterMs); null when it named none that is usable. */
+  retryAfterMs?: number | null;
 }
 
 /** A failed API call, with the HTTP status the API answered. */
@@ -37,6 +40,7 @@ export class ApiError extends Error {
   readonly etag: string | null;
   readonly retried: boolean;
   readonly earlierAttemptMayHaveApplied: boolean;
+  readonly retryAfterMs: number | null;
 
   constructor(message: string, status: number, details: ApiErrorDetails = {}) {
     super(message);
@@ -45,6 +49,28 @@ export class ApiError extends Error {
     this.etag = details.etag ?? null;
     this.retried = details.retried ?? false;
     this.earlierAttemptMayHaveApplied = details.earlierAttemptMayHaveApplied ?? false;
+    this.retryAfterMs = details.retryAfterMs ?? null;
+  }
+}
+
+/** True when the API asked for a wait of more than a minute: a limit for the whole day is used up. */
+export function asksForLongWait(err: unknown): err is ApiError {
+  return err instanceof ApiError && isLongWait(err.retryAfterMs);
+}
+
+/**
+ * Thrown when the answer to a read broke off part-way or is not JSON. The browser's own error is
+ * kept as `cause`; this class exists so the user sees a sentence instead of "Unexpected end of
+ * JSON input".
+ */
+export class DamagedAnswerError extends Error {
+  // Declared here because the project's lib is ES2020, whose Error type has no `cause`.
+  readonly cause: unknown;
+
+  constructor(cause: unknown) {
+    super('The answer from the recipe service was cut off or damaged. Please try again.');
+    this.name = 'DamagedAnswerError';
+    this.cause = cause;
   }
 }
 

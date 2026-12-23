@@ -6,6 +6,7 @@
 // the recipe. Then the recipe as stored now holds exactly what we sent: that is a success.
 import type { Recipe, RecipeInput } from '../types/recipe.ts';
 import { isPreconditionFailed } from '../utils/errors.ts';
+import { RECIPE_LIMITS } from '../utils/pastedLimits.ts';
 import { stableStringify } from './idempotencyKey.ts';
 
 /** A recipe as read from the API, with its version. */
@@ -20,21 +21,20 @@ export interface VersionedRecipe {
 // parsers might write differently), the field counts as NOT matching, and the user gets the
 // conflict dialog. So drift between this and the server can only cost a needless dialog, never
 // declare someone else's change to be ours.
-const NUMBER_RANGES: Record<string, readonly [number, number]> = {
-  prepTime: [0, 1440],
-  cookTime: [0, 2880],
-  servings: [1, 100],
-  rating: [0, 5],
+const NUMBER_RANGES: Record<string, { min: number; max: number }> = {
+  prepTime: RECIPE_LIMITS.PrepTime,
+  cookTime: RECIPE_LIMITS.CookTime,
+  servings: RECIPE_LIMITS.Servings,
+  rating: { min: 0, max: 5 },
 };
 const TRIMMED_TEXT = new Set(['title', 'description', 'notes']);
 const LINKS = new Set(['imageUrl', 'sourceUrl']);
-const MAX_TAGS = 12;
 
 const isBlank = (value: unknown) => value === undefined || value === null || value === '';
 const trimmedStrings = (value: unknown): string[] | null =>
   Array.isArray(value) && value.every((v) => typeof v === 'string') ? value.map((v: string) => v.trim()) : null;
 
-function numberMatches(sent: unknown, stored: unknown, [min, max]: readonly [number, number]): boolean {
+function numberMatches(sent: unknown, stored: unknown, { min, max }: { min: number; max: number }): boolean {
   // A missing or non-finite number keeps the existing value on the server: not predictable.
   if (typeof sent !== 'number' || !Number.isFinite(sent)) return false;
   return stored === Math.min(max, Math.max(min, Math.floor(sent + 0.5)));
@@ -59,7 +59,7 @@ function linkMatches(sent: unknown, stored: unknown): boolean {
 function tagsMatch(sent: unknown, stored: unknown): boolean {
   const tags = trimmedStrings(sent);
   if (!tags) return false;
-  const expected = [...new Set(tags.map((t) => t.toLowerCase()).filter(Boolean))].slice(0, MAX_TAGS);
+  const expected = [...new Set(tags.map((t) => t.toLowerCase()).filter(Boolean))].slice(0, RECIPE_LIMITS.MaxTags);
   return stableStringify(expected) === stableStringify(stored);
 }
 

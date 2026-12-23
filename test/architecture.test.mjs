@@ -95,14 +95,14 @@ function resolvedTarget(file, specifier) {
 }
 
 /**
- * Components reach sign-in only through useSession: no src/api/auth* module and no MSAL. Keeps
+ * Components reach sign-in only through useSession: no src/api/auth* or entra* module and no MSAL. Keeps
  * the auth API behind one seam, so swapping or faking it touches one hook, not every screen.
  */
 function authSeamViolations(file, sourceFile) {
   if (!file.startsWith('components/')) return [];
   return importsOf(sourceFile).flatMap(({ specifier, line }) => {
     const target = resolvedTarget(file, specifier);
-    const forbidden = (target !== null && /^api\/auth[^/]*$/.test(target)) || /^@azure\/msal-/.test(specifier);
+    const forbidden = (target !== null && /^api\/(auth|entra)[^/]*$/.test(target)) || /^@azure\/msal-/.test(specifier);
     return forbidden ? [`src/${file}:${line} components must not import '${specifier}'; use useSession`] : [];
   });
 }
@@ -204,6 +204,7 @@ test('the auth-seam rule reports each forbidden import with file and line, and a
         "import type { BackendProbe } from '../api/authBackendProbe';",
         "import { AuthError } from '@azure/msal-browser';",
         "const lazy = () => import('../api/authLocalPreview');",
+        "import { getMsal } from '../api/entraClient';",
       ].join('\n')
     ),
     [
@@ -212,6 +213,7 @@ test('the auth-seam rule reports each forbidden import with file and line, and a
       "src/components/Bad.tsx:3 components must not import '../api/authBackendProbe'; use useSession",
       "src/components/Bad.tsx:4 components must not import '@azure/msal-browser'; use useSession",
       "src/components/Bad.tsx:5 components must not import '../api/authLocalPreview'; use useSession",
+      "src/components/Bad.tsx:6 components must not import '../api/entraClient'; use useSession",
     ]
   );
   // Allowed: other API modules, the hook, a comment; and hooks themselves may import the API.

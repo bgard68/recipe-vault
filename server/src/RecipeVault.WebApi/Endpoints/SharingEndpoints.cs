@@ -22,7 +22,13 @@ internal static class SharingEndpoints
 
     public static IServiceCollection AddRecipeVaultSharing(this IServiceCollection services)
     {
-        services.AddOptions<SharingOptions>().BindConfiguration(SharingOptions.SectionName);
+        services.AddOptions<SharingOptions>()
+            .BindConfiguration(SharingOptions.SectionName)
+            .Configure<IConfiguration>((options, configuration) => options.BlockedLinksInParts = configuration
+                .GetSection(SharingOptions.SectionName)
+                .GetSection(nameof(SharingOptions.BlockedLinks))
+                .GetChildren()
+                .Any());
         services.AddSingleton<RecipeSharingService>();
         services.AddSingleton<RecipeDeletionService>();
         services.AddSingleton<SampleRestoreService>();
@@ -33,9 +39,15 @@ internal static class SharingEndpoints
     public static IEndpointRouteBuilder MapSharingEndpoints(this IEndpointRouteBuilder app)
     {
         var logger = app.ServiceProvider.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(SharingEndpoints));
-        foreach (var problem in app.ServiceProvider.GetRequiredService<IOptions<SharingOptions>>().Value.Problems())
+        var settings = app.ServiceProvider.GetRequiredService<IOptions<SharingOptions>>().Value;
+        foreach (var problem in settings.Problems())
         {
             logger.LogWarning("{Problem}, so sharing recipes is off.", problem);
+        }
+
+        if (settings.BlockedLinkCount > 0)
+        {
+            logger.LogInformation("Shared links blocked by Sharing:BlockedLinks: {Count}.", settings.BlockedLinkCount);
         }
 
         // Sign-in is required by the fallback policy (AuthorizationSetup).
@@ -51,6 +63,7 @@ internal static class SharingEndpoints
         app.MapPost("/api/shared", OpenAsync)
             .AllowAnonymous()
             .RequireJsonBody()
+            .WithMetadata(new DailyByteLimit(DailyByteKind.Shared))
             .RequireRateLimiting(RateLimitingSetup.SharedPolicy);
         return app;
     }
@@ -101,7 +114,8 @@ internal static class SharingEndpoints
 
     /// <summary>
     /// One 404 for everything that is not a working link, a body that holds no readable token included,
-    /// so the answer says nothing about why.
+    /// so the answer says nothing about why. A link the site's owner has blocked is refused before the
+    /// store is read, as a malformed one is, so it also works while the store is down.
     /// </summary>
     private static async Task<IResult> OpenAsync(
         HttpContext context,
@@ -109,10 +123,14 @@ internal static class SharingEndpoints
         IOptionsMonitor<SharingOptions> options,
         CancellationToken cancellationToken)
     {
-        if (options.CurrentValue.IsOn(out var reportEmail))
+        var settings = options.CurrentValue;
+        if (settings.IsOn(out var reportEmail))
         {
             var body = await JsonBodyReader.ReadAsync(context.Request, MaxSharedBodyBytes, cancellationToken);
-            if (body.IsOk && await reader.ReadAsync(TokenOf(body.Body), cancellationToken) is { } recipe)
+            if (body.IsOk
+                && TokenOf(body.Body) is { } token
+                && !settings.IsBlocked(token)
+                && await reader.ReadAsync(token, cancellationToken) is { } recipe)
             {
                 return Results.Json(new { recipe, reportEmail });
             }

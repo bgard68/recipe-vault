@@ -34,6 +34,7 @@ builder.Services.AddRecipeVaultAuthorization();
 builder.Services.AddRecipeVaultCors(builder.Configuration, builder.Environment);
 builder.Services.AddRecipeVaultTelemetry(builder.Configuration, credential);
 builder.Services.AddRecipeVaultRateLimiting();
+builder.Services.AddRecipeVaultDailyByteBudget();
 builder.Services.AddRecipeVaultCompression();
 builder.Services.AddRecipeVaultStoreCheck();
 
@@ -58,7 +59,10 @@ if (app.Services.GetRequiredService<LocalDevAuthGate>().IsEnabled)
         "Local development sign-in bypass is ON: every request without a bearer token is signed in as the local dev user.");
 }
 
-// Outside everything, so every response carries the header, the generic 500 below included.
+// First, so it counts every answer towards the day's bytes, as sent: errors and compression included.
+app.UseRecipeVaultByteMeter();
+
+// Outside everything else, so every response carries the header, the generic 500 below included.
 app.UseRecipeVaultSecurityHeaders();
 
 // Before the rest, so it wraps everything below: anything that throws becomes a logged, generic 500.
@@ -96,6 +100,10 @@ app.UseAuthentication();
 // After authentication, which identifies the user: the same budgets per signed-in user, so one
 // account spread over many addresses is bounded too. Anonymous requests skip it.
 app.UseRecipeVaultPerUserRateLimiting();
+
+// Now that the user and the address are known: a 429 once their bytes for the day, or the whole
+// app's, are spent (see DailyByteBudgetSetup).
+app.UseRecipeVaultDailyByteBudget();
 
 // Sign-in required unless an endpoint is marked AllowAnonymous (see AuthorizationSetup).
 app.UseAuthorization();

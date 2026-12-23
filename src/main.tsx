@@ -1,5 +1,6 @@
 import { StrictMode, useEffect, useRef, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { useBackStep } from './hooks/useBackStep';
 import { useDialogFocus } from './hooks/useDialogFocus';
 import './styles.css';
 import { reportError } from './utils/errors';
@@ -52,12 +53,12 @@ function start(page: Promise<void>) {
 
 /**
  * Asks before a share link pasted into the running app is opened, and opens it in a new tab.
- * Sign-in lives only in this page's memory, so showing the recipe here instead would sign the user
- * out and lose an unsaved form.
+ * Showing the recipe here instead would lose an unsaved form.
  */
 function PastedLinkDialog({ token, onClose }: { token: string; onClose: () => void }) {
   const panelRef = useRef<HTMLDivElement>(null);
   useDialogFocus(panelRef);
+  useBackStep(onClose);
 
   useEffect(() => {
     // In the capture phase, so that this Escape closes only this dialog, whatever is open below.

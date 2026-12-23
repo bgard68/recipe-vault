@@ -33,6 +33,10 @@
     <Compile Include="../RecipeVault.UnitTests/PagingAndErasureContract.cs" Link="PagingAndErasureContract.cs" />
     <Compile Include="../RecipeVault.UnitTests/RecipeShareStoreContract.cs" Link="RecipeShareStoreContract.cs" />
     <Compile Include="../RecipeVault.UnitTests/UserDocumentStoreContract.cs" Link="UserDocumentStoreContract.cs" />
+    <Compile Include="../RecipeVault.UnitTests/StoredShapeContract.cs" Link="StoredShapeContract.cs" />
+    <!-- Documents another version of the app wrote, by hand. -->
+    <Compile Include="../RecipeVault.UnitTests/StoredDocumentFixtures.cs" Link="StoredDocumentFixtures.cs" />
+    <Compile Include="../RecipeVault.UnitTests/CosmosDocuments.cs" Link="CosmosDocuments.cs" />
     <!-- Reads infra/cosmos-indexing-policy.json, so the test container is indexed exactly as deployed. -->
     <Compile Include="../RecipeVault.UnitTests/CosmosIndexingPolicyFile.cs" Link="CosmosIndexingPolicyFile.cs" />
   </ItemGroup>

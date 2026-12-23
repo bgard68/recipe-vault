@@ -977,6 +977,92 @@ test('the wait between tries grows to a minute and no further', async () => {
   assert.deepEqual(waits, [5, 10, 20, 40, 60, 60, 60]);
 });
 
+// ---- A daily limit ----
+
+const LIMIT = "You have reached today's limit for saving. It resets at midnight UTC.";
+const HOUR = 3600;
+const usedUp = (retryAfter) => () =>
+  new Response(JSON.stringify({ error: LIMIT }), { status: 429, headers: { 'Retry-After': String(retryAfter) } });
+/** Lets this many seconds pass, in steps as short as the app's shortest wait. */
+const passSeconds = async (seconds) => {
+  for (let left = seconds; left > 0; left -= 5) await wait(Math.min(5, left) * 1000);
+};
+
+test('a save refused until midnight is sent once, kept, and sent again only when the wait is over', async () => {
+  const app = await open();
+  api.script = usedUp(2 * HOUR);
+  app.change(add('a'));
+  await wait(1000);
+  assert.equal(
+    app.list.problem,
+    `Your last changes to the shopping list are not saved. ${LIMIT} Keep this page open, and the app will try again later.`
+  );
+  app.change(add('b'));
+  await passSeconds(2 * HOUR - 1);
+  assert.equal(api.of('PUT').length, 1, 'nothing is sent while the limit lasts');
+  assert.deepEqual(ids(app.list.value), ['a', 'b']);
+  assert.equal(asks(), true, 'leaving asks, because the changes are only here');
+
+  api.script = null;
+  await wait(1000);
+  assert.deepEqual(ids(api.doc(LIST)), ['a', 'b']);
+  assert.equal(app.list.problem, null);
+});
+
+test('a list that cannot be loaded for the day is asked for once, and what was added waits', async () => {
+  api.save(LIST, { items: [item('stored')] });
+  const app = await open({ list: false });
+  api.script = usedUp(HOUR);
+  app.change(add('a'));
+  await settle();
+  await passSeconds(HOUR - 1);
+  assert.equal(api.of('GET').length, 1);
+  assert.deepEqual(ids(app.list.value), ['a']);
+  api.script = null;
+  await wait(1000);
+  assert.deepEqual(ids(api.doc(LIST)), ['stored', 'a']);
+});
+
+for (const [what, retryAfter, seconds] of [
+  ['a huge one waits a day and does not fire at once', '9'.repeat(400), 24 * HOUR],
+  ['one of 30 seconds is waited for', 30, 30],
+  ['a negative one is ignored', -7200, 5],
+  ['garbage is ignored', 'soon', 5],
+]) {
+  test(`Retry-After on a refused save: ${what}`, async () => {
+    const app = await open();
+    api.script = usedUp(retryAfter);
+    app.change(add('a'));
+    await wait(1000);
+    const before = api.of('PUT').length;
+    await wait(seconds * 1000 - 1);
+    assert.equal(api.of('PUT').length, before);
+    await wait(1);
+    assert.ok(api.of('PUT').length > before);
+    assert.equal(/Keep this page open/.test(app.list.problem), seconds > 60);
+  });
+}
+
+test('a document that is cut off is not shown in part, and the message is plain', async () => {
+  api.save(LIST, { items: [item('a'), item('b')] });
+  scriptFor('GET', [() => new Response(JSON.stringify(api.doc(LIST)).slice(0, -20), { headers: { ETag: '"v1"' } })]);
+  const app = await open();
+  assert.equal(app.list.status, 'failed');
+  assert.deepEqual(ids(app.list.value), []);
+  assert.equal(
+    app.list.problem,
+    'Could not load the shopping list. The answer from the recipe service was cut off or damaged. Please try again.'
+  );
+  // With a change to save the app tries again by itself, so the user is not asked to.
+  scriptFor('GET', [() => new Response('{"items":[', { headers: { ETag: '"v1"' } })]);
+  app.change(add('c'));
+  await settle();
+  assert.equal(
+    app.list.problem,
+    'Your last changes to the shopping list are not saved. The answer from the recipe service was cut off or damaged. The app will try again.'
+  );
+});
+
 test('a save that worked while an older wait was running does not stop the later ones', async () => {
   const app = await open({ list: false });
   const { gate, open: finish } = held();

@@ -165,6 +165,17 @@ export function parseRetryAfterMs(header: string | null | undefined, now: () => 
 }
 
 /**
+ * The longest window of the API's short rate limits (RateLimitingSetup.cs). A longer Retry-After
+ * comes from a limit for the whole day, and "wait a minute" would be wrong.
+ */
+const LONGEST_SHORT_WAIT_MS = 60_000;
+
+/** True when the server asked for more than a minute (see parseRetryAfterMs). */
+export function isLongWait(retryAfterMs: number | null): boolean {
+  return retryAfterMs !== null && retryAfterMs > LONGEST_SHORT_WAIT_MS;
+}
+
+/**
  * How long to wait before the next attempt, in ms, or null when the server asked for a wait
  * longer than maxRetryAfterMs: then the caller should stop and surface the error.
  */

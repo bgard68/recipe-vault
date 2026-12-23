@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   endExpiredSession,
   enterLocalPreview,
+  hasStoredSignIn,
   initializeAuth,
   isDemoSession,
   isEntraFrontendConfigured,
@@ -11,6 +12,7 @@ import {
   signInWithEntra,
   signOut,
   subscribeToSessionUpdates,
+  subscribeToSignOutElsewhere,
 } from '../api/authApi';
 import { errorMessage, reportError } from '../utils/errors';
 import type { AuthSessionState, StorageMode } from '../types/recipe';
@@ -52,6 +54,9 @@ const SESSION_EXPIRED_MESSAGE =
 const SIGN_OUT_INCOMPLETE_MESSAGE =
   'You are signed out of RecipeVault, but signing out of Microsoft did not finish. Your Microsoft account may still be signed in on this browser.';
 
+const SIGNED_OUT_ELSEWHERE_MESSAGE =
+  'You signed out in another tab, so this tab is signed out too. Anything not saved here is lost.';
+
 /**
  * The sign-in state: the start-up check, sign-in, sign-out, the storage mode the backend
  * reports, and the alert shown on the sign-in screen. Also owns the session generation that
@@ -70,6 +75,8 @@ export function useSession({ notify }: UseSessionOptions) {
   const [session, setSession] = useState<AuthSessionState | null>(null);
   const [alertMessage, setAlertMessage] = useState<string | null>(null);
   const [storageMode, setStorageMode] = useState<StorageMode>('browser-local');
+  // The start-up check failed, and this tab still holds the sign-in.
+  const [notResumed, setNotResumed] = useState(false);
 
   // Bumped on every sign-in and sign-out. A request captures it when it starts and drops its
   // result if it changed meanwhile, so a late reply for the previous session (possibly another
@@ -79,6 +86,7 @@ export function useSession({ notify }: UseSessionOptions) {
   const changeSession = useCallback((next: AuthSessionState | null) => {
     sessionGen.current += 1;
     setSession(next);
+    setNotResumed(false);
   }, []);
 
   /** Returns a check that is true while the session that was current when it was called still is. */
@@ -94,12 +102,14 @@ export function useSession({ notify }: UseSessionOptions) {
         if (!active) return;
         if (res.storage) setStorageMode(res.storage);
         changeSession(res.session);
+        if (res.expired) setAlertMessage(SESSION_EXPIRED_MESSAGE);
         setAuthReady(true);
       })
       .catch((err) => {
         if (!active) return;
         reportError('Initialize sign-in', err);
         setAlertMessage(errorMessage(err, 'Could not initialize sign-in.'));
+        setNotResumed(hasStoredSignIn());
         setAuthReady(true);
       });
     return () => {
@@ -118,6 +128,16 @@ export function useSession({ notify }: UseSessionOptions) {
         )
       ),
     []
+  );
+
+  // At once, even with a form open: whoever signed out may be about to leave a shared computer.
+  useEffect(
+    () =>
+      subscribeToSignOutElsewhere(() => {
+        changeSession(null);
+        setAlertMessage(SIGNED_OUT_ELSEWHERE_MESSAGE);
+      }),
+    [changeSession]
   );
 
   const handleAuthenticated = (nextSession: AuthSessionState) => {
@@ -143,6 +163,7 @@ export function useSession({ notify }: UseSessionOptions) {
   // discarded.
   const endSession = async () => {
     changeSession(null);
+    setAlertMessage(null);
     const isStillSignedOut = captureSession();
     try {
       await signOut();
@@ -172,6 +193,10 @@ export function useSession({ notify }: UseSessionOptions) {
     slowStart,
     session,
     alertMessage,
+    /** What the user can do about a stored sign-in that could not be resumed; null without one. */
+    stillSignedIn: notResumed
+      ? { tryAgain: () => window.location.reload(), signOut: () => void endSession() }
+      : null,
     // Every recipe call picks the API or this browser by this mode, so no caller of
     // setStorageMode can make the demo send a request.
     storageMode: isDemo ? 'browser-local' : storageMode,

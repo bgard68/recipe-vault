@@ -52,40 +52,51 @@ public static class RecipeStorageLimit
     /// <summary>The recipe's size in bytes, as the JSON sent to the store.</summary>
     public static long SizeOf(Recipe recipe) => JsonSerializer.SerializeToUtf8Bytes(recipe, StoredForm).Length;
 
+    /// <summary>A stored recipe's size in bytes, with the fields only a newer version of the app knows.</summary>
+    public static long StoredSizeOf(VersionedRecipe stored) => SizeOf(stored.Recipe) + stored.UnknownBytes;
+
     /// <summary>
     /// True when saving <paramref name="saving"/> would take the user's recipes past the limit. A
     /// recipe the user already has under the same id counts once, at its new size.
     /// </summary>
-    public static async Task<bool> WouldExceedAsync(
+    public static Task<bool> WouldExceedAsync(
         IRecipeRepository repository,
         string userId,
         IReadOnlyList<Recipe> saving,
+        CancellationToken cancellationToken) =>
+        WouldExceedAsync(repository, userId, saving.Select(r => (r.Id, SizeOf(r))).ToList(), cancellationToken);
+
+    private static async Task<bool> WouldExceedAsync(
+        IRecipeRepository repository,
+        string userId,
+        IReadOnlyList<(string Id, long Size)> saving,
         CancellationToken cancellationToken)
     {
-        var sizes = saving.Select(SizeOf).ToList();
-        if (sizes.All(size => size <= UncheckedRecipeBytes))
+        if (saving.All(recipe => recipe.Size <= UncheckedRecipeBytes))
         {
             return false;
         }
 
-        var room = MaxBytesPerUser - sizes.Sum();
+        var room = MaxBytesPerUser - saving.Sum(recipe => recipe.Size);
         return room < 0
             || await repository.HoldsMoreThanAsync(userId, room, saving.Select(r => r.Id).ToHashSet(StringComparer.Ordinal), cancellationToken);
     }
 
     /// <summary>
     /// True when an update makes the recipe larger and that would take the user past the limit. One
-    /// that leaves it as large or makes it smaller is always allowed, also over the limit.
+    /// that leaves it as large or makes it smaller is always allowed, also over the limit. The fields
+    /// this version does not know stay with the recipe, so they count, but are never growth.
     /// </summary>
     public static async Task<bool> WouldGrowPastAsync(
         IRecipeRepository repository,
-        Recipe current,
+        VersionedRecipe stored,
         Recipe updated,
         CancellationToken cancellationToken)
     {
         // Compared with the same choices and numbers: "Breakfast" is longer than "Side" and "false"
         // than "true", but that is a few bytes at most and must not be refused as growth.
-        var before = SizeOf(current with
+        var after = SizeOf(updated);
+        var before = SizeOf(stored.Recipe with
         {
             Category = updated.Category,
             Difficulty = updated.Difficulty,
@@ -96,7 +107,7 @@ public static class RecipeStorageLimit
             Favorite = updated.Favorite,
             UpdatedAt = updated.UpdatedAt,
         });
-        return SizeOf(updated) > before
-            && await WouldExceedAsync(repository, updated.UserId, [updated], cancellationToken);
+        return after > before
+            && await WouldExceedAsync(repository, updated.UserId, [(updated.Id, after + stored.UnknownBytes)], cancellationToken);
     }
 }

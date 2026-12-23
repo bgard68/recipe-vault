@@ -4,14 +4,24 @@
 import type { UserDocument } from '../types/kitchen';
 import { applyChange, replayChanges, type DocumentChange } from '../utils/documentChange';
 import { findLosses, hasLosses, lossesText, NO_LOSSES } from '../utils/documentLosses';
-import { failureText, isWorthRetrying, mayHaveBeenSaved } from '../utils/documentSaveErrors';
+import {
+  failureText,
+  IncompleteDocumentError,
+  incompleteText,
+  isWorthRetrying,
+  mayHaveBeenSaved,
+  requestedWaitMs,
+} from '../utils/documentSaveErrors';
 import { SaveTimer, waitAtMost } from '../utils/documentSaveTimer';
 import { isPreconditionFailed, isSessionExpired, reportError } from '../utils/errors';
 import { deepFreeze, sameValue } from '../utils/kitchenSanitize';
 import type { DocumentApi, StoredDocument } from './kitchenApi';
 import { NEVER_SAVED } from './kitchenLocal';
 
-export type DocumentSnapshot<T> = Pick<UserDocument<T>, 'value' | 'status' | 'saving' | 'problem'>;
+export interface DocumentSnapshot<T> extends Pick<UserDocument<T>, 'value' | 'status' | 'saving' | 'problem'> {
+  /** More is stored than this version of the app can hold, so no change is saved. `problem` says so. */
+  incomplete: boolean;
+}
 
 /** How often one save starts again on a newer version before it is reported as a problem. */
 export const MAX_CONFLICTS = 4;
@@ -23,6 +33,8 @@ export class UserDocumentStore<T> {
   private shown: T;
   /** The version of `base`; null until the document was read. */
   private etag: string | null = null;
+  /** What was stored with `base` that is not in it. */
+  private rest: Pick<StoredDocument<T>, 'unknown' | 'incomplete'> = {};
   /** Changes made to `base` that are not known to be stored, oldest first. */
   private pending: DocumentChange<T>[] = [];
   /** A save of `base` got no answer, so even an unchanged document must be saved to be sure. */
@@ -161,6 +173,7 @@ export class UserDocumentStore<T> {
     this.timer.stop();
     this.base = this.shown = deepFreeze(this.api.kind.empty);
     this.etag = etag;
+    this.rest = {};
     this.pending = [];
     this.unconfirmed = null;
     this.outcomeUnknown = this.wantsLoad = this.saveDue = false;
@@ -224,12 +237,14 @@ export class UserDocumentStore<T> {
       this.settled();
       return;
     }
+    const { unknown, incomplete } = this.rest;
+    if (incomplete) throw new IncompleteDocumentError();
     const onSend = (outlivesPage: boolean) => {
       this.outlivingPage = outlivesPage ? count : 0;
     };
     let stored: StoredDocument<T>;
     try {
-      stored = await this.api.save(shown, etag, { isSessionCurrent: this.isCurrent, onSend });
+      stored = await this.api.save(shown, etag, { isSessionCurrent: this.isCurrent, onSend, unknown });
     } catch (err) {
       if (epoch === this.epoch) {
         // Looked for even when the store refused it (a 412): a browser may resend a request by
@@ -248,7 +263,7 @@ export class UserDocumentStore<T> {
   }
 
   /** A version from the store becomes the base, with the changes not saved yet on top of it. */
-  private adopt({ value, etag }: StoredDocument<T>): void {
+  private adopt({ value, etag, ...rest }: StoredDocument<T>): void {
     const { base, shown, unconfirmed } = this;
     // Exactly what was sent: that save was stored, and only its answer was lost.
     if (unconfirmed && sameValue(value, unconfirmed.sent)) this.pending.splice(0, unconfirmed.count);
@@ -256,6 +271,7 @@ export class UserDocumentStore<T> {
     this.outcomeUnknown = false;
     this.base = deepFreeze(value);
     this.etag = etag;
+    this.rest = rest;
     this.loadedAt = Date.now();
     const replay = replayChanges(this.api.kind, this.pending, this.base);
     this.shown = replay.value;
@@ -275,7 +291,7 @@ export class UserDocumentStore<T> {
     const unsaved = this.pending.length > 0;
     const retry = unsaved && !this.closed && isWorthRetrying(err);
     this.failure = failureText(err, this.api.kind, unsaved, retry);
-    if (retry && !this.held) this.timer.retryLater();
+    if (retry && !this.held) this.timer.retryLater(requestedWaitMs(err));
     // A renewal that failed once, or whose pop-up was blocked, gives a 401 too. So it does not end
     // a session with something to lose: the next try may work, and signing out is up to the user.
     // Last, because useKitchen keeps the session while the other document has something unsaved.
@@ -284,12 +300,15 @@ export class UserDocumentStore<T> {
 
   private takeSnapshot(): DocumentSnapshot<T> {
     const failed = this.failure !== null && !this.busy;
-    const problem = [lossesText(this.api.kind, this.losses), this.failure].filter((text) => text !== null).join(' ');
+    const incomplete = this.rest.incomplete === true;
+    const trouble = this.failure ?? (incomplete ? incompleteText(this.api.kind) : null);
+    const problem = [lossesText(this.api.kind, this.losses), trouble].filter((text) => text !== null).join(' ');
     return {
       value: this.shown,
       status: this.etag !== null ? 'ready' : failed ? 'failed' : 'loading',
       saving: this.pending.length > 0,
       problem: problem || null,
+      incomplete,
     };
   }
 

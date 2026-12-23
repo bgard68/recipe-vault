@@ -1,5 +1,7 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using RecipeVault.Application.UserDocuments;
+using RecipeVault.Infrastructure.StoredForm;
 
 namespace RecipeVault.Infrastructure.LocalFile;
 
@@ -9,6 +11,7 @@ namespace RecipeVault.Infrastructure.LocalFile;
 /// array of recipes and no recipe operation can see one. Each call is a whole-file
 /// read-modify-write under one lock, which makes every conditional write a true compare-and-swap.
 /// A file that cannot be parsed is an error, never reset: resetting would lose every document.
+/// Fields only a newer version of the app knows are kept (<see cref="StoredDocument{T}"/>).
 /// </summary>
 public sealed class LocalFileUserDocumentStore(string recipeFilePath) : IUserDocumentStore, IDisposable
 {
@@ -21,14 +24,7 @@ public sealed class LocalFileUserDocumentStore(string recipeFilePath) : IUserDoc
         LockedAsync<VersionedUserDocument<T>?>(async ct =>
         {
             var entry = (await ReadAsync(ct)).Find(e => e.Matches(userId, kind));
-            if (entry is null)
-            {
-                return null;
-            }
-
-            var document = entry.Content.Deserialize<T>(RecipeJson.Options)
-                ?? throw new InvalidDataException($"The local documents file '{FilePath}' holds a document without content.");
-            return new VersionedUserDocument<T>(document, entry.Version);
+            return entry is null ? null : new VersionedUserDocument<T>(StoredDocument<T>.Read(entry.Content).Value, entry.Version);
         }, cancellationToken);
 
     public Task<string?> TryCreateAsync<T>(string userId, string kind, T document, CancellationToken cancellationToken)
@@ -41,7 +37,7 @@ public sealed class LocalFileUserDocumentStore(string recipeFilePath) : IUserDoc
                 return null;
             }
 
-            var entry = Entry.Of(userId, kind, document);
+            var entry = new Entry(userId, kind, Entry.NewVersion(), JsonSerializer.SerializeToElement(document, RecipeJson.Options));
             entries.Add(entry);
             await WriteAsync(entries, ct);
             return entry.Version;
@@ -58,7 +54,12 @@ public sealed class LocalFileUserDocumentStore(string recipeFilePath) : IUserDoc
                 return null;
             }
 
-            entries[index] = Entry.Of(userId, kind, document);
+            var content = StoredDocument<T>.Read(entries[index].Content).WithValue(document);
+            entries[index] = entries[index] with
+            {
+                Version = Entry.NewVersion(),
+                Content = JsonSerializer.SerializeToElement(content, RecipeJson.Options),
+            };
             await WriteAsync(entries, ct);
             return entries[index].Version;
         }, cancellationToken);
@@ -116,8 +117,11 @@ public sealed class LocalFileUserDocumentStore(string recipeFilePath) : IUserDoc
     /// </summary>
     internal sealed record Entry(string UserId, string Kind, string Version, JsonElement Content)
     {
-        public static Entry Of<T>(string userId, string kind, T document) =>
-            new(userId, kind, $"\"{Guid.NewGuid():N}\"", JsonSerializer.SerializeToElement(document, RecipeJson.Options));
+        /// <summary>What a newer version stored beside the content.</summary>
+        [JsonExtensionData]
+        public Dictionary<string, JsonElement>? Unknown { get; init; }
+
+        public static string NewVersion() => $"\"{Guid.NewGuid():N}\"";
 
         public bool Matches(string userId, string kind) =>
             string.Equals(UserId, userId, StringComparison.Ordinal) && string.Equals(Kind, kind, StringComparison.Ordinal);

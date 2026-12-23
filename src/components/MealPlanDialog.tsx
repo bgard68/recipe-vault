@@ -1,6 +1,7 @@
 import { X } from 'lucide-react';
 import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { useBackdropClose } from '../hooks/useBackdropClose';
+import { useBackStep } from '../hooks/useBackStep';
 import { useDialogFocus } from '../hooks/useDialogFocus';
 import '../mealPlan.css';
 
@@ -16,6 +17,7 @@ export function MealPlanDialog({ title, onClose, children }: MealPlanDialogProps
   const panelRef = useRef<HTMLDivElement>(null);
   useDialogFocus(panelRef);
   const backdrop = useBackdropClose(onClose);
+  useBackStep(onClose);
 
   useEffect(() => {
     // On document, not window, so stopPropagation keeps this Escape from also closing the

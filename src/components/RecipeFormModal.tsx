@@ -2,6 +2,7 @@ import { X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import type { Recipe, RecipeInput } from '../types/recipe';
 import { useBackdropClose } from '../hooks/useBackdropClose';
+import { useBackStep } from '../hooks/useBackStep';
 import { useDialogFocus } from '../hooks/useDialogFocus';
 import { useLeaveWarning } from '../hooks/useLeaveWarning';
 import { useLinkErrors } from '../hooks/useLinkErrors';
@@ -84,14 +85,16 @@ export function RecipeFormModal({
 
   // Every way out of the form goes through here. While a save is in flight the form stays
   // open, so a failed save can still show its error and a late success cannot close a form
-  // opened after it. Changes are only thrown away after the user confirms.
+  // opened after it. Changes are only thrown away after the user confirms. Returns whether it closed.
   const requestClose = useCallback(() => {
-    if (saving) return;
-    if (dirty && !window.confirm('Discard your changes to this recipe?')) return;
+    if (saving) return false;
+    if (dirty && !window.confirm('Discard your changes to this recipe?')) return false;
     onCancel();
+    return true;
   }, [saving, dirty, onCancel]);
 
   const backdrop = useBackdropClose(requestClose);
+  useBackStep(requestClose);
 
   useDialogFocus(panelRef);
 

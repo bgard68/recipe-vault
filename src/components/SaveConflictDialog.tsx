@@ -1,5 +1,6 @@
 import { AlertTriangle } from 'lucide-react';
 import { useEffect, useRef } from 'react';
+import { useBackStep } from '../hooks/useBackStep';
 import { useDialogFocus } from '../hooks/useDialogFocus';
 
 interface SaveConflictDialogProps {
@@ -26,6 +27,10 @@ export function SaveConflictDialog({
 }: SaveConflictDialogProps) {
   const panelRef = useRef<HTMLDivElement>(null);
   useDialogFocus(panelRef);
+  useBackStep(() => {
+    if (busy) return false;
+    onDismiss();
+  });
 
   useEffect(() => {
     // On document, not window, so stopPropagation keeps this Escape from also reaching the

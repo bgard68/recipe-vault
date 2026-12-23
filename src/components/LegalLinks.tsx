@@ -1,6 +1,6 @@
 /**
- * Links to the privacy policy and terms. They open in a new tab: sign-in tokens live only in this
- * page's memory, so leaving the page would sign the user out.
+ * Links to the privacy policy and terms. They open in a new tab, so that whatever is open here stays
+ * as it is. noopener also keeps this tab's stored sign-in from being copied into the new one.
  */
 export function LegalLinks() {
   return (

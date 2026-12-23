@@ -2,6 +2,7 @@
 // account, no token and no API request. The address `/?demo` is the only thing that turns it on, and
 // only at start-up (initializeAuth in authApi.ts), so there is one way in and nothing else is stored.
 import type { AuthSessionState } from '../types/recipe';
+import { forgetEntraSignIn } from './authEntra';
 import { setCurrentSession } from './authSessionStore';
 
 const DEMO_PARAMETER = 'demo';
@@ -15,11 +16,13 @@ export function isDemoLink(): boolean {
 }
 
 /**
- * Opens the demo by loading the page again. Tokens live only in memory, so the load drops
- * everything an earlier sign-in left behind (an expired session's account, a request still in
- * flight), and the demo can never hold a token.
+ * Opens the demo by loading the page again. A stored sign-in would win over the demo's address, and
+ * the sign-in screen can be showing with one stored (a sign-in that waits for the API to wake up), so
+ * it is removed first. The load drops the rest, such as a request still in flight, and the demo can never
+ * hold a token.
  */
 export function openDemo(): void {
+  forgetEntraSignIn();
   window.location.assign(`/?${DEMO_PARAMETER}`);
 }
 

@@ -56,7 +56,8 @@
         <li>
           <strong>Your IP address.</strong> Your browser sends it with every request. The recipe
           service uses it, and your user ID, in memory to limit how many requests one person can
-          make in a minute. This includes people who open a shared link, by IP address.
+          make in a minute and how much data the service sends one person in a day. This includes
+          people who open a shared link, by IP address.
         </li>
         <li>
           <strong>Technical log lines.</strong> The recipe service writes a line when it
@@ -153,9 +154,21 @@
         <li>RecipeVault keeps no cookies in your browser.</li>
         <li>Your light or dark theme choice is kept in the browser's local storage.</li>
         <li>
-          Sign-in tokens are kept only in memory. They are gone when you close or reload the page.
-          During sign-in or sign-out, a short marker saying so is kept in the browser's session
-          storage. It holds no token and nothing about you.
+          While you are signed in, your sign-in is kept in this tab's session storage, so that
+          reloading the page does not sign you out: your user ID, email address and name, the tokens
+          that prove who you are, and a random number for this sign-in. It stays there until you
+          sign out or close the tab.
+        </li>
+        <li>
+          A tab that your browser restores, or a copy you make of a signed-in tab, may still be signed
+          in. Signing out also signs out copies of the tab that are running RecipeVault at that moment.
+          A copy that is asleep or showing another page may stay signed in, so close those too.
+          <strong>On a shared computer, sign out when you are done.</strong> Closing the tab is not
+          enough.
+        </li>
+        <li>
+          During sign-in or sign-out, a short marker saying so is also kept in session storage. It
+          holds no token and nothing about you.
         </li>
         <li>
           If you paste a recipe to fill in the form, the pasted text is read in your browser. It is

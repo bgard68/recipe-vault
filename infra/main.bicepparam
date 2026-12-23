@@ -10,6 +10,7 @@ using 'main.bicep'
 //   $env:RV_ALERT_EMAIL        = '<address>'        (optional, with monitoring; who the alerts email - never write it into this file)
 //   $env:RV_SHARING_REPORT_EMAIL = '<address>'      (where readers report a shared recipe; not set or empty turns sharing OFF, also when it is on now - never write it into this file)
 //   $env:RV_SHARING_ENABLED      = 'false'          (keeps sharing recipes paused; not set ends a pause)
+//   $env:RV_SHARING_BLOCKED_LINKS = '<hashes>'      (the shared links that were taken down; not set or empty opens them all again - never write it into this file)
 // scripts/provision-azure.ps1 sets all of these itself.
 // Subscription, tenant and region come from the az login session and the resource group.
 
@@ -21,3 +22,4 @@ param enableMonitoring = bool(readEnvironmentVariable('RV_ENABLE_MONITORING', 'f
 param alertEmail = readEnvironmentVariable('RV_ALERT_EMAIL', '')
 param sharingReportEmail = readEnvironmentVariable('RV_SHARING_REPORT_EMAIL', '')
 param sharingEnabled = bool(readEnvironmentVariable('RV_SHARING_ENABLED', 'true'))
+param sharingBlockedLinks = readEnvironmentVariable('RV_SHARING_BLOCKED_LINKS', '')

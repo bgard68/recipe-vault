@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { startBackSteps } from '../utils/backSteps';
+import { useBackStep } from './useBackStep';
 
 export type AppView = 'recipes' | 'meal-plan' | 'shopping-list';
 
@@ -25,6 +27,10 @@ export function useAppView() {
     changedByUser.current = true;
     setView(next);
   };
+
+  // The browser's Back goes from the other views to the recipes, and only from there out of the app.
+  useEffect(startBackSteps, []);
+  useBackStep(() => changeView('recipes'), view !== 'recipes');
 
   /** For the end of a session: the next person starts at the recipes. */
   const resetView = useCallback(() => {

@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Text.RegularExpressions;
+using RecipeVault.Application.Sharing;
 
 namespace RecipeVault.WebApi.Hosting;
 
@@ -7,7 +8,7 @@ namespace RecipeVault.WebApi.Hosting;
 /// The <c>Sharing</c> configuration section. Sharing is on only with a valid
 /// <see cref="ReportEmail"/> and <see cref="Enabled"/> left at true. While it is off no link opens
 /// and none can be made, but nothing stored is touched, so turning it on again brings the links
-/// back; ending the sharing of a recipe works either way. A mistake in either setting turns sharing
+/// back; ending the sharing of a recipe works either way. A mistake in any setting turns sharing
 /// off with a warning, and never stops the API.
 /// </summary>
 public sealed partial class SharingOptions
@@ -16,6 +17,15 @@ public sealed partial class SharingOptions
 
     /// <summary>The longest address a mail server has to accept.</summary>
     private const int MaxEmailLength = 254;
+
+    /// <summary>About 6,500 characters of setting. Our own limit: Microsoft's documentation names none.</summary>
+    internal const int MaxBlockedLinks = 100;
+
+    /// <summary>A SHA-256 hash in hex.</summary>
+    private const int HashLength = 64;
+
+    /// <summary>Null when <see cref="BlockedLinks"/> is not valid.</summary>
+    private HashSet<string>? _blockedHashes = [];
 
     /// <summary>
     /// A pause switch: anything but <c>true</c> pauses sharing. Text rather than a bool, because a
@@ -30,10 +40,40 @@ public sealed partial class SharingOptions
     /// </summary>
     public string ReportEmail { get; set; } = string.Empty;
 
+    /// <summary>
+    /// The links the site's owner has taken down: the SHA-256 hashes of their tokens
+    /// (<see cref="ShareToken.Hash"/>), 64 hex characters each, separated by commas. One entry that is
+    /// anything else, or more than <see cref="MaxBlockedLinks"/>, turns sharing off: skipping it would
+    /// leave the link it was meant for open. Never logged, because someone may paste a whole link here.
+    /// </summary>
+    public string? BlockedLinks
+    {
+        get;
+        set
+        {
+            field = value;
+            _blockedHashes = ParseHashes(value);
+        }
+    }
+
+    /// <summary>
+    /// The list was given as <c>BlockedLinks:0</c>, <c>:1</c> and so on, which binding to one text
+    /// ignores: a mistake like any other, or those links would stay open without a warning.
+    /// </summary>
+    internal bool BlockedLinksInParts { get; set; }
+
+    /// <summary>How many different links are blocked; 0 when the list is not valid.</summary>
+    internal int BlockedLinkCount => _blockedHashes?.Count ?? 0;
+
+    /// <summary>Whether the link with this token was taken down. Needs no store.</summary>
+    internal bool IsBlocked(string token) => _blockedHashes is { Count: > 0 } hashes && hashes.Contains(ShareToken.Hash(token));
+
     /// <summary>Whether sharing is on, with the address to report to when it is.</summary>
     public bool IsOn([NotNullWhen(true)] out string? reportEmail)
     {
-        reportEmail = bool.TryParse(Enabled, out var enabled) && enabled && HasValidReportEmail ? ReportEmail : null;
+        reportEmail = bool.TryParse(Enabled, out var enabled) && enabled && HasValidReportEmail && HasValidBlockedLinks
+            ? ReportEmail
+            : null;
         return reportEmail is not null;
     }
 
@@ -52,7 +92,29 @@ public sealed partial class SharingOptions
         {
             yield return "Sharing:Enabled is neither true nor false";
         }
+
+        if (!HasValidBlockedLinks)
+        {
+            yield return "Sharing:BlockedLinks has an invalid entry or too many entries";
+        }
     }
+
+    /// <summary>The hashes in the list, in the spelling of <see cref="ShareToken.Hash"/>, or null when the list is not valid.</summary>
+    private static HashSet<string>? ParseHashes(string? list)
+    {
+        if (string.IsNullOrWhiteSpace(list))
+        {
+            return [];
+        }
+
+        // One part more than allowed is enough to see that there are too many.
+        var entries = list.Split(',', MaxBlockedLinks + 1, StringSplitOptions.TrimEntries);
+        return entries.Length <= MaxBlockedLinks && entries.All(e => e.Length == HashLength && e.All(char.IsAsciiHexDigit))
+            ? entries.Select(e => e.ToLowerInvariant()).ToHashSet(StringComparer.Ordinal)
+            : null;
+    }
+
+    private bool HasValidBlockedLinks => _blockedHashes is not null && !BlockedLinksInParts;
 
     private bool HasValidReportEmail =>
         ReportEmail is { Length: > 0 and <= MaxEmailLength } && PlainAddress().IsMatch(ReportEmail);

@@ -182,6 +182,8 @@ The web app's `linuxFxVersion` setting names the .NET version App Service starts
 
 The manual run may be needed because changes are counted from the last successful CI push run on `main` (the `changes` job in `ci.yml`). If the bad push's run succeeded, the revert counts as a change and deploys by itself. If its run failed, for example at the check after the deploy, that run is not the base: the base is the good commit before it, the revert makes the code the same as that base, and CI sees nothing to deploy while the bad version may still be live.
 
+**Shared links you took down can open again.** An API build from before `Sharing__BlockedLinks` existed ignores that setting. Before going back that far, [pause sharing](#take-down-a-reported-link).
+
 A revert undoes code only. For recipes that a bad deploy damaged, see [RESTORE.md](RESTORE.md).
 
 ## Shared links: settings and takedown
@@ -203,14 +205,15 @@ az webapp config appsettings set --resource-group $rg --name $app --settings "Sh
 
 *The form of the command was checked against `az ... --help`; it has not been run.*
 
-**Provisioning again keeps the address and a pause.** Every deployment of `infra/main.bicep` sets both sharing settings. `provision-azure.ps1`, which `setup-all.ps1` also runs, therefore reads the live values first and passes them on; if it cannot read them, it stops before deploying. To set another address from there, use `provision-azure.ps1 -SharingReportEmail <address>`; an empty value (`''`) removes it, which turns sharing off. A new address does not end a pause.
+**Provisioning again keeps the address, a pause and the blocked links.** Every deployment of `infra/main.bicep` sets all three sharing settings. `provision-azure.ps1`, which `setup-all.ps1` also runs, therefore reads the live values first and passes them on; if it cannot read them, it stops before deploying. To set another address from there, use `provision-azure.ps1 -SharingReportEmail <address>`; an empty value (`''`) removes it, which turns sharing off. A new address does not end a pause.
 
-**A deployment without the script can change both.** If you deploy `infra/main.bicepparam` yourself, set these first, to what the API has now:
+**A deployment without the script can change all three.** If you deploy `infra/main.bicepparam` yourself, set these first, to what the API has now:
 
 - `RV_SHARING_REPORT_EMAIL`: the address. Not set or empty, the deployment clears the address and sharing is off.
 - `RV_SHARING_ENABLED`: `false` keeps sharing paused. Not set, the deployment ends a pause.
+- `RV_SHARING_BLOCKED_LINKS`: the value of `Sharing__BlockedLinks`. **Not set or empty, every link you took down opens again.**
 
-The script passes the values through the same two variables and does not write the address to a file.
+The script passes the values through the same three variables and writes none of them to a file.
 
 These API settings control sharing. As app settings on the web app, write `__` for `:`.
 
@@ -218,56 +221,52 @@ These API settings control sharing. As app settings on the web app, write `__` f
 | --- | --- | --- |
 | `Sharing:ReportEmail` | empty | Where reports go. Empty or not valid: sharing is off |
 | `Sharing:Enabled` | `true` | A pause switch: `false` stops every shared link and refuses new ones. Owners can still turn a link off. Nothing stored is changed. A value that is neither `true` nor `false` also pauses sharing, with a warning in the log |
+| `Sharing:BlockedLinks` | empty | Links that were [taken down](#take-down-a-reported-link): SHA-256 hashes of 64 hex characters, separated by commas, at most 100. An entry that is anything else, or more than 100, pauses **all** sharing, with a warning in the log that does not show the value |
 | `RateLimiting:SharedPermitsPerMinute` | 30 | Shared links opened a minute from one address |
 | `RateLimiting:SharedPermitsPerMinuteInTotal` | 120 | Shared links opened a minute by everyone together |
+| `DailyBytes:SharedRefuseMegabytes` | 3 | MB of shared recipes sent to one address per UTC day before it gets a 429 (`SharedCutMegabytes`, 5: a running answer is broken off) |
+| `DailyBytes:SharedInTotalRefuseMegabytes` | 30 | The same for everyone together (`SharedInTotalCutMegabytes`, 35) |
 
-Provisioning again removes the two `RateLimiting` settings if you added them, which brings their defaults back: `infra/main.bicep` replaces the whole list of app settings and does not have them.
+Provisioning again removes the `RateLimiting` and `DailyBytes` settings if you added them, which brings their defaults back: `infra/main.bicep` replaces the whole list of app settings and does not have them.
 
 ### Take down a reported link
 
-*Not rehearsed. The form of the `az` commands was checked against `az ... --help` (Azure CLI 2.79.0) and the hash command was run on a made-up token; nothing here was run against Azure.*
+*Not rehearsed. The form of the `az` commands was checked against `az ... --help` (Azure CLI 2.79.0), and the first block was run with a made-up link and a stand-in for `az`; nothing here was run against Azure.*
 
-**1. If it cannot wait, turn all sharing off.** This changes the live site for everyone and restarts the API.
+You need the whole link, which a report email contains unless the sender removed it. It opens the recipe for anyone who has it, so do not put it in a public issue.
 
-```powershell
-$rg = "rg-recipevaultapp"
-$app = az webapp list --resource-group $rg --query "[0].name" --output tsv
-az webapp config appsettings set --resource-group $rg --name $app --settings Sharing__Enabled=false --output none
-```
-
-Open the reported link to check that it no longer works. The pause stays when you run the provisioning scripts again. A deployment without them ends it, unless `RV_SHARING_ENABLED` is `false` ([above](#shared-links-settings-and-takedown)).
-
-**2. Work out where the link is stored.** You need the whole link, which a report email contains unless the sender removed it. The database holds only a hash of its token, so this prints the partition to look in:
+**1. Block the link.** Sign in with `az login`, paste this into PowerShell 7 and enter the link when it asks. It adds the link's hash to the ones already blocked and restarts the API. Other links keep working.
 
 ```powershell
-$token = ((Read-Host "Shared link") -split '#share=')[-1].Trim()
-$hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($token))).ToLowerInvariant()
-"share:$hash"
+& {
+  $ErrorActionPreference = "Stop" # Windows PowerShell 5.1 cannot run this: stop before saving anything
+  $rg = "rg-recipevaultapp"
+  $app = az webapp list --resource-group $rg --query "[0].name" --output tsv
+  $token = ((Read-Host "Shared link") -split '#share=')[-1].Trim()
+  if ($token -notmatch '^[A-Za-z0-9_-]{43}$') { throw "That is not a whole shared link. Nothing was changed." }
+  $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($token))).ToLowerInvariant()
+  $old = az webapp config appsettings list --resource-group $rg --name $app --query "[?name=='Sharing__BlockedLinks'].value" --output tsv
+  if ($LASTEXITCODE -ne 0) { throw "Could not read the links blocked so far. Nothing was changed." }
+  $all = (@("$old" -split ',') + $hash | ForEach-Object Trim | Where-Object { $_ } | Select-Object -Unique) -join ','
+  az webapp config appsettings set --resource-group $rg --name $app --settings "Sharing__BlockedLinks=$all" --output none
+}
 ```
 
-The link opens the recipe for anyone who has it, so do not put it in a public issue.
+**2. Open the link and check that it no longer works.** The first try can take a minute while the API restarts. Then open a link that you did not block, if you have one: if that is dead too, the list has a bad entry or more than 100, and all sharing is paused until you correct `Sharing__BlockedLinks` in the portal.
 
-**3. Remove that one link.** In the Azure portal, open the Cosmos DB account's **Data Explorer**, database `RecipeVaultDb`, container `Recipes`. Account keys are off, so your own sign-in needs a Cosmos DB data role that can write (Built-in Data Contributor); being the subscription's owner is not enough. If you add one, the account's delete lock also covers role assignments, so removing it later needs the lock taken off first (see [Tear down](#tear-down)).
+**What this does not stop:**
 
-1. Find the lookup, and note its `ownerId` and `recipeId`:
-   ```sql
-   SELECT * FROM c WHERE c.userId = "share:<hash>"
-   ```
-2. Delete that item. The link stops working at once.
-3. Find the owner's share record and delete it too, so the recipe no longer shows as shared:
-   ```sql
-   SELECT * FROM c WHERE c.userId = "<ownerId>" AND c.docType = "share" AND c.recipeId = "<recipeId>"
-   ```
+- **The author can still make a new link** to the same recipe. The recipe stays in their account, where it still shows as shared, and you cannot see whose it is without access to the database. Block a new link the same way when it is reported.
+- **If the abuse goes on, pause sharing for everyone:**
+  ```powershell
+  $rg = "rg-recipevaultapp"
+  $app = az webapp list --resource-group $rg --query "[0].name" --output tsv
+  az webapp config appsettings set --resource-group $rg --name $app --settings Sharing__Enabled=false --output none
+  ```
+  The same command with `true` ends the pause.
+- **Copies** that people already made of the recipe.
 
-No result in step 1 means that the link is already off, or was not copied whole. The recipe itself stays in its owner's account, and the owner can make a new link. To stop that, block the account's sign-in ([how](ARCHITECTURE.md#when-an-account-is-compromised)) or leave sharing off.
-
-**4. Turn sharing back on**, if you turned it off:
-
-```powershell
-az webapp config appsettings set --resource-group $rg --name $app --settings Sharing__Enabled=true --output none
-```
-
-Then check that the reported link still does not work.
+**What opens blocked links again:** removing their hashes from `Sharing__BlockedLinks`, a [deployment without the script](#shared-links-settings-and-takedown) that does not pass them on, and going back to an API build from before this setting existed.
 
 ## Troubleshooting
 
@@ -342,6 +341,7 @@ $env:RV_ENTRA_CLIENT_ID = "<client-id>"
 # Optional: $env:RV_ENABLE_MONITORING = "true" (Application Insights, health check and alerts; billed, see Cost)
 # Optional: $env:RV_SHARING_REPORT_EMAIL = "<address>" (turns sharing recipes on; not set, sharing is off, also if it is on now; never put it in main.bicepparam)
 # Optional: $env:RV_SHARING_ENABLED = "false" (keeps sharing paused; not set, a pause ends)
+# Optional: $env:RV_SHARING_BLOCKED_LINKS = "<hashes>" (keeps the links you took down closed; not set, they all open again; never put it in main.bicepparam)
 
 az deployment group create `
   --resource-group rg-recipevaultapp `
@@ -558,6 +558,7 @@ Things to know:
 
 - **Cosmos DB free tier:** one free-tier account per subscription, per Microsoft's docs. The template caps the account at 1,000 RU/s in total (`totalThroughputLimit`), so provisioned throughput cannot be raised past the free allowance. The cap does not cover storage: past 25 GB, storage is billed. *Unverified on a brand-new account:* [Microsoft says](https://learn.microsoft.com/azure/cosmos-db/limit-total-account-throughput) a capped account needs an explicit throughput value when creating a container, without saying whether that includes a container sharing its database's throughput, as `Recipes` does. The cap was added to the live account after its container existed, and the full template has not been redeployed there since. If a deployment fails on that, set `totalThroughputLimit` to `-1` (Microsoft's value for no limit) in `infra/main.bicep`, deploy, set it back to `1000` and deploy again; this workaround is untested too.
 - **F1** has a daily CPU quota (60 minutes) and unloads the app when idle. The [uptime monitor](#8-set-up-the-uptime-monitor) keeps it awake for about 6 of those minutes a day. Without one, or after a restart, the first request waits for the app to start (the web app waits up to 90 seconds and says the service is waking up).
+- **F1** also sends at most 165 MB a day, per Microsoft's docs, and then answers every request with a 403 until midnight UTC. The API refuses large answers before that ([the budgets](ARCHITECTURE.md#daily-byte-budgets)). Whether Azure enforces the limit on this Linux app was not tested.
 - **Monitoring is off by default so the app stays at $0**, which also means no Azure alerts. The free uptime monitor is the main outage alert. `keep-warm.yml` is the backup and can be hours late: its first scheduled run after it was re-enabled came 5 hours 46 minutes later, against a 15-minute schedule (check with `gh run list --workflow keep-warm.yml`). Turning monitoring on (`-EnableMonitoring`, or `RV_ENABLE_MONITORING=true`) costs roughly **$3-4 a month**: the availability test runs about 96 times a day (~2,900 a month) and the two metric alert rules have a small monthly charge each. *Approximate, from memory - check current Azure pricing.* That is more than the $1.00 budget alert suggested below, so raise the alert or expect it to fire. Log Analytics is free only up to its monthly ingestion allowance; the workspace's daily cap of 0.15 GB is meant to keep a month within it, and ingestion stops for the day when the cap is hit. Leaving monitoring off later does not delete resources an earlier run deployed.
 - **Cosmos DB continuous backup (7-day tier):** see Azure's Cosmos DB pricing page for how backup and restores are billed.
 - Set two **$1.00 budget alerts** in Azure Cost Management, so you hear about any charge: one on the resource group, and one on the whole subscription, which also catches a charge outside the group. This app has both. For each, open the resource group or the subscription in the Azure portal, choose **Budgets > Add**, set a monthly amount of 1, then add an alert threshold and your email address. A budget only notifies; it does not stop spending ([Microsoft docs](https://learn.microsoft.com/en-us/azure/cost-management-billing/costs/tutorial-acm-create-budgets)).

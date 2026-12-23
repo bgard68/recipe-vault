@@ -1,5 +1,5 @@
 // Why a sharing request failed, in plain words. The full error goes to the console (reportError).
-import { ApiError, RequestTimeoutError } from './errors';
+import { ApiError, asksForLongWait, RequestTimeoutError } from './errors';
 
 /** The API's 403 while its owner has sharing switched off. */
 const SHARING_PAUSED = 'Sharing is turned off for now.';
@@ -17,7 +17,10 @@ export function shareProblem(err: unknown, notFound = 'Please try again.'): stri
     if (err.status === 404) return notFound;
     // The API's own words: another request changed this recipe's sharing at the same time.
     if (err.status === 409) return err.message;
-    if (err.status === 429) return 'There were too many requests. Wait a minute, then try again.';
+    if (err.status === 429) {
+      // The API's own words for a long wait: they say which daily limit it is and when it ends.
+      return asksForLongWait(err) ? err.message : 'There were too many requests. Wait a minute, then try again.';
+    }
   }
   return 'Please try again.';
 }

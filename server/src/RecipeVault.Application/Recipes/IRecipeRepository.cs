@@ -22,14 +22,14 @@ public interface IRecipeRepository
 
     /// <summary>
     /// True when the user's recipes, leaving out those with an id in <paramref name="exceptIds"/>,
-    /// take more than <paramref name="bytes"/> together (<see cref="RecipeStorageLimit.SizeOf"/>).
+    /// take more than <paramref name="bytes"/> together (<see cref="RecipeStorageLimit.StoredSizeOf"/>).
     /// Reads the recipes themselves, so it is for the rare save that needs it. This one lists them
     /// all at once; a store that can read them in parts should do that instead.
     /// </summary>
     async Task<bool> HoldsMoreThanAsync(string userId, long bytes, IReadOnlySet<string> exceptIds, CancellationToken cancellationToken) =>
         (await ListVersionedByUserAsync(userId, cancellationToken))
             .Where(stored => !exceptIds.Contains(stored.Recipe.Id))
-            .Sum(stored => RecipeStorageLimit.SizeOf(stored.Recipe)) > bytes;
+            .Sum(RecipeStorageLimit.StoredSizeOf) > bytes;
 
     /// <summary>
     /// The recipe with its current version, for <see cref="ReplaceAsync"/> and for the ETag of a
@@ -43,7 +43,10 @@ public interface IRecipeRepository
     /// <summary>
     /// Replaces the recipe only if the stored one is still at <paramref name="version"/> (from
     /// <see cref="GetForUpdateAsync"/>), and returns the new version. Never re-creates a recipe
-    /// that was deleted meanwhile.
+    /// that was deleted meanwhile. Fields of the stored recipe that this version does not know, because
+    /// a newer one wrote them, stay stored: those of the recipe, and those of each ingredient that
+    /// still has its id, also when every known field is replaced. The writes that put another recipe
+    /// in its place (<see cref="UpsertAsync"/>, <see cref="RestoreSamplesAsync"/>) do not keep them.
     /// </summary>
     Task<ReplaceOutcome> ReplaceAsync(Recipe recipe, string version, CancellationToken cancellationToken);
 
