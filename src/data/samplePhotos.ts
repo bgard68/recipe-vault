@@ -2,8 +2,9 @@
  * The photo of each sample recipe, by sample id. They are files of the app, not links in the recipes, so
  * no other site is contacted, and accounts that already have the samples show them too.
  *
- * From Unsplash, free to use without a credit (https://unsplash.com/license), cropped to 960 x 600:
- * https://unsplash.com/photos/<id>
+ * The owner made saltine-toffee.webp and snickerdoodles.webp with an AI tool. The others are from Unsplash,
+ * free to use without a credit (https://unsplash.com/license): https://unsplash.com/photos/<id>. All are
+ * cropped to 960 x 600.
  */
 export const SAMPLE_PHOTOS: Readonly<Record<string, string>> = {
   // KD93b4XevCQ
@@ -20,8 +21,6 @@ export const SAMPLE_PHOTOS: Readonly<Record<string, string>> = {
   'seed-hibiscus-spritz': new URL('../assets/sampleRecipes/hibiscus-spritz.webp', import.meta.url).href,
   // Y3IuHd3ztMY
   'seed-chicken-spaghetti': new URL('../assets/sampleRecipes/chicken-spaghetti.webp', import.meta.url).href,
-  // 2EfX7pSMGrI
   'seed-snickerdoodles': new URL('../assets/sampleRecipes/snickerdoodles.webp', import.meta.url).href,
-  // eolsKPlQWZE
   'seed-saltine-toffee': new URL('../assets/sampleRecipes/saltine-toffee.webp', import.meta.url).href,
 };

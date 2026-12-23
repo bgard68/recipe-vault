@@ -69,7 +69,7 @@ test('restoring the samples in the demo brings back a deleted one, and the origi
   assert.deepEqual(localRestoreSampleRecipes('missing').recipes.map((r) => r.id), [deleted]);
   assert.equal(titleOf(edited), 'Edited');
   localRestoreSampleRecipes('reset');
-  assert.equal(titleOf(edited), 'Christmas Saltine Toffee');
+  assert.equal(titleOf(edited), 'Christmas Crack');
   assert.equal(ids().length, OF_ACCOUNTS.length + DEMO_ONLY.length);
 });
 

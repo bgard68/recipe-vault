@@ -55,8 +55,8 @@ const DEMO_ONLY_RECIPES: Recipe[] = [
   {
     id: 'seed-saltine-toffee',
     userId: 'browser-user',
-    title: 'Christmas Saltine Toffee',
-    description: 'Buttery brown sugar toffee on crisp salted crackers, under a layer of chocolate.',
+    title: 'Christmas Crack',
+    description: 'Saltine toffee: crisp salted crackers under buttery brown sugar toffee and a layer of chocolate.',
     category: 'Dessert',
     difficulty: 'Easy',
     // With the half hour in the fridge.
@@ -72,13 +72,14 @@ const DEMO_ONLY_RECIPES: Recipe[] = [
       { id: 'st-3', amount: '1', unit: 'cup', item: 'packed light brown sugar' },
       { id: 'st-4', amount: '2', unit: 'cups', item: 'semisweet chocolate chips' },
       { id: 'st-5', amount: '1/2', unit: 'cup', item: 'chopped pecans (optional)' },
+      { id: 'st-6', amount: '', unit: '', item: 'holiday sprinkles (optional)' },
     ],
     steps: [
       'Heat the oven to 400°F (205°C). Line a 10×15-inch rimmed baking sheet with foil and grease the foil lightly.',
       'Cover the foil with one layer of crackers. Break some to fit the gaps.',
       'Stir the butter and brown sugar in a medium saucepan over medium heat until melted and smooth. When it is boiling all over, keep it boiling for 3 minutes and never stop stirring.',
       'Pour it over the crackers right away and spread it to the edges. It is very hot. Bake 5 minutes, until the whole pan bubbles.',
-      'Scatter the chocolate chips on top and wait 3 minutes for them to soften. Spread them into an even layer, then add the pecans.',
+      'Scatter the chocolate chips on top and wait 3 minutes for them to soften. Spread them into an even layer, then add the pecans and sprinkles while the chocolate is soft.',
       'Cool to room temperature, then chill about 30 minutes, until firm. Pull off the foil and break the toffee into pieces.',
     ],
     notes:
