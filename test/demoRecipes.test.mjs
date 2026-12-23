@@ -20,7 +20,16 @@ const OF_ACCOUNTS = JSON.parse(
 // The photos are only named here, never fetched.
 window.happyDOM.settings.handleDisabledFileLoadingAsSuccess = true;
 
-const DEMO_ONLY = ['seed-snickerdoodles', 'seed-saltine-toffee'];
+const DEMO_ONLY = [
+  'seed-snickerdoodles',
+  'seed-saltine-toffee',
+  'seed-cheesy-chicken-chili',
+  'seed-bean-cheese-dip',
+  'seed-mexican-chili',
+];
+
+/** What a picture file of each type starts with, and where. */
+const SIGNATURES = { webp: [8, 'WEBP'], jpg: [0, '\xff\xd8\xff'] };
 
 const openLocalPreview = () =>
   setCurrentSession({ userId: 'local-preview-user', provider: 'local-preview', storage: 'browser-local' });
@@ -53,7 +62,7 @@ test('a demo from before gets them on the next visit, once, so deleting one last
   localStorage.setItem(`recipe-vault.samples.v1.${userId}`, JSON.stringify(OF_ACCOUNTS));
   assert.deepEqual(demoOnly(ids()), DEMO_ONLY);
   localDeleteRecipe(DEMO_ONLY[0]);
-  assert.deepEqual(demoOnly(ids()), [DEMO_ONLY[1]]);
+  assert.deepEqual(demoOnly(ids()), DEMO_ONLY.slice(1));
 });
 
 test('restoring the samples in the demo brings back a deleted one, and the original of an edited one', () => {
@@ -95,7 +104,8 @@ test('each shows a photo of its own, which is in the project', () => {
   const folder = new URL('../src/assets/sampleRecipes/', import.meta.url).href;
   for (const photo of photos) {
     assert.ok(photo?.startsWith(folder), photo);
-    assert.equal(readFileSync(new URL(photo)).toString('latin1', 8, 12), 'WEBP', photo);
+    const [start, signature] = SIGNATURES[photo.split('.').pop()];
+    assert.equal(readFileSync(new URL(photo)).toString('latin1', start, start + signature.length), signature, photo);
   }
   assert.equal(new Set(photos).size, OF_ACCOUNTS.length + DEMO_ONLY.length);
 });

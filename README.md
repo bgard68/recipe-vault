@@ -227,4 +227,5 @@ What went wrong — from a forged identity header to an emulator that drops larg
 
 [MIT](LICENSE), except the photos in `src/assets/recipeTypes` and `src/assets/sampleRecipes`:
 those are from Unsplash, under the [Unsplash License](https://unsplash.com/license), but for
-`dinner.webp`, `saltine-toffee.webp` and `snickerdoodles.webp`, which the owner made with an AI tool.
+`dinner.webp`, `saltine-toffee.webp`, `snickerdoodles.webp`, `cheesy-chicken-chili.jpg`,
+`champion-bean-cheese-dip.jpg` and `mexican-chili.jpg`, which the owner made with an AI tool.

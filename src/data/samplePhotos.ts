@@ -2,9 +2,9 @@
  * The photo of each sample recipe, by sample id. They are files of the app, not links in the recipes, so
  * no other site is contacted, and accounts that already have the samples show them too.
  *
- * The owner made saltine-toffee.webp and snickerdoodles.webp with an AI tool. The others are from Unsplash,
- * free to use without a credit (https://unsplash.com/license): https://unsplash.com/photos/<id>. All are
- * cropped to 960 x 600.
+ * Those with an id above them are from Unsplash, free to use without a credit
+ * (https://unsplash.com/license): https://unsplash.com/photos/<id>. The owner made the others with an AI
+ * tool. All are cropped to 960 x 600.
  */
 export const SAMPLE_PHOTOS: Readonly<Record<string, string>> = {
   // KD93b4XevCQ
@@ -23,4 +23,7 @@ export const SAMPLE_PHOTOS: Readonly<Record<string, string>> = {
   'seed-chicken-spaghetti': new URL('../assets/sampleRecipes/chicken-spaghetti.webp', import.meta.url).href,
   'seed-snickerdoodles': new URL('../assets/sampleRecipes/snickerdoodles.webp', import.meta.url).href,
   'seed-saltine-toffee': new URL('../assets/sampleRecipes/saltine-toffee.webp', import.meta.url).href,
+  'seed-cheesy-chicken-chili': new URL('../assets/sampleRecipes/cheesy-chicken-chili.jpg', import.meta.url).href,
+  'seed-bean-cheese-dip': new URL('../assets/sampleRecipes/champion-bean-cheese-dip.jpg', import.meta.url).href,
+  'seed-mexican-chili': new URL('../assets/sampleRecipes/mexican-chili.jpg', import.meta.url).href,
 };
