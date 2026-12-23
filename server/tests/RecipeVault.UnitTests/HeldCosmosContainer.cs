@@ -12,7 +12,7 @@ namespace RecipeVault.Tests;
 /// <summary>
 /// A real SDK container over <c>count</c> recipes of the user "u", one to a page, that runs
 /// <see cref="BeforeAnswer"/> ahead of every answer: to let time pass, or never to answer. Point
-/// deletes succeed. The SDK's own requests (account, container, ranges) are answered at once.
+/// deletes succeed. The SDK's own requests (account, container, ranges, query plan) are answered at once.
 /// </summary>
 internal sealed class HeldCosmosContainer : IDisposable
 {
@@ -57,12 +57,32 @@ internal sealed class HeldCosmosContainer : IDisposable
 
     private sealed class Answers(int count) : RequestHandler
     {
+        /// <summary>The plan of "SELECT * ... ORDER BY c.updatedAt DESC", the only kind of query here that has one.</summary>
+        private const string QueryPlan = """
+            {
+              "partitionedQueryExecutionInfoVersion": 2,
+              "queryInfo": {
+                "distinctType": "None", "groupByExpressions": [], "groupByAliases": [], "aggregates": [],
+                "groupByAliasToAggregateType": {}, "orderBy": ["Descending"], "orderByExpressions": ["c.updatedAt"],
+                "rewrittenQuery": "", "hasSelectValue": false
+              },
+              "queryRanges": [{ "min": "", "max": "FF", "isMinInclusive": true, "isMaxInclusive": false }]
+            }
+            """;
+
         private int _requests;
 
         public Func<int, Task> Before { get; set; } = _ => Task.CompletedTask;
 
         public override async Task<ResponseMessage> SendAsync(RequestMessage request, CancellationToken cancellationToken)
         {
+            // On Windows the SDK works the plan out itself; elsewhere, as in CI, it asks the database. Not
+            // counted, so that the requests have the same numbers on both.
+            if (request.Headers["x-ms-cosmos-is-query-plan-request"] is not null)
+            {
+                return new ResponseMessage(HttpStatusCode.OK) { Content = Json(JsonNode.Parse(QueryPlan)!) };
+            }
+
             await Before(Interlocked.Increment(ref _requests));
             if (request.Method == HttpMethod.Delete)
             {

@@ -815,12 +815,23 @@ in `14ef2f6`, the commit that added entries 52 to 56, but was not written down t
   would also have matched every file of a dev server that runs inside a worktree.
 - **Prevention:** the reason is written beside the setting. No test measures the start.
 
+### 64. Two new tests passed on Windows and failed in CI
+
+- **Symptom:** two cases of `CosmosCallLimitTests` passed locally and failed in CI on `d358b32`, which held
+  that release back. The app itself was not at fault.
+- **Root cause:** on Windows the Cosmos DB SDK works out the plan of an `ORDER BY` query itself, with a native
+  library (`Microsoft.Azure.Cosmos.ServiceInterop.dll`). On Linux it asks the database for the plan, and the
+  tests' fake database (`HeldCosmosContainer`) answered that request as if it were the query.
+- **Fix:** the fake answers the request for the plan. The tests themselves did not change.
+- **Prevention:** to take the Linux path on Windows, copy the test project's output, delete that library from
+  the copy and run the tests there. This showed the same two failures, and that the fix ends them.
+
 ## What caught what
 
 | Gate | Caught |
 | --- | --- |
 | CodeQL | 4 |
-| CI failures and kept logs | 16, 18, 21, 22 |
+| CI failures and kept logs | 16, 18, 21, 22, 64 |
 | Manual 20-run soak | 19 |
 | Local runs | 17, 20, 33 |
 | Dependabot | 23 |
