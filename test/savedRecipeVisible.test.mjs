@@ -8,6 +8,7 @@ import { useState } from 'react';
 import { RecipeVersions } from '../src/api/recipeVersions.ts';
 import { useRecipeFilters } from '../src/hooks/useRecipeFilters.ts';
 import { useRecipeMutations } from '../src/hooks/useRecipeMutations.ts';
+import { holidayOf } from '../src/utils/holidays.ts';
 
 afterEach(cleanup);
 
@@ -66,6 +67,7 @@ const save = (view) => act(() => view.result.current.mutations.handleSave({ titl
 const HIDING = {
   'a search': (filters) => filters.setSearch('soup'),
   'a category': (filters) => filters.setCategory('Dinner'),
+  'a holiday': (filters) => filters.setHoliday(holidayOf('easter')),
   'favorites only': (filters) => filters.toggleFavoritesOnly(),
 };
 for (const [name, hide] of Object.entries(HIDING)) {

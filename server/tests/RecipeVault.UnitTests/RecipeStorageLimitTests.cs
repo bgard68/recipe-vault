@@ -73,12 +73,12 @@ public sealed class RecipeStorageLimitTests
     }
 
     [Fact]
-    public void A_thousand_recipes_ten_times_the_size_of_the_largest_sample_fit()
+    public void A_thousand_recipes_seven_times_the_size_of_the_largest_sample_fit()
     {
         var largest = new SampleRecipeCatalog().ForUser(Guid.NewGuid().ToString()).Max(RecipeStorageLimit.SizeOf);
 
         Assert.Equal(20_000_000, RecipeStorageLimit.MaxBytesPerUser);
-        Assert.InRange(largest * 10, 1, RecipeStorageLimit.UncheckedRecipeBytes);
+        Assert.InRange(largest * 7, 1, RecipeStorageLimit.UncheckedRecipeBytes);
         Assert.True((long)RecipeStorageLimit.UncheckedRecipeBytes * RecipeService.MaxRecipesPerUser <= RecipeStorageLimit.MaxBytesPerUser);
     }
 

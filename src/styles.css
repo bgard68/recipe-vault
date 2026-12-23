@@ -394,28 +394,7 @@ button {
   place-items: center;
 }
 
-/* Filters */
-.filter-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 24px;
-}
-
-.pill-scroll {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.filter-right {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
+/* Filters. Their row is in filterBar.css. */
 .filter-pill {
   display: inline-flex;
   align-items: center;
@@ -433,12 +412,6 @@ button {
 .filter-pill:hover {
   border-color: var(--accent);
   color: var(--text);
-}
-
-.filter-pill.is-active {
-  background: var(--text);
-  border-color: var(--text);
-  color: var(--bg);
 }
 
 .fav-toggle.is-active {
@@ -502,13 +475,6 @@ button {
 .recipe-cover-art {
   width: 100%;
   height: 100%;
-  display: grid;
-  place-items: center;
-}
-
-.recipe-cover-emoji {
-  font-size: 3.4rem;
-  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.12));
 }
 
 .cover-breakfast {
@@ -885,6 +851,8 @@ button {
   border-radius: var(--radius-md);
   overflow: hidden;
   max-height: 280px;
+  /* The recipe window is a column that scrolls: it would shrink the photo to nothing first. */
+  flex-shrink: 0;
 }
 
 .detail-hero-img {
@@ -1306,7 +1274,7 @@ button {
   position: relative;
 }
 
-/* One group, so on a narrow screen the row's buttons wrap together. */
+/* The row's buttons, in one group; on a phone ingredientDrag.css gives the arrows their own line. */
 .ingredient-row-actions {
   display: flex;
   gap: 4px;
@@ -1409,18 +1377,6 @@ button {
   .hero-subtitle {
     margin-top: 2px;
   }
-  .filter-bar {
-    gap: 8px;
-    margin-bottom: 16px;
-  }
-  .pill-scroll {
-    gap: 6px;
-  }
-  /* All nine categories in two rows at 375px. */
-  .filter-pill {
-    padding: 0 8px;
-    font-size: 0.82rem;
-  }
 
   .modal-backdrop {
     padding: 10px 10px var(--toast-room);
@@ -1494,11 +1450,8 @@ button {
   .bulk-paste-box textarea {
     font-size: 16px;
   }
-  .filter-right,
   .sort-select {
     min-width: 0;
-  }
-  .sort-select {
     padding-inline: 8px;
   }
 

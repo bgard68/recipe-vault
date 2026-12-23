@@ -1,9 +1,9 @@
 // What assistive technology is told: errors are announced and brought into view, every field has
-// a name, and filter pills and rating stars say which one is on.
+// a name, and the filters and rating stars say which one is on.
 import './support/dom.mjs';
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createElement as h } from 'react';
 import { AppHeader } from '../src/components/AppHeader.tsx';
 import { AuthScreen } from '../src/components/AuthScreen.tsx';
@@ -103,11 +103,12 @@ test('step boxes, the paste box and the import file input have names', () => {
   assert.equal(screen.getByLabelText('Recipe JSON file to import').getAttribute('type'), 'file');
 });
 
-test('the filter pills say which category and whether favorites is on', () => {
+test('the filters say which type is chosen and whether favorites is on', () => {
   render(h(RecipeToolbar, { displayName: 'U', recipeCount: 0, favoriteCount: 0, search: '', category: 'Dinner', favoritesOnly: true, sortBy: 'updated', onSearchChange: noop, onSortChange: noop }));
-  assert.equal(pressed('Dinner'), 'true');
-  assert.equal(pressed('All'), 'false');
-  assert.equal(pressed('Breakfast'), 'false');
+  const type = screen.getByRole('combobox', { name: 'Recipe type' });
+  // Only the chosen one: not "All types", and not another type.
+  assert.deepEqual([...type.selectedOptions].map((option) => option.textContent), ['Dinner']);
+  assert.ok(['All types', 'Breakfast'].every((name) => within(type).getByRole('option', { name })));
   assert.equal(pressed('Favorites'), 'true');
 });
 

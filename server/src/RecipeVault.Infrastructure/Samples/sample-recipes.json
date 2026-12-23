@@ -186,5 +186,46 @@
     "notes": "Swap sparkling water for ginger beer for a spicier patio spritz.",
     "createdAt": "2025-01-30T16:00:00.000Z",
     "updatedAt": "2025-02-03T16:00:00.000Z"
+  },
+  {
+    "id": "seed-chicken-spaghetti",
+    "title": "Chicken Spaghetti Bake",
+    "description": "Creamy baked spaghetti with shredded chicken, Rotel tomatoes and sharp cheddar.",
+    "category": "Dinner",
+    "difficulty": "Easy",
+    "prepTime": 25,
+    "cookTime": 60,
+    "servings": 6,
+    "rating": 0,
+    "favorite": false,
+    "tags": ["chicken", "pasta", "casserole"],
+    "ingredients": [
+      { "id": "cs-1", "amount": "1 1/2", "unit": "lb", "item": "boneless chicken breasts (3 cups shredded)" },
+      { "id": "cs-2", "amount": "1", "unit": "tsp", "item": "garlic powder" },
+      { "id": "cs-3", "amount": "12", "unit": "oz", "item": "spaghetti, broken in half" },
+      { "id": "cs-4", "amount": "1", "unit": "tbsp", "item": "butter" },
+      { "id": "cs-5", "amount": "1", "unit": "medium", "item": "onion, diced" },
+      { "id": "cs-6", "amount": "1", "unit": "can (10.5 oz)", "item": "cream of mushroom soup" },
+      { "id": "cs-7", "amount": "1", "unit": "can (10.5 oz)", "item": "cream of chicken soup" },
+      { "id": "cs-8", "amount": "1", "unit": "can (10 oz)", "item": "Rotel tomatoes, with the juice" },
+      { "id": "cs-9", "amount": "8", "unit": "oz", "item": "sour cream, at room temperature" },
+      { "id": "cs-10", "amount": "2", "unit": "cups", "item": "sharp cheddar, freshly grated" },
+      { "id": "cs-11", "amount": "1/2", "unit": "tsp", "item": "seasoned salt (optional)" },
+      { "id": "cs-12", "amount": "", "unit": "", "item": "salt and pepper, to taste" }
+    ],
+    "steps": [
+      "Cover the chicken with about 3 quarts of water. Add the garlic powder, 1 tsp salt and some pepper. Simmer 15–20 minutes, until the thickest part reaches 165°F (74°C). Shred the chicken and keep the water.",
+      "Heat the oven to 350°F (175°C) and grease a deep 9×13-inch dish.",
+      "Cook the spaghetti in the chicken water for 2 minutes less than the package says, because it keeps cooking in the oven. Save 1/2 cup of the water, then drain. Do not rinse.",
+      "Cook the onion in the butter over medium heat until soft, 5–7 minutes.",
+      "In a large bowl, stir together both soups, the sour cream, Rotel, onion and three quarters of the cheddar.",
+      "Fold in the chicken and spaghetti, with a splash of the saved water if it is stiff. The soups and cheese are salty, so taste before you add the seasoned salt or any salt and pepper.",
+      "Spread it in the dish and top with the rest of the cheddar. Bake uncovered 30–40 minutes, until the edges bubble. Cover loosely with foil if the top browns too fast.",
+      "Rest 10 minutes before serving."
+    ],
+    "notes": "Rotisserie chicken: use 3 cups, skip the seasoned salt, and boil the spaghetti in water with the garlic powder. More Rotel: use 2 cans, one drained fully and the other slightly. Milder: use a 14.5 oz can of petite diced tomatoes instead of the Rotel.",
+    "sourceUrl": "https://kfcmenuusa.com/chicken-spaghetti-recipe/",
+    "createdAt": "2025-01-31T17:00:00.000Z",
+    "updatedAt": "2025-02-02T17:00:00.000Z"
   }
 ]

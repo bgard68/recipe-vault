@@ -1,0 +1,44 @@
+/* What a recipe card shows when the recipe has no photo that loads: a photo for its type, slightly
+   muted beside a recipe's own photo. Until it arrives, the .cover-* colours of styles.css
+   show. A background, not an <img>: it says nothing the type label on the card does not.
+
+   The photos are from Unsplash, free to use without a credit (https://unsplash.com/license), cropped
+   to 640 x 400: https://unsplash.com/photos/<id> */
+.recipe-cover-art {
+  --tint: linear-gradient(rgba(250, 246, 240, 0.22), rgba(250, 246, 240, 0.22));
+  background-position: center;
+  background-size: cover;
+}
+
+/* qp7WA8AV2x0 */
+.cover-breakfast .recipe-cover-art {
+  background-image: var(--tint), url('./assets/recipeTypes/breakfast.webp');
+}
+/* IGfIGP5ONV0 */
+.cover-lunch .recipe-cover-art {
+  background-image: var(--tint), url('./assets/recipeTypes/lunch.webp');
+}
+/* olOdSVw5THI */
+.cover-dinner .recipe-cover-art {
+  background-image: var(--tint), url('./assets/recipeTypes/dinner.webp');
+}
+/* oqy0C3Fzt7g */
+.cover-dessert .recipe-cover-art {
+  background-image: var(--tint), url('./assets/recipeTypes/dessert.webp');
+}
+/* ny-lHmsHYHk */
+.cover-snack .recipe-cover-art {
+  background-image: var(--tint), url('./assets/recipeTypes/snack.webp');
+}
+/* jcLcWL8D7AQ */
+.cover-drink .recipe-cover-art {
+  background-image: var(--tint), url('./assets/recipeTypes/drink.webp');
+}
+/* Uybu8CpDMuk */
+.cover-baking .recipe-cover-art {
+  background-image: var(--tint), url('./assets/recipeTypes/baking.webp');
+}
+/* igQWGqc8zHs */
+.cover-side .recipe-cover-art {
+  background-image: var(--tint), url('./assets/recipeTypes/side.webp');
+}

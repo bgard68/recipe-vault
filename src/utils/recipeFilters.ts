@@ -1,8 +1,11 @@
 import type { Recipe, RecipeCategory, SortOption } from '../types/recipe';
+import { holidayOf, type Holiday } from './holidays';
 
 export interface RecipeFilters {
   search: string;
   category: 'All' | RecipeCategory;
+  /** One of HOLIDAYS; without it, recipes for any holiday or none. */
+  holiday?: Holiday;
   favoritesOnly: boolean;
   sortBy: SortOption;
 }
@@ -55,10 +58,11 @@ function parseSearch(search: string): ParsedSearch {
  * Returns a new array; the input is not modified.
  */
 export function filterAndSortRecipes(recipes: Recipe[], filters: RecipeFilters): Recipe[] {
-  const { search, category, favoritesOnly, sortBy } = filters;
+  const { search, category, holiday, favoritesOnly, sortBy } = filters;
   const { tags: wantedTags, words } = parseSearch(search);
   const list = recipes.filter((r) => {
     if (category !== 'All' && r.category !== category) return false;
+    if (holiday && !r.tags.some((t) => holidayOf(t) === holiday)) return false;
     if (favoritesOnly && !r.favorite) return false;
     if (wantedTags.length > 0) {
       // Tags are stored as typed, and neither the form nor the API strips a leading '#', so a

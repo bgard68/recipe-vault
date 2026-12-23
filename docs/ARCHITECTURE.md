@@ -112,7 +112,7 @@ not.
 that address) opens the app without an account (`src/api/authDemo.ts`). Its recipes, meal plan and
 shopping list are in that browser's `localStorage`, under keys of their own. It has no sharing. It holds no token and sends nothing to the API or
 Microsoft, not even the health check that wakes the API; `useSession` fixes its storage to the browser. Fonts
-and recipe photos still load from their own sites. A bar says where the recipes are and offers
+and linked photos still load from their own sites; the samples' photos are part of the app. A bar says where the recipes are and offers
 sign-in. A reload stays in the demo; leaving it takes `demo` out of the address. In a tab
 that is signed in, loading `/?demo` opens the account and not the demo. Signing out, an expired session
 and "Try the demo" itself remove the stored sign-in, so it never stands in the way. Demo recipes never move

@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef } from 'react';
 import { tagsFrom } from '../utils/buildRecipeInput';
 import { RECIPE_LIMITS } from '../utils/pastedLimits';
+import { HolidayTags } from './HolidayTags';
 
 interface RecipeTagsFieldProps {
   value: string;
@@ -16,6 +17,7 @@ function tooManyTags(value: string): string | null {
 /**
  * The recipe form's tag field, with a message under it while it holds too many tags. The browser
  * gets the message too: it then holds back Save and goes to the field, as for the empty title.
+ * Below that are the holidays, which are tags to add with one tap.
  */
 export function RecipeTagsField({ value, onChange }: RecipeTagsFieldProps) {
   const id = useId();
@@ -45,6 +47,7 @@ export function RecipeTagsField({ value, onChange }: RecipeTagsFieldProps) {
           {error}
         </span>
       )}
+      <HolidayTags value={value} onChange={onChange} />
     </div>
   );
 }

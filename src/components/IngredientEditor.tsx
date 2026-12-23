@@ -1,11 +1,13 @@
-import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
-import { useRef, type Dispatch, type SetStateAction } from 'react';
-import { rowName, useMoveIngredient, type MoveDirection } from '../hooks/useMoveIngredient';
+import { Plus } from 'lucide-react';
+import { useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { rowName, useMoveIngredient } from '../hooks/useMoveIngredient';
 import { useQuickPaste, type QuickPaste } from '../hooks/useQuickPaste';
-import { REMOVE_BUTTON, useRemoveRowFocus } from '../hooks/useRemoveRowFocus';
+import { useRemoveRowFocus } from '../hooks/useRemoveRowFocus';
+import { useRowDrag } from '../hooks/useRowDrag';
 import type { Ingredient } from '../types/recipe';
 import { ingredientRow, type IngredientRow } from '../utils/formRows';
 import { ignoreHeldEnter } from '../utils/ignoreHeldEnter';
+import { IngredientEditRow } from './IngredientEditRow';
 
 interface IngredientEditorProps {
   ingredients: IngredientRow[];
@@ -14,30 +16,23 @@ interface IngredientEditorProps {
   quickPaste?: QuickPaste;
 }
 
-/** The recipe form's ingredient rows, with add, remove, move up or down and a quick-paste list. */
+/** The recipe form's ingredient rows, with add, remove, reorder and a quick-paste list. */
 export function IngredientEditor({ ingredients, setIngredients, quickPaste }: IngredientEditorProps) {
   const ownQuickPaste = useQuickPaste({ ingredients, setIngredients });
   const paste = quickPaste ?? ownQuickPaste;
-  const { lastMove, movedRowRef, move } = useMoveIngredient({ ingredients, setIngredients });
+  const { lastMove, movedRowRef, move, drop } = useMoveIngredient({ ingredients, setIngredients });
   const { listRef, addRef, rowRemoved } = useRemoveRowFocus();
+  // The row whose grip was tapped, which shows its arrows until another tap.
+  const [arrowsOn, setArrowsOn] = useState<string | null>(null);
+  const { draggedKey, gripProps } = useRowDrag({
+    listRef,
+    onDrop: drop,
+    onTap: (rowKey) => setArrowsOn((prev) => (prev === rowKey ? null : rowKey)),
+  });
   const pasteToggleRef = useRef<HTMLButtonElement>(null);
 
   // Alternates, so that moving the same row again restarts its highlight (styles.css).
   const movedMark = lastMove && (lastMove.count % 2 === 0 ? 'even' : 'odd');
-
-  const moveButton = (index: number, direction: MoveDirection) => (
-    <button
-      type="button"
-      className="icon-btn"
-      data-move={direction}
-      aria-label={`Move ${rowName(ingredients, index)} ${direction}`}
-      disabled={direction === 'up' ? index === 0 : index === ingredients.length - 1}
-      onKeyDown={ignoreHeldEnter}
-      onClick={() => move(index, direction)}
-    >
-      {direction === 'up' ? <ArrowUp size={16} /> : <ArrowDown size={16} />}
-    </button>
-  );
 
   // Rows are found by their form-only row key, not the stored ingredient id, which saved or
   // imported data does not guarantee to be unique.
@@ -96,53 +91,31 @@ export function IngredientEditor({ ingredients, setIngredients, quickPaste }: In
         </div>
       )}
 
-      <div ref={listRef} className="dynamic-list ingredient-list">
+      {ingredients.length > 1 && (
+        <p className="ingredient-hint">Drag the dots to reorder, or tap them for arrows.</p>
+      )}
+
+      <div
+        ref={listRef}
+        className="dynamic-list ingredient-list"
+        data-dragging={draggedKey !== null ? '' : undefined}
+      >
         {ingredients.map((ing, index) => (
-          <div
+          <IngredientEditRow
             key={ing.rowKey}
-            ref={ing.rowKey === lastMove?.rowKey ? movedRowRef : undefined}
-            className="ingredient-edit-row"
-            data-moved={movedMark && ing.rowKey === lastMove.rowKey ? movedMark : undefined}
-          >
-            <input
-              name="ingredientAmount"
-              type="text"
-              placeholder="Qty"
-              value={ing.amount}
-              onChange={(e) => updateIngredient(ing.rowKey, 'amount', e.target.value)}
-              aria-label="Quantity"
-            />
-            <input
-              name="ingredientUnit"
-              type="text"
-              placeholder="Unit"
-              value={ing.unit}
-              onChange={(e) => updateIngredient(ing.rowKey, 'unit', e.target.value)}
-              aria-label="Unit"
-            />
-            <input
-              name="ingredientItem"
-              type="text"
-              placeholder="Ingredient name"
-              value={ing.item}
-              onChange={(e) => updateIngredient(ing.rowKey, 'item', e.target.value)}
-              aria-label="Ingredient"
-            />
-            <div className="ingredient-row-actions">
-              {moveButton(index, 'up')}
-              {moveButton(index, 'down')}
-              <button
-                type="button"
-                className="icon-btn"
-                aria-label="Remove ingredient"
-                {...REMOVE_BUTTON}
-                onKeyDown={ignoreHeldEnter}
-                onClick={() => removeIngredient(ing.rowKey, index)}
-              >
-                <Trash2 size={16} />
-              </button>
-            </div>
-          </div>
+            ingredient={ing}
+            name={rowName(ingredients, index)}
+            isFirst={index === 0}
+            isLast={index === ingredients.length - 1}
+            movedMark={movedMark && ing.rowKey === lastMove.rowKey ? movedMark : undefined}
+            rowRef={ing.rowKey === lastMove?.rowKey ? movedRowRef : undefined}
+            isDragged={ing.rowKey === draggedKey}
+            showArrows={ing.rowKey === arrowsOn}
+            gripProps={gripProps(ing.rowKey)}
+            onChange={(field, value) => updateIngredient(ing.rowKey, field, value)}
+            onMove={(direction) => move(index, direction)}
+            onRemove={() => removeIngredient(ing.rowKey, index)}
+          />
         ))}
         {/* Always in the page, so its text is announced; the key makes a repeated message new. */}
         <div className="sr-only" aria-live="polite">

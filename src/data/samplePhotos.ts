@@ -1,0 +1,23 @@
+/**
+ * The photo of each sample recipe, by sample id. They are files of the app, not links in the recipes, so
+ * no other site is contacted, and accounts that already have the samples show them too.
+ *
+ * From Unsplash, free to use without a credit (https://unsplash.com/license), cropped to 960 x 600:
+ * https://unsplash.com/photos/<id>
+ */
+export const SAMPLE_PHOTOS: Readonly<Record<string, string>> = {
+  // KD93b4XevCQ
+  'seed-shakshuka': new URL('../assets/sampleRecipes/shakshuka.webp', import.meta.url).href,
+  // Nx3OCfnRit8
+  'seed-lemon-pasta': new URL('../assets/sampleRecipes/lemon-pasta.webp', import.meta.url).href,
+  // RZV1-tNbHy4
+  'seed-miso-salmon': new URL('../assets/sampleRecipes/miso-salmon.webp', import.meta.url).href,
+  // kan1EDs7A2Y
+  'seed-grain-bowl': new URL('../assets/sampleRecipes/grain-bowl.webp', import.meta.url).href,
+  // QoAjF_FKG1s
+  'seed-cookies': new URL('../assets/sampleRecipes/cookies.webp', import.meta.url).href,
+  // CCowelQ2pLw
+  'seed-hibiscus-spritz': new URL('../assets/sampleRecipes/hibiscus-spritz.webp', import.meta.url).href,
+  // Y3IuHd3ztMY
+  'seed-chicken-spaghetti': new URL('../assets/sampleRecipes/chicken-spaghetti.webp', import.meta.url).href,
+};

@@ -60,7 +60,7 @@ public sealed class SampleRecipeEndpointTests : IDisposable
         using var provider = new ServiceCollection().AddInfrastructure("unused.json").BuildServiceProvider();
 
         var source = Assert.IsType<SampleRecipeCatalog>(provider.GetRequiredService<ISampleRecipeSource>());
-        Assert.Equal(6, source.ForUser(Me).Count);
+        Assert.Equal(7, source.ForUser(Me).Count);
     }
 
     [Fact]

@@ -41,16 +41,16 @@ export function RecipeDetailIntro({
   addToListDisabled = false,
   onPlan,
 }: RecipeDetailIntroProps) {
-  const { showPhoto, onPhotoError } = usePhoto(recipe.imageUrl);
+  const { photo, onPhotoError } = usePhoto(recipe);
   const sourceHref = safeExternalUrl(recipe.sourceUrl);
 
   return (
     <>
-      {showPhoto && (
+      {photo && (
         <div className="detail-hero-wrap">
           <img
-            key={recipe.imageUrl}
-            src={recipe.imageUrl}
+            key={photo}
+            src={photo}
             alt={recipe.title}
             className="detail-hero-img"
             onError={onPhotoError}

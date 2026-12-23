@@ -229,32 +229,41 @@ test("the next person's restore and delete-all dialogs open without the first on
   assert.equal(screen.queryByText('Alice only') === null, true);
 });
 
+const combobox = (name) => screen.getByRole('combobox', { name });
 const chosenFilters = () => ({
   search: screen.getByRole('searchbox', { name: 'Search recipes' }).value,
   pressed: [...document.querySelectorAll('.filter-bar [aria-pressed="true"]')].map((pill) => pill.textContent.trim()),
-  sort: screen.getByRole('combobox', { name: 'Sort recipes' }).value,
+  type: combobox('Recipe type').value,
+  // Undefined without the drop-down, which is there only for recipes that have a holiday.
+  holiday: screen.queryByRole('combobox', { name: 'Holiday' })?.value,
+  sort: combobox('Sort recipes').value,
 });
 function chooseFilters() {
   fireEvent.change(screen.getByRole('searchbox', { name: 'Search recipes' }), { target: { value: 'soup' } });
-  for (const pill of document.querySelectorAll('.filter-bar [aria-pressed="false"]')) {
-    if (/^(?:Dinner|Favorites)/.test(pill.textContent.trim())) fireEvent.click(pill);
-  }
-  fireEvent.change(screen.getByRole('combobox', { name: 'Sort recipes' }), { target: { value: 'title' } });
+  fireEvent.change(combobox('Recipe type'), { target: { value: 'Dinner' } });
+  fireEvent.change(combobox('Holiday'), { target: { value: 'easter' } });
+  click('Favorites');
+  fireEvent.change(combobox('Sort recipes'), { target: { value: 'title' } });
 }
 
 for (const [ending, end] of Object.entries(ENDINGS)) {
   test(`the search, filters and sort order are back to the start for the next person once ${ending}`, async () => {
     render(h(App));
-    await signInAs(ALICE, recipe('r1', 'Soup'));
-    const atStart = chosenFilters();
+    // Both have an Easter recipe, or the next person would have no Holiday drop-down to look at.
+    await signInAs(ALICE, { ...recipe('r1', 'Soup'), tags: ['easter'] });
+    const atStart = { search: '', pressed: [], type: 'All', holiday: '', sort: 'updated' };
+    assert.deepEqual(chosenFilters(), atStart);
     chooseFilters();
-    const chosen = chosenFilters();
-    assert.equal(chosen.search, 'soup');
-    assert.equal(chosen.sort, 'title');
-    assert.equal(chosen.pressed.length, 2, chosen.pressed.join());
+    assert.deepEqual(chosenFilters(), {
+      search: 'soup',
+      pressed: ['Favorites'],
+      type: 'Dinner',
+      holiday: 'easter',
+      sort: 'title',
+    });
 
     await end(LEFT_OPEN['the delete-all dialog'], await startDeleteAll());
-    await signInAs(BOB, recipe('b1', 'Bread'));
+    await signInAs(BOB, { ...recipe('b1', 'Bread'), tags: ['easter'] });
     assert.deepEqual(chosenFilters(), atStart);
     assert.ok(button('Bread'));
   });

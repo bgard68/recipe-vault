@@ -1,0 +1,78 @@
+/* Dragging the recipe form's ingredient rows by their grips (useRowDrag.ts), and the arrows that do
+   the same without dragging. The rows themselves are in styles.css. */
+
+.ingredient-hint {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+}
+
+/* touch-action only here: a finger anywhere else on the row still scrolls the form. */
+.ingredient-grip {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.ingredient-grip:active:not(:disabled) {
+  cursor: grabbing;
+}
+
+/* The press is the button's, not its icon's. */
+.ingredient-grip svg {
+  pointer-events: none;
+}
+
+.ingredient-arrows {
+  display: flex;
+  gap: 4px;
+}
+
+/* Out of view, but there for the Tab key and screen readers: they come into view when the keyboard
+   is in the row's buttons, or when the grip is tapped. */
+.ingredient-edit-row:not([data-arrows]) .ingredient-row-actions:not(:has(:focus-visible)) .ingredient-arrows {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+}
+
+/* Lifted over the other rows. */
+.ingredient-edit-row[data-dragged] {
+  position: relative;
+  z-index: 1;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  box-shadow: 0 0 0 4px var(--surface), 0 0 0 6px var(--accent), var(--shadow-lg);
+}
+
+/* The rows it passes slide aside, and the space they leave is where it will land. Only during the
+   drag: on the drop, each row is already where it was shown. */
+@media (prefers-reduced-motion: no-preference) {
+  .ingredient-list[data-dragging] .ingredient-edit-row:not([data-dragged]) {
+    transition: transform 0.15s ease;
+  }
+}
+
+/* A finger on a screen too wide for the phone's 44px buttons. */
+@media (pointer: coarse) {
+  .ingredient-grip {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+/* The arrows get a line of their own under the row, so that the grip stays under the finger. */
+@media (max-width: 560px) {
+  .ingredient-row-actions {
+    display: contents;
+  }
+  .ingredient-arrows {
+    order: 1;
+    flex: 1 0 100%;
+    justify-content: flex-end;
+  }
+}

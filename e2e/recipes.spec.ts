@@ -47,6 +47,16 @@ test('the signed-in user sees the sample recipes', async ({ page }) => {
   await expect(page.getByText(`${SAMPLE_TITLES.length} saved recipes`)).toBeVisible();
 });
 
+test('the photo of a sample is on its card and at the top of the open recipe', async ({ page }) => {
+  await signIn(page);
+  const title = SAMPLE_TITLES[0];
+  await expect(recipeList(page).getByRole('img', { name: title })).toBeInViewport();
+
+  const opened = await openRecipe(page, title);
+  // In the viewport, not only visible: a photo that its frame cuts off entirely counts as visible.
+  await expect(opened.getByRole('img', { name: title })).toBeInViewport();
+});
+
 test('a recipe created through the form is listed and survives a reload', async ({ page, api }) => {
   const title = 'E2E Coconut Rice';
   await signIn(page);

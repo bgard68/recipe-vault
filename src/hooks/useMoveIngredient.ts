@@ -3,13 +3,19 @@ import { moveRow, type IngredientRow } from '../utils/formRows';
 
 export type MoveDirection = 'up' | 'down';
 
+/** What a row was moved with, which keeps the focus. */
+type MoveControl = MoveDirection | 'grip';
+
+/** Marks a row's grip, so that focus can stay on it when the row is dropped. */
+export const GRIP_BUTTON = { 'data-grip': '' };
+
 interface UseMoveIngredientOptions {
   ingredients: IngredientRow[];
   setIngredients: Dispatch<SetStateAction<IngredientRow[]>>;
 }
 
 /**
- * What a row is called in its move buttons and the announcement: its ingredient, its position
+ * What a row is called in its grip, its move buttons and the announcement: its ingredient, its position
  * when that is blank, or both when another row has the same ingredient.
  */
 export function rowName(rows: IngredientRow[], index: number): string {
@@ -25,7 +31,7 @@ export function useMoveIngredient({ ingredients, setIngredients }: UseMoveIngred
   const [lastMove, setLastMove] = useState<{
     count: number;
     rowKey: string;
-    direction: MoveDirection;
+    control: MoveControl;
     message: string;
   } | null>(null);
   const movedRowRef = useRef<HTMLDivElement>(null);
@@ -36,23 +42,31 @@ export function useMoveIngredient({ ingredients, setIngredients }: UseMoveIngred
     if (!lastMove) return;
     const row = movedRowRef.current;
     const button =
-      row?.querySelector<HTMLButtonElement>(`button[data-move="${lastMove.direction}"]:not(:disabled)`) ??
-      row?.querySelector<HTMLButtonElement>('button[data-move]:not(:disabled)');
+      lastMove.control === 'grip'
+        ? row?.querySelector<HTMLButtonElement>('button[data-grip]')
+        : (row?.querySelector<HTMLButtonElement>(`button[data-move="${lastMove.control}"]:not(:disabled)`) ??
+          row?.querySelector<HTMLButtonElement>('button[data-move]:not(:disabled)'));
     button?.focus();
   }, [lastMove]);
 
-  const move = (index: number, direction: MoveDirection) => {
-    const { rowKey } = ingredients[index];
-    const offset = direction === 'up' ? -1 : 1;
-    const name = rowName(ingredients, index);
-    setIngredients((prev) => moveRow(prev, rowKey, offset));
+  const moveTo = (rowKey: string, to: number, control: MoveControl) => {
+    const from = ingredients.findIndex((row) => row.rowKey === rowKey);
+    if (from === -1 || from === to) return;
+    const name = rowName(ingredients, from);
+    setIngredients((prev) => moveRow(prev, rowKey, to - from));
     setLastMove((prev) => ({
       count: (prev?.count ?? 0) + 1,
       rowKey,
-      direction,
-      message: `${name.charAt(0).toUpperCase()}${name.slice(1)} moved to position ${index + 1 + offset} of ${ingredients.length}`,
+      control,
+      message: `${name.charAt(0).toUpperCase()}${name.slice(1)} moved to position ${to + 1} of ${ingredients.length}`,
     }));
   };
 
-  return { lastMove, movedRowRef, move };
+  const move = (index: number, direction: MoveDirection) =>
+    moveTo(ingredients[index].rowKey, direction === 'up' ? index - 1 : index + 1, direction);
+
+  /** A dragged row was let go at this position; its own one changes and announces nothing. */
+  const drop = (rowKey: string, to: number) => moveTo(rowKey, to, 'grip');
+
+  return { lastMove, movedRowRef, move, drop };
 }

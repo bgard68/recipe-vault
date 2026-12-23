@@ -2,7 +2,7 @@
 
 [Back to the main README](../README.md)
 
-**3,427 tests** across eleven suites, run in CI on every change to code, tests or CI's own workflow.
+**3,486 tests** across eleven suites, run in CI on every change to code, tests or CI's own workflow.
 Tests are the specification: a failing test means the code is wrong until shown otherwise, and
 no test is weakened, skipped or moved out of a blocking check without the owner's approval.
 
@@ -13,8 +13,8 @@ no test is weakened, skipped or moved out of a blocking check without the owner'
 | `server/tests/RecipeVault.UnitTests` | xUnit | 735 | nothing | Domain rules, the service layer, sharing, the local file store, keeping what a newer version stored, idempotency, failure mapping, architecture rules, the Cosmos DB indexing policy covering every query |
 | `server/tests/RecipeVault.ApiTests` | xUnit, ASP.NET Core test host | 776 | nothing | Every endpoint over HTTP: auth, Entra tokens, conditional requests, idempotency keys, the meal plan and shopping list, shared links, blocking one of them, choosing what to delete, limits, request bodies, rate limiting, the daily traffic limit, errors, CORS, the start-up store check |
 | `server/tests/RecipeVault.CosmosTests` | xUnit | 183 | Cosmos DB emulator (Docker) | The Cosmos DB store against the real emulator: contract, versions, keeping what a newer version stored, limits, idempotency, sample seeding, the cap's count charge, paging, deleting all of a user's data, the meal plan and shopping list, shared links |
-| `test/*.test.mjs` | Node test runner | 1,617 | nothing | Web app: API client, sign-in, staying signed in after a reload, the Back button, retries, timeouts, idempotency keys, import, conflicts, the meal plan, the shopping list, sharing, scaling amounts, hooks, components, accessibility, architecture rules |
-| `e2e/*.spec.ts` | Playwright (Chromium) | 25 | nothing (starts its own API and sites) | The real UI against the real API, end to end, and the browser's Back button |
+| `test/*.test.mjs` | Node test runner | 1,669 | nothing | Web app: API client, sign-in, staying signed in after a reload, the Back button, retries, timeouts, idempotency keys, import, conflicts, holidays, dragging ingredients, the meal plan, the shopping list, sharing, scaling amounts, hooks, components, accessibility, architecture rules |
+| `e2e/*.spec.ts` | Playwright (Chromium) | 32 | nothing (starts its own API and sites) | The real UI against the real API, end to end, the browser's Back button, and dragging with a mouse and a finger |
 | `scripts/test_deploy_targets.py` | Python unittest | 12 | Python | Which part of the app a push deploys (`scripts/deploy-targets.py`) |
 | `scripts/test_deploy_guard.py` | Python unittest | 16 | Python, git | That a deploy never replaces newer code that already succeeded (`scripts/deploy-guard.py`) |
 | `scripts/test_runtime_guard.py` | Python unittest | 14 | Python | That an API build for another .NET version than the web app runs is not deployed (`scripts/runtime-guard.py`) |
@@ -124,7 +124,7 @@ Sign-in, import, list loading and accessibility:
 | `signInAgain`, `signInAgainMsal` | "Start again" after a closed sign-in window: only the latest sign-in signs anybody in, and the second file checks that against the installed MSAL; the account window shows a renewed sign-in |
 | `renewSignIn` | The real app over the installed MSAL: the way out while a request waits for the window that renews the sign-in. Going back keeps what was typed and sends nothing, opening the window again saves once, and a late answer saves nothing and signs nobody in. A window the browser blocks waits for a click, and does not come back by itself after going back |
 | `expiryWhileEditing` | The real app: a 401 on the meal plan or shopping list does not close the open recipe form, and the session ends when the form closes unless a save worked |
-| `accessibility` | Errors are announced, and form errors are scrolled into view; the fields it checks have names; filter pills and rating stars say which one is on |
+| `accessibility` | Errors are announced, and form errors are scrolled into view; the fields it checks have names; the filters and rating stars say which one is on |
 | `importPlan` | How a backup is split (100 recipes, 1 MiB), and what the user is told at the end |
 | `importInChunks` | The import against a scripted server with the real limits: a big backup arrives whole, a second try with the same file saves nothing twice, a refused entry's message says which recipes to take out, a 413 halves the chunk, and sign-out stops it and frees the next session |
 | `importEnds` | What the user is told about a file with nothing to import, and delete-all waiting, for the same user only, for a chunk sent before the session ended |
@@ -196,6 +196,12 @@ Recipe cards, the recipe window and other small parts:
 | `backdropClose` | Only a press and a click beside a window close it, not a text selection dragged out of it; the account window and the recipe form included |
 | `savedRecipeVisible` | A new recipe that the search or filters would hide is shown, and the message says how |
 | `movedRowHighlight` | The ingredient row moved last is marked |
+| `ingredientDrag` | Dragging an ingredient by its grip: the order changes only on the drop and is saved; Escape, a cancelled pointer, a second finger, a removed row and a closed form leave the list as it was and nothing running; a tap shows the row's arrows |
+| `holidays` | Which tags stand for a holiday, however they are typed, and the order the holidays come in |
+| `holidayTags` | The one-tap holidays under the tag field: the rest of the typed text is left alone, and the 12-tag limit and the question about unsaved changes still work |
+| `holidayFilter` | The Holiday filter offers only the holidays in use, and can always be undone |
+| `recipeTypePhotos` | A recipe without a photo gets the photo of its type, and every type has one in the project |
+| `samplePhotos` | Every sample recipe shows a photo of its own from the project, never from another site; the user's own photo wins, and a renamed sample shows none |
 | `photoFallback` | A photo that does not load looks like no photo, and a changed link is tried again |
 | `importMessageTooLarge` | The import message names the recipes that were too large and stays short |
 | `favicon` | The tab icon is served, holds nothing active and is allowed by the content policy |
@@ -206,7 +212,7 @@ Playwright drives Chromium against the real API (local file store, in a temp fol
 real Vite site. Tests run one at a time, each from the same starting data, and a failed test is not
 tried again.
 
-`recipes.spec.ts`: samples shown; create, edit and delete, each surviving a
+`recipes.spec.ts`: samples shown, with their photos; create, edit and delete, each surviving a
 reload; clearing the photo and source links; favourite and rating saved; search by title and by
 tag; importing a JSON file; restoring a deleted sample; and a save from a stale page not
 overwriting a newer edit.
@@ -232,10 +238,14 @@ overwriting a newer edit.
 header's More menu open, and the delete question is
 neither cut off by its window nor squeezed by its buttons.
 
+`ingredientDrag.spec.ts`: an ingredient dragged with the mouse and saved; at phone size, with real touch
+input, a drag that scrolls a long form, a finger beside the grip that only scrolls, and a tap that shows
+the arrows.
+
 `playwright.config.ts` starts the API with a made-up report address, because sharing is off without
 one, and `e2e/start-api.mjs` raises the shared-link rate limits. In every file but `recipes.spec.ts`
-the browser's clock is set to a fixed day, and photos are answered by the test
-(`e2e/kitchenFixtures.ts`). The demo and Microsoft checks need a site with sign-in configured, so they
+and `ingredientDrag.spec.ts` the browser's clock is set to a fixed day, and photos are answered by the
+test (`e2e/kitchenFixtures.ts`). The demo and Microsoft checks need a site with sign-in configured, so they
 start a second Vite server on port 5184 with a made-up tenant; nobody signs in to it.
 
 ## Architecture tests

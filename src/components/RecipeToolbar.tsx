@@ -1,10 +1,10 @@
-import { Heart, Search, X } from 'lucide-react';
+import { Search, X } from 'lucide-react';
 import { useRef } from 'react';
 import type { RecipeRefresh } from '../hooks/useRefreshRecipes';
-import { RECIPE_CATEGORIES, type RecipeCategory, type SortOption } from '../types/recipe';
+import { RecipeFilterBar, type RecipeFilterBarProps } from './RecipeFilterBar';
 import { RefreshRecipes } from './RefreshRecipes';
 
-interface RecipeToolbarProps {
+interface RecipeToolbarProps extends RecipeFilterBarProps {
   displayName: string;
   recipeCount: number;
   favoriteCount: number;
@@ -14,15 +14,9 @@ interface RecipeToolbarProps {
   refresh?: RecipeRefresh;
   search: string;
   onSearchChange: (value: string) => void;
-  category: 'All' | RecipeCategory;
-  onCategoryChange: (category: 'All' | RecipeCategory) => void;
-  favoritesOnly: boolean;
-  onToggleFavoritesOnly: () => void;
-  sortBy: SortOption;
-  onSortChange: (sortBy: SortOption) => void;
 }
 
-/** The hero line with the counts and search box, and the category, favorites and sort bar. */
+/** The hero line with the counts and search box, and the filter bar under it. */
 export function RecipeToolbar({
   displayName,
   recipeCount,
@@ -31,12 +25,7 @@ export function RecipeToolbar({
   refresh,
   search,
   onSearchChange,
-  category,
-  onCategoryChange,
-  favoritesOnly,
-  onToggleFavoritesOnly,
-  sortBy,
-  onSortChange,
+  ...filterBar
 }: RecipeToolbarProps) {
   const searchRef = useRef<HTMLInputElement>(null);
   const counts =
@@ -81,54 +70,7 @@ export function RecipeToolbar({
         </div>
       </section>
 
-      <section className="filter-bar" aria-label="Filter recipes">
-        <div className="pill-scroll">
-          <button
-            type="button"
-            className={`filter-pill ${category === 'All' ? 'is-active' : ''}`}
-            aria-pressed={category === 'All'}
-            onClick={() => onCategoryChange('All')}
-          >
-            All
-          </button>
-          {RECIPE_CATEGORIES.map((cat) => (
-            <button
-              key={cat}
-              type="button"
-              className={`filter-pill ${category === cat ? 'is-active' : ''}`}
-              aria-pressed={category === cat}
-              onClick={() => onCategoryChange(cat)}
-            >
-              {cat}
-            </button>
-          ))}
-        </div>
-
-        <div className="filter-right">
-          <button
-            type="button"
-            className={`filter-pill fav-toggle ${favoritesOnly ? 'is-active' : ''}`}
-            aria-pressed={favoritesOnly}
-            onClick={onToggleFavoritesOnly}
-          >
-            <Heart size={14} fill={favoritesOnly ? 'currentColor' : 'none'} />
-            Favorites
-          </button>
-
-          <select
-            name="sortBy"
-            className="sort-select"
-            value={sortBy}
-            onChange={(e) => onSortChange(e.target.value as SortOption)}
-            aria-label="Sort recipes"
-          >
-            <option value="updated">Recently Updated</option>
-            <option value="title">Title (A–Z)</option>
-            <option value="quickest">Quickest First</option>
-            <option value="rating">Highest Rated</option>
-          </select>
-        </div>
-      </section>
+      <RecipeFilterBar {...filterBar} />
     </>
   );
 }

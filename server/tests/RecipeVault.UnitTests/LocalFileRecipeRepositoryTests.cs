@@ -33,7 +33,7 @@ public sealed class LocalFileRecipeRepositoryTests : IDisposable
 
         var recipes = (await store.ListVersionedByUserAsync(LocalDevUser.UserId, CancellationToken.None)).Recipes();
 
-        Assert.Equal(6, recipes.Count);
+        Assert.Equal(7, recipes.Count);
         Assert.All(recipes, r => Assert.Equal(LocalDevUser.UserId, r.UserId));
         Assert.Equal("seed-cookies", recipes[0].Id); // newest updatedAt first
         Assert.True(File.Exists(DataFile));
@@ -212,7 +212,7 @@ public sealed class LocalFileRecipeRepositoryTests : IDisposable
 
         using var reopened = new LocalFileRecipeRepository(DataFile);
         Assert.False(await reopened.SeedSamplesOnceAsync("u", samples, CancellationToken.None));
-        Assert.Equal(5, (await reopened.ListVersionedByUserAsync("u", CancellationToken.None)).Recipes().Count);
+        Assert.Equal(6, (await reopened.ListVersionedByUserAsync("u", CancellationToken.None)).Recipes().Count);
         Assert.True(await reopened.SeedSamplesOnceAsync("other", new SampleRecipeCatalog().ForUser("other"), CancellationToken.None));
 
         Assert.Equal<string>(["other", "u"], JsonSerializer.Deserialize<string[]>(await File.ReadAllTextAsync(DataFile + ".samples.json"))!);
@@ -235,7 +235,7 @@ public sealed class LocalFileRecipeRepositoryTests : IDisposable
         Assert.True(await store.SeedSamplesOnceAsync(LocalDevUser.UserId, stamped, CancellationToken.None));
 
         var after = (await store.ListVersionedByUserAsync(LocalDevUser.UserId, CancellationToken.None)).Recipes();
-        Assert.Equal(6, after.Count);
+        Assert.Equal(7, after.Count);
         // Compared as JSON: a recipe read back from the file has new list instances.
         static string Json(IEnumerable<Domain.Recipes.Recipe> recipes) =>
             JsonSerializer.Serialize(recipes.OrderBy(r => r.Id, StringComparer.Ordinal));
@@ -253,7 +253,7 @@ public sealed class LocalFileRecipeRepositoryTests : IDisposable
         await store.RestoreSamplesAsync("u", new SampleRecipeCatalog().ForUser("u"), CancellationToken.None);
 
         var recipes = (await store.ListVersionedByUserAsync("u", CancellationToken.None)).Recipes();
-        Assert.Equal(7, recipes.Count);
+        Assert.Equal(8, recipes.Count);
         Assert.NotEqual("Edited", recipes.Single(r => r.Id == "seed-cookies").Title);
         Assert.Equal("Mine", recipes.Single(r => r.Id == "mine").Title);
         Assert.False(await store.SeedSamplesOnceAsync("u", new SampleRecipeCatalog().ForUser("u"), CancellationToken.None));

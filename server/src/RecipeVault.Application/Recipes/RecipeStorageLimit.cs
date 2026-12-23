@@ -28,7 +28,7 @@ public static class RecipeStorageLimit
 {
     /// <summary>
     /// Most bytes of recipes one user can keep, counted as the JSON sent to the store: 20 MB. The
-    /// samples are about 1.5 KB each, so 1,000 like them are 1.5 MB. That JSON writes a letter
+    /// samples are about 1.7 KB on average, so 1,000 like them are 1.7 MB. That JSON writes a letter
     /// outside ASCII as six characters (\u0436), so text in Cyrillic or Japanese counts for two to
     /// three times its UTF-8 size. What Cosmos DB itself keeps for it has not been measured.
     /// </summary>

@@ -39,12 +39,12 @@ export const ingredientRow = (ingredient: Ingredient = emptyIngredient()): Ingre
 export const toIngredientRows = (ingredients: readonly Ingredient[]): IngredientRow[] =>
   ingredients.length ? ingredients.map((i) => ingredientRow(i)) : [ingredientRow()];
 
-/** The rows with one of them moved a place up (-1) or down (1); unchanged if it cannot move. */
-export function moveRow<T extends { rowKey: string }>(rows: T[], rowKey: string, offset: -1 | 1): T[] {
+/** The rows with one of them moved some places up (negative) or down; unchanged if it cannot go there. */
+export function moveRow<T extends { rowKey: string }>(rows: T[], rowKey: string, offset: number): T[] {
   const from = rows.findIndex((row) => row.rowKey === rowKey);
   const to = from + offset;
-  if (from === -1 || to < 0 || to >= rows.length) return rows;
-  const moved = [...rows];
-  [moved[from], moved[to]] = [moved[to], moved[from]];
+  if (from === -1 || offset === 0 || to < 0 || to >= rows.length) return rows;
+  const moved = rows.filter((_, index) => index !== from);
+  moved.splice(to, 0, rows[from]);
   return moved;
 }

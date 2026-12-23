@@ -189,6 +189,9 @@ export function App() {
               onSearchChange={filters.setSearch}
               category={filters.category}
               onCategoryChange={filters.setCategory}
+              holiday={filters.holiday}
+              holidays={filters.holidays}
+              onHolidayChange={filters.setHoliday}
               favoritesOnly={filters.favoritesOnly}
               onToggleFavoritesOnly={filters.toggleFavoritesOnly}
               sortBy={filters.sortBy}

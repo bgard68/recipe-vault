@@ -33,7 +33,7 @@ public sealed class RecipeServiceSampleTests
         var alice = _catalog.ForUser("alice");
         var bob = _catalog.ForUser("bob");
 
-        Assert.Equal(6, alice.Count);
+        Assert.Equal(7, alice.Count);
         Assert.All(alice, r => Assert.StartsWith("seed-", r.Id));
         Assert.All(alice, r => Assert.Equal("alice", r.UserId));
         Assert.All(bob, r => Assert.Equal("bob", r.UserId));
@@ -59,7 +59,7 @@ public sealed class RecipeServiceSampleTests
 
         var recipes = await List("u");
 
-        Assert.Equal(6, recipes.Count);
+        Assert.Equal(7, recipes.Count);
         Assert.Equal("My shakshuka", recipes.Single(r => r.Id == "seed-shakshuka").Title);
     }
 
@@ -80,7 +80,7 @@ public sealed class RecipeServiceSampleTests
         var lists = await Task.WhenAll(Enumerable.Range(0, 20).Select(_ => Task.Run(() => List("u"))));
 
         Assert.All(lists, list => Assert.Equal(SampleIds, list.Select(r => r.Id).Order()));
-        Assert.Equal(6, _repository.All.Count);
+        Assert.Equal(7, _repository.All.Count);
         Assert.Equal(20, _repository.SeedSamplesCount);
     }
 
@@ -91,7 +91,7 @@ public sealed class RecipeServiceSampleTests
 
         var recipes = await List("u");
 
-        Assert.Equal(6, recipes.Count);
+        Assert.Equal(7, recipes.Count);
         Assert.Equal("Already mine", recipes.Single(r => r.Id == "seed-shakshuka").Title);
     }
 
@@ -140,7 +140,7 @@ public sealed class RecipeServiceSampleTests
 
         Assert.Equal(mine, (await _service.GetVersionedAsync("u", mine.Id, CancellationToken.None))?.Recipe);
         var theirs = await List("other");
-        Assert.Equal(5, theirs.Count);
+        Assert.Equal(6, theirs.Count);
         Assert.Equal("Theirs", theirs.Single(r => r.Id == "seed-shakshuka").Title);
     }
 
@@ -150,7 +150,7 @@ public sealed class RecipeServiceSampleTests
         await _service.RestoreSamplesAsync("u", SampleRestoreMode.Missing, CancellationToken.None);
 
         Assert.True(_repository.HasSamplesMarker("u"));
-        Assert.Equal(6, (await List("u")).Count);
+        Assert.Equal(7, (await List("u")).Count);
     }
 
     [Fact]
