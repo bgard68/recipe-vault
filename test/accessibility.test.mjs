@@ -105,10 +105,13 @@ test('step boxes, the paste box and the import file input have names', () => {
 
 test('the filters say which type is chosen and whether favorites is on', () => {
   render(h(RecipeToolbar, { displayName: 'U', recipeCount: 0, favoriteCount: 0, search: '', category: 'Dinner', favoritesOnly: true, sortBy: 'updated', onSearchChange: noop, onSortChange: noop }));
-  const type = screen.getByRole('combobox', { name: 'Recipe type' });
-  // Only the chosen one: not "All types", and not another type.
-  assert.deepEqual([...type.selectedOptions].map((option) => option.textContent), ['Dinner']);
-  assert.ok(['All types', 'Breakfast'].every((name) => within(type).getByRole('option', { name })));
+  // Before the choices are open, each chosen filter has a button that says so.
+  assert.ok(['Remove Dinner filter', 'Remove Favorites filter'].every((name) => screen.getByRole('button', { name })));
+  fireEvent.click(screen.getByRole('searchbox', { name: 'Search recipes' }));
+  const types = within(screen.getByRole('group', { name: 'Type' }));
+  // Only the chosen one, and not another type.
+  assert.deepEqual(types.getAllByRole('button', { pressed: true }).map((type) => type.textContent), ['Dinner']);
+  assert.ok(types.getByRole('button', { name: 'Breakfast', pressed: false }));
   assert.equal(pressed('Favorites'), 'true');
 });
 

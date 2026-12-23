@@ -1,0 +1,214 @@
+/* The search box with its filters, and the sort order beside it (RecipeSearchBar.tsx, FilterPanel.tsx).
+   The outline and colours of .search-input, .filter-pill and .sort-select are in styles.css, which can
+   come after this file: what changes them here needs a more specific selector. */
+.search-bar {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 24px;
+}
+
+/* The panel hangs from this one. */
+.search-and-panel {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+.search-bar .search-input {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 5px 8px 5px 14px;
+  cursor: text;
+}
+
+.search-icon {
+  flex: none;
+  color: var(--text-muted);
+}
+
+/* Beside the chips where it fits. Typed text needs more room than an empty field, which would
+   otherwise be a blank line under the chips on a phone. */
+.search-text {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  min-width: 48px;
+}
+
+.search-text.has-text {
+  min-width: 140px;
+}
+
+/* Its outline is the box around it. */
+.search-field {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  padding: 0 4px;
+  border: none;
+  background: none;
+  outline: none;
+  text-overflow: ellipsis;
+}
+
+/* The app has its own clear button; the browser's would be a second one while the box has focus. */
+.search-field::-webkit-search-cancel-button {
+  display: none;
+}
+
+.search-clear {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: none;
+  border-radius: 50%;
+  background: var(--surface-muted);
+  color: var(--text-muted);
+}
+
+.search-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  height: 28px;
+  padding: 0 9px 0 11px;
+  border: none;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  background-clip: padding-box;
+  color: var(--accent-hover);
+  font-size: 0.84rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* Over the recipes, so that opening it moves nothing, and under the header, which stays on screen. */
+.filter-panel {
+  position: absolute;
+  z-index: 10;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-md);
+  outline: none;
+}
+
+.filter-group {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.filter-group > span {
+  flex: none;
+  width: 64px;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+}
+
+.filter-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.filter-choices .filter-pill[aria-pressed='true'] {
+  background: var(--text);
+  border-color: var(--text);
+  color: var(--bg);
+}
+
+/* Finger-sized on a tablet too; styles.css does it for phones. */
+@media (pointer: coarse) {
+  .filter-choices .filter-pill {
+    min-height: 44px;
+  }
+}
+
+.sort-order > svg {
+  display: none;
+}
+
+.search-bar .sort-select {
+  height: 44px;
+  border-radius: 22px;
+}
+
+@media (max-width: 720px) {
+  .search-bar {
+    gap: 8px;
+    margin-bottom: 16px;
+  }
+  .search-bar .search-input {
+    gap: 0 6px;
+    /* A chip and the outline, so that the first chip moves nothing. */
+    min-height: 46px;
+    padding: 0 2px 0 12px;
+  }
+  .search-field {
+    height: 42px;
+  }
+
+  /* Finger-sized: the pill is drawn 30px high in a button of 44px. */
+  .search-chip {
+    height: 44px;
+    border-block: 7px solid transparent;
+    border-radius: 22px;
+  }
+  .search-clear {
+    width: 44px;
+    height: 42px;
+    background: none;
+  }
+
+  /* As wide as the page: under the sort order too. */
+  .filter-panel {
+    right: -54px;
+  }
+  .filter-group {
+    display: grid;
+    gap: 4px;
+  }
+
+  /* Only an icon, so that the search box gets the width. The drop-down lies over it, unseen. */
+  .sort-order {
+    position: relative;
+    flex: none;
+    width: 46px;
+    height: 46px;
+  }
+  .sort-order > svg {
+    display: block;
+    position: absolute;
+    inset: 14px;
+    color: var(--text-muted);
+    pointer-events: none;
+  }
+  .sort-order.is-changed > svg {
+    color: var(--accent-hover);
+  }
+  .sort-order .sort-select {
+    appearance: none;
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    color: transparent;
+  }
+  .sort-order .sort-select option {
+    background: var(--surface);
+    color: var(--text);
+  }
+}

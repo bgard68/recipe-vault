@@ -8,6 +8,7 @@ import { makeId } from '../utils/format';
 import { getCurrentSession } from './authSessionStore';
 import { storeInBrowser } from './browserStorage';
 import { openMealPlan, openShoppingList } from './kitchenApi';
+import { markSamplesGiven, samplesNotGiven, withSamples } from './newSamples';
 import { sanitizeRecipe } from './recipeSanitize';
 import type { DeleteAllResult, VersionedRecipes } from './recipeResults';
 import type { VersionedRecipe } from './retriedConflict';
@@ -25,6 +26,24 @@ function localIds(userId: string) {
   return { userId, recipeId: () => makeId('recipe'), ingredientId: () => makeId('ing') };
 }
 
+/** Gives a list from an earlier visit the samples that the app has gained since, once. */
+function addNewSamples(userId: string, recipes: Recipe[], now: string): Recipe[] {
+  const samples = samplesNotGiven(userId);
+  if (samples.length === 0) return recipes;
+  const next = withSamples(samples, recipes, userId, now);
+  try {
+    localStorage.setItem(storageKeyForUser(userId), JSON.stringify(next));
+    markSamplesGiven(userId);
+    return next;
+  } catch (err) {
+    // setItem throws QuotaExceededError when the storage is full and SecurityError when it is blocked.
+    // The user asked for nothing here, so there is nothing to report: they see their own list, and the
+    // next read tries again. Anything else is a bug and is rethrown.
+    if (isDomException(err, 'SecurityError', 'QuotaExceededError')) return recipes;
+    throw err;
+  }
+}
+
 function readLocalRecipes(userId: string): Recipe[] {
   const key = storageKeyForUser(userId);
   try {
@@ -32,6 +51,7 @@ function readLocalRecipes(userId: string): Recipe[] {
     if (!raw) {
       const seeded = INITIAL_RECIPES.map((r) => ({ ...r, userId }));
       localStorage.setItem(key, JSON.stringify(seeded));
+      markSamplesGiven(userId);
       return seeded;
     }
     const parsed: unknown = JSON.parse(raw);
@@ -39,7 +59,8 @@ function readLocalRecipes(userId: string): Recipe[] {
     // they are checked on the way out too; a record with no title is left out.
     if (Array.isArray(parsed)) {
       const now = new Date().toISOString();
-      return parsed.flatMap((r) => sanitizeRecipe(r, localIds(userId), now) ?? []);
+      const recipes = parsed.flatMap((r) => sanitizeRecipe(r, localIds(userId), now) ?? []);
+      return addNewSamples(userId, recipes, now);
     }
   } catch (err) {
     // localStorage.getItem/setItem throw a SecurityError DOMException when the browser blocks

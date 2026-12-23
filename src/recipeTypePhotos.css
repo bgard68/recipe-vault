@@ -2,8 +2,9 @@
    muted beside a recipe's own photo. Until it arrives, the .cover-* colours of styles.css
    show. A background, not an <img>: it says nothing the type label on the card does not.
 
-   The photos are from Unsplash, free to use without a credit (https://unsplash.com/license), cropped
-   to 640 x 400: https://unsplash.com/photos/<id> */
+   The photos are 640 x 400. Dinner's is the owner's own, made with an AI tool. The others are from
+   Unsplash, free to use without a credit (https://unsplash.com/license):
+   https://unsplash.com/photos/<id> */
 .recipe-cover-art {
   --tint: linear-gradient(rgba(250, 246, 240, 0.22), rgba(250, 246, 240, 0.22));
   background-position: center;
@@ -18,7 +19,6 @@
 .cover-lunch .recipe-cover-art {
   background-image: var(--tint), url('./assets/recipeTypes/lunch.webp');
 }
-/* olOdSVw5THI */
 .cover-dinner .recipe-cover-art {
   background-image: var(--tint), url('./assets/recipeTypes/dinner.webp');
 }

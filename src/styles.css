@@ -342,25 +342,9 @@ button {
   font-size: 0.94rem;
 }
 
-.search-wrap {
-  position: relative;
-  width: 100%;
-  max-width: 380px;
-}
-
-.search-icon {
-  position: absolute;
-  left: 14px;
-  top: 50%;
-  transform: translateY(-50%);
-  color: var(--text-muted);
-  pointer-events: none;
-}
-
+/* The search box and its filters. The rest of it is in searchBar.css. */
 .search-input {
-  width: 100%;
-  padding: 11px 38px 11px 42px;
-  border-radius: 999px;
+  border-radius: 22px;
   border: 1px solid var(--control-border);
   background: var(--surface);
   font-size: 0.92rem;
@@ -369,32 +353,11 @@ button {
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
-.search-input:focus {
+.search-input:focus-within {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
-/* The app has its own clear button; the browser's would be a second one while the box has focus. */
-.search-input::-webkit-search-cancel-button {
-  display: none;
-}
-
-.search-clear {
-  position: absolute;
-  right: 10px;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  border: none;
-  background: var(--surface-muted);
-  color: var(--text-muted);
-  display: grid;
-  place-items: center;
-}
-
-/* Filters. Their row is in filterBar.css. */
 .filter-pill {
   display: inline-flex;
   align-items: center;
@@ -412,12 +375,6 @@ button {
 .filter-pill:hover {
   border-color: var(--accent);
   color: var(--text);
-}
-
-.fav-toggle.is-active {
-  background: var(--accent-fill);
-  border-color: var(--accent-fill);
-  color: #fff;
 }
 
 .sort-select {
@@ -1450,10 +1407,6 @@ button {
   .bulk-paste-box textarea {
     font-size: 16px;
   }
-  .sort-select {
-    min-width: 0;
-    padding-inline: 8px;
-  }
 
   /* Finger-sized controls */
   a.text-link {
@@ -1470,18 +1423,10 @@ button {
   .icon-btn,
   .fav-btn,
   .star-btn,
-  .scaler-btn,
-  .search-clear {
+  .scaler-btn {
     flex-shrink: 0;
     width: 44px;
     height: 44px;
-  }
-  .search-clear {
-    right: 2px;
-    background: none;
-  }
-  .search-input {
-    padding-right: 46px;
   }
   /* The two 44px buttons and the number take the whole box, which can be 128px wide. */
   .stat-servings {

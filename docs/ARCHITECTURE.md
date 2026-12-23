@@ -119,7 +119,9 @@ and "Try the demo" itself remove the stored sign-in, so it never stands in the w
 to an account by themselves: export them, sign in, then import the file. Two tabs that keep recipes
 in the browser share that storage, so a change is written into the recipe as it is stored at that
 moment, and only in the fields the user changed: another tab's changes to the other fields stay, and a
-recipe deleted there stays deleted (`src/api/recipesLocal.ts`).
+recipe deleted there stays deleted (`src/api/recipesLocal.ts`). A sample recipe that the app gains later is
+added to such a list once, on the next visit, unless the user has deleted all the samples
+(`src/api/newSamples.ts`). An account gets it only through **Add back missing samples**.
 
 **Privacy and terms.** `privacy.html` and `terms.html` are plain pages without scripts, built as
 extra Vite inputs (`vite.config.ts`) and linked from the sign-in screen and the footer. When to

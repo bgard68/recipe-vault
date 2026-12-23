@@ -28,6 +28,19 @@ export function canonicalSampleId(id: string): string {
   return id.startsWith(LEGACY_SAMPLE_PREFIX) ? SAMPLE_PREFIX + id.slice(LEGACY_SAMPLE_PREFIX.length) : id;
 }
 
+/** A copy of a sample as a recipe that the user gets now. */
+export function sampleFor(sample: Recipe, userId: string, now: string): Recipe {
+  return {
+    ...sample,
+    tags: [...sample.tags],
+    ingredients: sample.ingredients.map((i) => ({ ...i })),
+    steps: [...sample.steps],
+    userId,
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
 /** Applies a sample restore to a recipe list; returns the new list and the restored samples. */
 export function restoreSamplesInList(
   current: Recipe[],
@@ -39,16 +52,8 @@ export function restoreSamplesInList(
   const presentSampleIds = new Set(
     current.map((r) => canonicalSampleId(r.id)).filter((id) => sampleIds.has(id))
   );
-  const restored = INITIAL_RECIPES.filter((s) => mode === 'reset' || !presentSampleIds.has(s.id)).map(
-    (s): Recipe => ({
-      ...s,
-      tags: [...s.tags],
-      ingredients: s.ingredients.map((i) => ({ ...i })),
-      steps: [...s.steps],
-      userId,
-      createdAt: now,
-      updatedAt: now,
-    })
+  const restored = INITIAL_RECIPES.filter((s) => mode === 'reset' || !presentSampleIds.has(s.id)).map((s) =>
+    sampleFor(s, userId, now)
   );
   const restoredIds = new Set(restored.map((r) => r.id));
   const kept = current.filter((r) => !restoredIds.has(canonicalSampleId(r.id)));

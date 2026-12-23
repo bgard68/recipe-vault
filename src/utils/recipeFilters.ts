@@ -49,9 +49,10 @@ function parseSearch(search: string): ParsedSearch {
 }
 
 /**
- * The recipes that match the filters, in the chosen order. The search matches the title,
+ * The recipes that match the filters, in the chosen order. The search matches the title, type,
  * description, tags and ingredient names, case-insensitively: every word must be in one of them,
- * also as part of a longer word; two words may be in different ones. A "#word" in the search keeps
+ * also as part of a longer word; two words may be in different ones. The type is matched from its
+ * start only, or "king" would find everything of the type Baking. A "#word" in the search keeps
  * only recipes with a tag equal to that word (case-insensitive, whole tag, not a prefix, so
  * "#veg" does not pull in "vegan" and "vegetarian" alike); `#"gluten free"` does the same for a
  * tag with spaces; several "#words" must all match, and the other words must match as well.
@@ -72,7 +73,8 @@ export function filterAndSortRecipes(recipes: Recipe[], filters: RecipeFilters):
     }
     if (words.length === 0) return true;
     const searched = [r.title, r.description, ...r.tags, ...r.ingredients.map((i) => i.item)].map((t) => t.toLowerCase());
-    return words.every((word) => searched.some((t) => t.includes(word)));
+    const type = r.category.toLowerCase();
+    return words.every((word) => type.startsWith(word) || searched.some((t) => t.includes(word)));
   });
 
   return [...list].sort((a, b) => {

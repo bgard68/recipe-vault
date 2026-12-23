@@ -229,36 +229,34 @@ test("the next person's restore and delete-all dialogs open without the first on
   assert.equal(screen.queryByText('Alice only') === null, true);
 });
 
-const combobox = (name) => screen.getByRole('combobox', { name });
+const searchBox = () => screen.getByRole('searchbox', { name: 'Search recipes' });
+const sortOrder = () => screen.getByRole('combobox', { name: 'Sort recipes' });
 const chosenFilters = () => ({
-  search: screen.getByRole('searchbox', { name: 'Search recipes' }).value,
-  pressed: [...document.querySelectorAll('.filter-bar [aria-pressed="true"]')].map((pill) => pill.textContent.trim()),
-  type: combobox('Recipe type').value,
-  // Undefined without the drop-down, which is there only for recipes that have a holiday.
-  holiday: screen.queryByRole('combobox', { name: 'Holiday' })?.value,
-  sort: combobox('Sort recipes').value,
+  search: searchBox().value,
+  // Every type, holiday or Favorites that is chosen has a button that removes it.
+  filters: screen.queryAllByRole('button', { name: /^Remove .+ filter$/ }).map((filter) => filter.textContent),
+  sort: sortOrder().value,
 });
 function chooseFilters() {
-  fireEvent.change(screen.getByRole('searchbox', { name: 'Search recipes' }), { target: { value: 'soup' } });
-  fireEvent.change(combobox('Recipe type'), { target: { value: 'Dinner' } });
-  fireEvent.change(combobox('Holiday'), { target: { value: 'easter' } });
-  click('Favorites');
-  fireEvent.change(combobox('Sort recipes'), { target: { value: 'title' } });
+  for (const name of ['Dinner', 'Easter', 'Favorites']) {
+    fireEvent.click(searchBox());
+    click(name);
+  }
+  fireEvent.change(searchBox(), { target: { value: 'soup' } });
+  fireEvent.change(sortOrder(), { target: { value: 'title' } });
 }
 
 for (const [ending, end] of Object.entries(ENDINGS)) {
   test(`the search, filters and sort order are back to the start for the next person once ${ending}`, async () => {
     render(h(App));
-    // Both have an Easter recipe, or the next person would have no Holiday drop-down to look at.
+    // An Easter recipe, or there would be no holiday to choose.
     await signInAs(ALICE, { ...recipe('r1', 'Soup'), tags: ['easter'] });
-    const atStart = { search: '', pressed: [], type: 'All', holiday: '', sort: 'updated' };
+    const atStart = { search: '', filters: [], sort: 'updated' };
     assert.deepEqual(chosenFilters(), atStart);
     chooseFilters();
     assert.deepEqual(chosenFilters(), {
       search: 'soup',
-      pressed: ['Favorites'],
-      type: 'Dinner',
-      holiday: 'easter',
+      filters: ['Dinner', 'Favorites', 'Easter'],
       sort: 'title',
     });
 

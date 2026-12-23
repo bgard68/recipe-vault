@@ -15,9 +15,9 @@ keeps its recipes only in your browser.
 
 - Create, edit, search, tag, rate and favourite recipes, with ingredients (dragged into order by
   mouse or finger, or moved with arrows), steps, notes, a photo link and a source link.
-- Tag a recipe for a holiday, such as Christmas or Thanksgiving, with one tap, and filter the list by
-  recipe type, holiday and favourites.
-- Search by words, which must all be found in the title, description, tags or ingredients, or filter
+- Tag a recipe for a holiday, such as Christmas or Thanksgiving, with one tap. The search box also
+  filters by recipe type, holiday and favourites.
+- Search by words, which must all be found in the title, type, description, tags or ingredients, or filter
   by tag with `#vegan`; a tag with spaces is quoted, `#"gluten free"`.
 - While cooking, tick off ingredients and steps. The ticks and the chosen servings stay until you sign
   out or reload the page, and an open recipe keeps the screen on where the browser allows it.
@@ -224,4 +224,5 @@ What went wrong — from a forged identity header to an emulator that drops larg
 ## License
 
 [MIT](LICENSE), except the photos in `src/assets/recipeTypes` and `src/assets/sampleRecipes`:
-those are from Unsplash, under the [Unsplash License](https://unsplash.com/license).
+those are from Unsplash, under the [Unsplash License](https://unsplash.com/license), but for
+`dinner.webp`, which the owner made with an AI tool.

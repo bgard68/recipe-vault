@@ -186,7 +186,8 @@ async function openFavorites() {
   planEntries = [{ id: 'm1', date: dayOf(new Date()), recipeId: 'r1', title: 'Soup', servings: 2 }];
   await open();
   await screen.findByRole('button', { name: 'Soup' });
-  fireEvent.click(document.querySelector('.fav-toggle'));
+  fireEvent.click(screen.getByRole('searchbox', { name: 'Search recipes' }));
+  fireEvent.click(button('Favorites'));
   assert.ok(screen.queryByRole('button', { name: 'Bread' }) === null, 'the filter is on');
 }
 async function openFromPlan() {

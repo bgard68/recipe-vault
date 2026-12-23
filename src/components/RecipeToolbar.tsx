@@ -1,10 +1,8 @@
-import { Search, X } from 'lucide-react';
-import { useRef } from 'react';
 import type { RecipeRefresh } from '../hooks/useRefreshRecipes';
-import { RecipeFilterBar, type RecipeFilterBarProps } from './RecipeFilterBar';
+import { RecipeSearchBar, type RecipeSearchBarProps } from './RecipeSearchBar';
 import { RefreshRecipes } from './RefreshRecipes';
 
-interface RecipeToolbarProps extends RecipeFilterBarProps {
+interface RecipeToolbarProps extends RecipeSearchBarProps {
   displayName: string;
   recipeCount: number;
   favoriteCount: number;
@@ -12,31 +10,20 @@ interface RecipeToolbarProps extends RecipeFilterBarProps {
   countsKnown?: boolean;
   /** Reading the list again, for what other devices changed. */
   refresh?: RecipeRefresh;
-  search: string;
-  onSearchChange: (value: string) => void;
 }
 
-/** The hero line with the counts and search box, and the filter bar under it. */
+/** The hero line with the counts, and the search bar under it. */
 export function RecipeToolbar({
   displayName,
   recipeCount,
   favoriteCount,
   countsKnown = true,
   refresh,
-  search,
-  onSearchChange,
-  ...filterBar
+  ...searchBar
 }: RecipeToolbarProps) {
-  const searchRef = useRef<HTMLInputElement>(null);
   const counts =
     `${recipeCount} saved ${recipeCount === 1 ? 'recipe' : 'recipes'} · ` +
     `${favoriteCount} favorite${favoriteCount === 1 ? '' : 's'}`;
-
-  const clearSearch = () => {
-    onSearchChange('');
-    // The clear button, which has focus, goes away with the text.
-    searchRef.current?.focus();
-  };
 
   return (
     <>
@@ -49,28 +36,9 @@ export function RecipeToolbar({
             {countsKnown && refresh && <RefreshRecipes {...refresh} />}
           </div>
         </div>
-
-        <div className="search-wrap">
-          <Search size={18} className="search-icon" />
-          <input
-            ref={searchRef}
-            name="search"
-            type="search"
-            className="search-input"
-            placeholder="Recipe, ingredient or #tag"
-            value={search}
-            onChange={(e) => onSearchChange(e.target.value)}
-            aria-label="Search recipes"
-          />
-          {search && (
-            <button type="button" className="search-clear" onClick={clearSearch} aria-label="Clear search">
-              <X size={15} />
-            </button>
-          )}
-        </div>
       </section>
 
-      <RecipeFilterBar {...filterBar} />
+      <RecipeSearchBar {...searchBar} />
     </>
   );
 }
