@@ -897,12 +897,24 @@ in `14ef2f6`, the commit that added entries 52 to 56, but was not written down t
 - **Fix:** both lists are checked with `satisfies Record<keyof ..., unknown>`, which wants every field.
 - **Prevention:** the type-check in CI. With a made-up field added to a copy, it failed in both places.
 
+### 72. A test failed when it was the first to start on a new machine
+
+- **Symptom:** a case of `StoreUnreachableTests` failed in CI on `1457710` and held that release back. The app
+  itself was not at fault, and the version before it can fail in the same way.
+- **Root cause:** the first API that starts on a machine without ASP.NET data protection keys makes them and
+  logs a warning that they are not encrypted. This test wants exactly one warning in its log, so it failed when
+  its API was that first one. A developer's machine has the keys already.
+- **Fix:** `KeysInMemory.cs` gives every API the tests start its own keys, in memory. The tests themselves did
+  not change. .NET's own setting for throwaway keys would not do: the host still loads the machine's keys.
+- **Prevention:** `KeysInMemoryTests` checks an API from the tests' shared set-up and one without it. A new
+  container is a machine without keys, so the fault can be repeated there.
+
 ## What caught what
 
 | Gate | Caught |
 | --- | --- |
 | CodeQL | 4 |
-| CI failures and kept logs | 16, 18, 21, 22, 64, 66 |
+| CI failures and kept logs | 16, 18, 21, 22, 64, 66, 72 |
 | Manual 20-run soak | 19 |
 | Local runs | 17, 20, 33, 65 |
 | Dependabot | 23 |
