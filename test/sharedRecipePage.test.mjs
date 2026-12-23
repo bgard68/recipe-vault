@@ -342,6 +342,18 @@ test('servings scale the amounts, and Print prints', async () => {
   }
 });
 
+test('with other servings, the page says and prints which servings the steps are written for', async () => {
+  page();
+  const line = () => screen.queryByText('Any amounts below are for 2 servings.');
+  const increase = await screen.findByRole('button', { name: 'Increase servings' });
+  assert.equal(line(), null);
+  fireEvent.click(increase);
+  assert.ok(line());
+  assert.equal(line().closest('.no-print'), null);
+  fireEvent.click(screen.getByRole('button', { name: 'Decrease servings' }));
+  assert.equal(line(), null);
+});
+
 test('search engines are told to stay away only while the page is shown, and headings are in order', async () => {
   const { unmount } = page();
   await screen.findByRole('heading', { name: 'Soup' });

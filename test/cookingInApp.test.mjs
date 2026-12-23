@@ -8,8 +8,10 @@ import { createElement as h } from 'react';
 import { replaceKitchenDependenciesForTests } from '../src/api/kitchenApi.ts';
 import { replaceApiDependenciesForTests } from '../src/api/recipesApi.ts';
 import { App } from '../src/App.tsx';
+import { dayOf } from '../src/utils/calendarDays.ts';
 
-const json = (body) => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+const json = (body, headers = {}) =>
+  new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json', ...headers } });
 const SOUP = {
   id: 'soup', userId: 'local-preview', title: 'Soup', description: '', category: 'Dinner', difficulty: 'Easy',
   prepTime: 5, cookTime: 10, servings: 2, rating: 0, favorite: false, tags: [], notes: '',
@@ -19,13 +21,18 @@ const SOUP = {
 
 const originalFetch = globalThis.fetch;
 let restores;
+let planEntries;
 beforeEach(() => {
+  planEntries = [];
   globalThis.fetch = async () => json({ storage: 'cosmos' });
   sessionStorage.setItem('recipe-vault.local-preview.v1', JSON.stringify({ displayName: 'Alex' }));
   const deps = {
     getToken: async () => null,
     retry: {
-      fetch: async () => json({ storage: 'cosmos', recipes: [SOUP], etags: {}, continuationToken: null }),
+      fetch: async (url) =>
+        new URL(url, 'http://localhost').pathname === '/api/meal-plan'
+          ? json({ entries: planEntries }, { ETag: '"none"' })
+          : json({ storage: 'cosmos', recipes: [SOUP], etags: {}, continuationToken: null }),
       sleep: async () => undefined,
       random: () => 0,
     },
@@ -65,4 +72,32 @@ test('a recipe opened again is as it was left, until the user signs out', async 
   fireEvent.click(await screen.findByRole('button', { name: /Open Local Kitchen Preview/ }));
   await openSoup();
   assert.deepEqual(shown(), [false, ['false', 'false'], '2']);
+});
+
+test('a recipe opened from the meal plan has the planned servings every time, and keeps its ticks', async () => {
+  // The least and the most a plan can hold, and the recipe's own.
+  planEntries = [100, 1, 2].map((servings) => ({
+    id: `for-${servings}`, date: dayOf(new Date()), recipeId: 'soup', title: 'Soup', servings,
+  }));
+  render(h(App));
+  await screen.findByRole('button', { name: 'Soup' });
+  click('Meal plan');
+  await screen.findByText('100 servings');
+  const openPlanned = (index) => fireEvent.click(screen.getAllByRole('button', { name: 'Soup' })[index]);
+  const amount = () => document.querySelector('.ing-measure').textContent.trim();
+
+  openPlanned(0);
+  assert.deepEqual([...shown(), amount()], [false, ['false', 'false'], '100', '50 cup']);
+  fireEvent.click(document.querySelector('input[name="ingredientDone"]'));
+  click(/Boil/);
+  click('Decrease servings');
+  const ticks = [true, ['false', 'true']];
+  assert.deepEqual(shown(), [...ticks, '99']);
+  click('Close');
+
+  for (const [index, servings] of [[0, '100'], [1, '1'], [2, '2']]) {
+    openPlanned(index);
+    assert.deepEqual(shown(), [...ticks, servings]);
+    click('Close');
+  }
 });

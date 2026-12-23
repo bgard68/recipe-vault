@@ -438,7 +438,8 @@ protected unless it opts out. Errors are `{ "error": "..." }`. Every `/api` resp
 
 **Health.** `/api/health` answers 200 whenever the API is up, so read the body, not only the code: its
 `status` is `"unavailable"` while `X-Store-Check` is `failed`, whether the store stopped answering or was
-never reached since the API started, and otherwise `"ok"`. So a restart in the middle of an outage does not
+never reached since the API started, `"limited"` while the whole app's
+[daily limit](#daily-byte-budgets) for lists and shared links is spent, and otherwise `"ok"`. So a restart in the middle of an outage does not
 look like a recovery, except while its first attempts run: the header is then `pending` and the status
 `"ok"`, for up to 77 seconds. Two headers say more:
 
@@ -620,8 +621,15 @@ dialog is locked. All requests share one such pop-up (`authRenewal.ts`), and aft
 the whole app (`RenewSignInDialog`) offers to open the window again or to go back. Going back ends the
 waiting requests with a `SignInNotRenewedError`: they are not sent, or not sent again after a 401, and what
 was typed stays. A late answer from a pop-up that was given up sends nothing, and another account's sign-in
-is removed again. Until the user's next click or key press no new pop-up opens, so what the app does by
-itself after a failure, such as reading the list again, does not bring the window back.
+is removed again. After going back, no window opens until the user asks for something, which is a request
+right after a click or submit, or a chosen import file, or until a renewal has worked. So what the app does
+by itself before that, such as reading the list again or saving the shopping list, does not bring the window
+back.
+
+When the browser blocks that pop-up, the requests wait too, and the same dialog opens at once: a click on
+"Open the window" may open it, and the requests then go on. If it is blocked again, the dialog stays. The
+pop-up is also tried when MSAL's hidden frame gets no answer. A renewal that fails because of the network
+still sends the request without a token, which ends in a 401.
 
 After a timeout or a dropped connection, the web app retries only requests that are safe to
 repeat: `GET`, `PUT` and `DELETE` (by HTTP method; edits and deletes also carry `If-Match`), and
@@ -714,7 +722,9 @@ app gets there (`DailyByteBudget.cs`):
 - The counts are in memory, for at most 10,000 users and 10,000 addresses; callers after that share one
   count. A restart sets them back to zero, and so does F1 unloading the idle app, while Azure's own
   count goes on. They therefore make running out much harder, not impossible.
-- When a budget runs out the API logs one line with the budget's name, never whose it is.
+- When a budget runs out the API logs one line with the budget's name, never whose it is. While the whole
+  app's limit for lists and shared links is spent, `/api/health` also says `"limited"`, so that the uptime
+  monitor alerts. Anyone can read that, but it tells nothing about a user.
 - They hold on App Service only, unless `DailyBytes:Enabled` says otherwise. The other settings are in
   the `DailyBytes` section of `appsettings.json`; a value that is not positive, or a cut below its
   refusal, stops the API at startup.

@@ -292,7 +292,7 @@ export class UserDocumentStore<T> {
     const retry = unsaved && !this.closed && isWorthRetrying(err);
     this.failure = failureText(err, this.api.kind, unsaved, retry);
     if (retry && !this.held) this.timer.retryLater(requestedWaitMs(err));
-    // A renewal that failed once, or whose pop-up was blocked, gives a 401 too. So it does not end
+    // A renewal that failed once, for example without a network, gives a 401 too. So it does not end
     // a session with something to lose: the next try may work, and signing out is up to the user.
     // Last, because useKitchen keeps the session while the other document has something unsaved.
     if (isSessionExpired(err) && !unsaved) this.onSessionExpired();

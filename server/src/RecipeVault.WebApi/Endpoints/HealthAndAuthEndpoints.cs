@@ -25,16 +25,20 @@ internal static class HealthAndAuthEndpoints
         // Always 200 with the storage while the API is up: the web app takes any other status for
         // "no API" and would not start signed in, and the availability test (alerts.bicep) checks
         // the API alone. "ok" is what uptime monitors look for, so it goes while the store check
-        // fails, whether the store stopped answering or was never reached since start-up.
-        app.MapMethods("/api/health", [HttpMethods.Get, HttpMethods.Head], (HttpContext context, RecipeService recipes, StoreCheckResult storeCheck) =>
+        // fails, whether the store stopped answering or was never reached since start-up, and while
+        // the whole app's daily limit for lists and shared links is spent, which stops them for everyone.
+        app.MapMethods("/api/health", [HttpMethods.Get, HttpMethods.Head], (HttpContext context, RecipeService recipes, StoreCheckResult storeCheck, DailyByteBudget budget) =>
         {
             // Read once, so that the header and the body of one response cannot disagree.
             var storeState = storeCheck.Value;
             context.Response.Headers[StoreCheckHeader] = storeState;
             context.Response.Headers[BuildHeader] = BuildInfo.Commit;
+
+            // No meter on the request means the budgets are off, so nothing is refused.
+            var limited = context.Features.Get<ResponseByteMeter>() is not null && budget.ListsAndSharedSpentByApp;
             return Results.Json(new
             {
-                status = storeState == StoreCheckResult.Failed ? "unavailable" : "ok",
+                status = storeState == StoreCheckResult.Failed ? "unavailable" : limited ? "limited" : "ok",
                 storage = recipes.StorageBackend,
                 authMode = AuthenticationSetup.EntraIdentityProvider,
                 authenticated = ClientUser.From(context.User).IsAuthenticated,

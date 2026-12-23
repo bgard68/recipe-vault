@@ -1,18 +1,23 @@
 // Renewing the sign-in in a Microsoft window while requests wait for it, and the way out of that
 // window. The page cannot see it being closed, and MSAL waits five minutes for it (see getMsal in
-// entraClient.ts), so after a moment the user can open it again or go back. There is one renewal at a
-// time, whatever asked for it: every request that needs it waits for the same answer.
-import { AuthError, type AuthenticationResult } from '@azure/msal-browser';
+// entraClient.ts), so after a moment the user can open it again or go back. A window the browser blocked
+// waits for a click in the same way. There is one renewal at a time, whatever asked for it: every
+// request that needs it waits for the same answer.
+import { AuthError, BrowserAuthErrorCodes, type AuthenticationResult } from '@azure/msal-browser';
 import { reportError, SessionChangedError, SignInNotRenewedError } from '../utils/errors';
 
 /** How long the window is given before the page offers a way out of it, as on the sign-in screen. */
 const WAY_OUT_DELAY_MS = 5000;
 
+/** A request this soon after an action comes from it. Below SAVE_DELAY_MS, after which the app saves by itself. */
+const ASKED_WITHIN_MS = 500;
+
 /**
  * 'idle': nothing waits. 'window': waiting for the Microsoft window. 'stalled': the same, for long
- * enough that the user may have closed it. 'restarting': a new window was just asked for.
+ * enough that the user may have closed it. 'restarting': a new window was just asked for. 'blocked':
+ * the browser did not open the window, which it does only after a click. 'opening': that click was made.
  */
-export type RenewalStep = 'idle' | 'window' | 'stalled' | 'restarting';
+export type RenewalStep = 'idle' | 'window' | 'stalled' | 'restarting' | 'blocked' | 'opening';
 
 interface RenewalWindow {
   /** Opens the window and waits for its answer. Must replace one that is still waited for. */
@@ -32,7 +37,10 @@ interface Renewal extends RenewalWindow {
 
 let current: Renewal | null = null;
 let step: RenewalStep = 'idle';
+/** The user went back, and has not asked for anything since. */
 let windowsHeldBack = false;
+/** When the user last did something, by performance.now(). Only kept from `giveUpRenewal` on. */
+let lastActionAt = -Infinity;
 const listeners = new Set<() => void>();
 
 export const getRenewalStep = (): RenewalStep => step;
@@ -48,9 +56,13 @@ function show(next: RenewalStep): void {
   for (const listener of listeners) listener();
 }
 
+const isBlockedWindow = (err: unknown): boolean =>
+  err instanceof AuthError && err.errorCode === BrowserAuthErrorCodes.popupWindowError;
+
 /**
- * The answer of the Microsoft window. Rejects with MSAL's error when the window fails, with a
- * SignInNotRenewedError when the user goes back, and with a SessionChangedError when the session ends.
+ * The answer of the Microsoft window. A blocked window does not end the wait. Rejects with MSAL's error
+ * when the window fails otherwise, with a SignInNotRenewedError when the user goes back, and with a
+ * SessionChangedError when the session ends.
  */
 export function renewInWindow({ open, discard }: RenewalWindow): Promise<AuthenticationResult> {
   if (current) return current.answer;
@@ -66,7 +78,7 @@ export function renewInWindow({ open, discard }: RenewalWindow): Promise<Authent
   return answer;
 }
 
-function openWindow(renewal: Renewal, first: 'window' | 'restarting'): void {
+function openWindow(renewal: Renewal, first: 'window' | 'restarting' | 'opening'): void {
   renewal.latest += 1;
   const mine = renewal.latest;
   // MSAL's own cancelling is not enough: see signInWithEntra in authEntra.ts.
@@ -83,6 +95,11 @@ function openWindow(renewal: Renewal, first: 'window' | 'restarting'): void {
         renewal.resolve(result);
       },
       (err: unknown) => {
+        if (counts() && isBlockedWindow(err)) {
+          clearTimeout(renewal.timer);
+          show('blocked');
+          return;
+        }
         if (counts()) {
           finish();
           renewal.reject(err);
@@ -105,27 +122,41 @@ function finish(): void {
   show('idle');
 }
 
-/** Opens the window again. Call it from a click, or the browser blocks the window. */
+/** Opens the window, again or after it was blocked. Call it from a click, or the browser blocks it. */
 export function openRenewalAgain(): void {
-  if (current && step === 'stalled') openWindow(current, 'restarting');
+  if (!current) return;
+  if (step === 'stalled') openWindow(current, 'restarting');
+  if (step === 'blocked') openWindow(current, 'opening');
 }
 
 /**
- * Gives the renewal up: every request that waits for it fails, and is not sent. The app may answer such
- * a failure with a request of its own (reading the list again), which would open the next window at
- * once, so none opens until `allowRenewalWindows`.
+ * Gives the renewal up: every request that waits for it fails, and is not sent. No window opens then for
+ * what the app asks for by itself, or the dialog would keep coming back: reading the list again at once,
+ * the meal plan each time the tab is shown, the shopping list's save a second after a tick. One opens
+ * again once the user asks for something, or a renewal worked without a window.
  */
 export function giveUpRenewal(): void {
   if (!current) return;
   const { reject } = current;
   windowsHeldBack = true;
+  lastActionAt = -Infinity;
   finish();
   reject(new SignInNotRenewedError(false));
 }
 
-/** The user has done something since `giveUpRenewal`, so a window is no surprise. */
+/** Ends what `giveUpRenewal` began: the next window is no surprise. */
 export function allowRenewalWindows(): void {
   windowsHeldBack = false;
+}
+
+/** The user has just done something. The request that it starts, if any, comes right after. */
+export function noteUserAction(): void {
+  lastActionAt = performance.now();
+}
+
+/** Call it as a request starts: one that starts right after an action is what the user asked for. */
+export function allowRenewalWindowsIfAsked(): void {
+  if (performance.now() - lastActionAt < ASKED_WITHIN_MS) allowRenewalWindows();
 }
 
 /** The session ended: nothing may wait for its renewal or show it any more. */

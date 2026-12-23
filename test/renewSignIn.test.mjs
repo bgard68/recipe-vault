@@ -515,6 +515,311 @@ test('going back leaves a focus alone that the user has moved meanwhile', async 
   assert.equal(document.activeElement === title(), true);
 });
 
+const BLOCKED = /^You need to sign in again to go on, but your browser did not open the Microsoft window\./;
+const OPEN = 'Open the window';
+
+/** From now on the browser blocks every window. Returns how many were asked for since. */
+function blockWindows() {
+  let asked = 0;
+  microsoft.onOpen = () => {
+    asked += 1;
+    return false;
+  };
+  return () => asked;
+}
+
+/** As saveIntoWindow, but the browser blocks the window. */
+async function saveIntoBlockedWindow() {
+  const asked = blockWindows();
+  await click('New Recipe');
+  fireEvent.change(title(), { target: { value: 'Grandma’s stew' } });
+  needWindow();
+  await click('Create Recipe');
+  return asked;
+}
+
+/** Undoes what needWindow did to the stored access token: MSAL hands it out again without asking anybody. */
+function storeUnexpiredToken() {
+  const key = Object.keys({ ...sessionStorage }).find((k) => k.includes('|accesstoken|'));
+  const expiresOn = String(Math.floor(Date.now() / 1000) + 3600);
+  const token = { ...JSON.parse(sessionStorage.getItem(key)), expiresOn, extendedExpiresOn: expiresOn };
+  sessionStorage.setItem(key, JSON.stringify(token));
+}
+
+/** A request the app makes by itself, long after anything the user did. Its outcome is told by `outcome()`. */
+async function requestByItself(forceRefresh = false) {
+  await settle(600);
+  let outcome = 'waits for the user';
+  // Not awaited, because with the dialog up it waits for a press.
+  void getApiBearerToken(forceRefresh)
+    .catch((err) => err.name)
+    .then((result) => (outcome = result));
+  await settle(300);
+  return () => outcome;
+}
+
+test('a save whose window is blocked asks for a click, and that click lets the same save go on, once', async () => {
+  const asked = await saveIntoBlockedWindow();
+  await screen.findByText(BLOCKED);
+  assert.equal(dialog().contains(document.activeElement), true);
+  assert.equal(asked(), 1);
+  assert.deepEqual(writes, [], 'nothing was sent without a sign-in');
+  await fiveSecondsPass();
+  assert.ok(screen.getByText(BLOCKED), 'it does not turn into the text for a window that opened');
+
+  microsoft.onOpen = () => true;
+  await click(OPEN);
+  await screen.findByText(/^Opening the Microsoft window\. Sign in there to go on\.$/);
+  await click(OPEN);
+  const popup = await microsoft.popup(2);
+  await act(() => microsoft.finish(popup, 'alice'));
+  await screen.findByRole('button', { name: 'Grandma’s stew' });
+  await settle();
+  assert.equal(microsoft.popups.length, 2, 'a second press opened no further window');
+  assert.deepEqual(writes, ['POST /api/recipes']);
+  assert.equal(dialog() === null, true);
+});
+
+test('a window blocked again after the click keeps the dialog, and going back keeps the text', async () => {
+  const asked = await saveIntoBlockedWindow();
+  await screen.findByText(BLOCKED);
+  await click(OPEN);
+  await waitFor(() => assert.equal(asked(), 2));
+  await screen.findByText(BLOCKED);
+  assert.equal(screen.getByRole('button', { name: OPEN }).getAttribute('aria-disabled'), 'false');
+
+  await click('Go back');
+  await screen.findByText(NOT_SAVED);
+  assert.equal(dialog() === null, true);
+  assert.equal(title().value, 'Grandma’s stew');
+  assert.equal(getCurrentSession().userId, 'oid-alice', 'still signed in');
+  assert.deepEqual(writes, []);
+
+  await click('Create Recipe');
+  await screen.findByText(BLOCKED);
+  assert.equal(asked(), 3, 'pressing Save again asks again');
+});
+
+test('a window that opened and one blocked after it: the click on the dialog still opens the next', async () => {
+  await saveIntoWindow();
+  await stalled();
+  blockWindows();
+  await click(OPEN_AGAIN);
+  await screen.findByText(BLOCKED);
+  microsoft.onOpen = () => true;
+  await click(OPEN);
+  const popup = await microsoft.popup(3);
+  await stalled();
+  await act(() => microsoft.finish(popup, 'alice'));
+  await screen.findByRole('button', { name: 'Grandma’s stew' });
+  await settle();
+  assert.deepEqual(writes, ['POST /api/recipes']);
+});
+
+test("no answer in MSAL's hidden frame asks for the window too, blocked or not", async () => {
+  const asked = await saveIntoBlockedWindow();
+  await screen.findByText(BLOCKED);
+  await click('Go back');
+  await screen.findByText(NOT_SAVED);
+  // A refused refresh token sends MSAL to its hidden frame, which nothing answers here.
+  microsoft.renew = () => json({ error: 'invalid_grant', error_description: 'test' }, 400);
+  await click('Create Recipe');
+  await screen.findByText(BLOCKED);
+  assert.equal(asked(), 2);
+  await click('Go back');
+  await screen.findByText(NOT_SAVED);
+
+  microsoft.onOpen = () => true;
+  await click('Create Recipe');
+  const popup = await microsoft.popup(2);
+  await act(() => microsoft.finish(popup, 'alice'));
+  await screen.findByRole('button', { name: 'Grandma’s stew' });
+  await settle();
+  assert.deepEqual(writes, ['POST /api/recipes']);
+});
+
+test('a network failure of the renewal asks for no window', async () => {
+  needWindow();
+  microsoft.renew = () => {
+    throw new TypeError('Failed to fetch');
+  };
+  const asked = blockWindows();
+  assert.equal(await getApiBearerToken(), null);
+  assert.equal(asked(), 0);
+  assert.equal(getRenewalStep(), 'idle');
+});
+
+test('requests that share a blocked window go on together, or end with the session', async () => {
+  needWindow();
+  const asked = blockWindows();
+  const three = () => Promise.all([1, 2, 3].map(() => getApiBearerToken().catch((err) => err.name)));
+  const first = three();
+  await screen.findByText(BLOCKED);
+  await settle();
+  assert.equal(asked(), 1);
+  microsoft.onOpen = () => true;
+  await click(OPEN);
+  const popup = await microsoft.popup(2);
+  await act(() => microsoft.finish(popup, 'alice'));
+  assert.deepEqual(await first, Array(3).fill('access-alice'));
+
+  needWindow();
+  blockWindows();
+  const second = three();
+  await screen.findByText(BLOCKED);
+  const channel = new BroadcastChannel('recipe-vault.sign-out');
+  channel.postMessage(sessionStorage.getItem('recipe-vault.sign-in-id.v1'));
+  await screen.findByText(/^You signed out in another tab/);
+  assert.deepEqual(await second, Array(3).fill('SessionChangedError'));
+  assert.equal(dialog() === null, true);
+});
+
+test('after going back, what the app asks for by itself does not bring the dialog back', async () => {
+  needWindow();
+  const asked = blockWindows();
+  const first = await requestByItself();
+  await screen.findByText(BLOCKED);
+  await click('Go back');
+  await settle();
+  assert.equal(first(), 'SignInNotRenewedError');
+  // The user goes on with something else, which needs no sign-in.
+  fireEvent.click(document.body);
+  fireEvent.keyDown(document.body, { key: 'a' });
+  assert.equal((await requestByItself())(), 'SignInNotRenewedError');
+  assert.equal(asked(), 1);
+  assert.equal(dialog() === null, true);
+
+  fireEvent.click(document.body);
+  const clicked = getApiBearerToken();
+  await screen.findByText(BLOCKED);
+  microsoft.onOpen = () => true;
+  await click(OPEN);
+  const popup = await microsoft.popup(2);
+  await act(() => microsoft.finish(popup, 'alice'));
+  assert.equal(await clicked, 'access-alice');
+
+  // That renewal worked, so the next time one is needed is news again.
+  needWindow();
+  blockWindows();
+  const later = await requestByItself();
+  await screen.findByText(BLOCKED);
+  await click('Go back');
+  await settle();
+  assert.equal(later(), 'SignInNotRenewedError');
+});
+
+test('after going back, a renewal that works without a window makes the next one news again', async () => {
+  const renew = microsoft.renew;
+  needWindow();
+  const asked = blockWindows();
+  await requestByItself();
+  await screen.findByText(BLOCKED);
+  await click('Go back');
+
+  microsoft.renew = renew;
+  assert.equal((await requestByItself())(), 'access-alice');
+  needWindow();
+  await requestByItself();
+  await screen.findByText(BLOCKED);
+  assert.equal(asked(), 2);
+  await click('Go back');
+
+  // A token that is only read from the storage renewed nothing.
+  microsoft.renew = renew;
+  assert.equal((await requestByItself())(), 'access-alice');
+  needWindow();
+  await requestByItself();
+  await screen.findByText(BLOCKED);
+  await click('Go back');
+  storeUnexpiredToken();
+  assert.equal((await requestByItself())(), 'access-alice');
+  assert.equal((await requestByItself(true))(), 'SignInNotRenewedError');
+  assert.equal(asked(), 3);
+  assert.equal(dialog() === null, true);
+});
+
+test('after going back, choosing a file to import asks for the window, however long the file takes to read', async () => {
+  needWindow();
+  const asked = blockWindows();
+  const file = new File([JSON.stringify([{ title: 'Stew' }])], 'backup.json', { type: 'application/json' });
+  const read = file.text.bind(file);
+  file.text = () => new Promise((resolve) => realSetTimeout(resolve, 700)).then(read);
+  const importIt = () =>
+    fireEvent.change(document.querySelector('input[name="importFile"]'), { target: { files: [file] } });
+  importIt();
+  await screen.findByText(BLOCKED);
+  await click('Go back');
+  await settle(600);
+  const api = microsoft.api;
+  microsoft.api = (url, init = {}) => {
+    const answer = api(url, init);
+    if (init.method !== 'POST' || answer.status !== 201) return answer;
+    return json({ importedCount: 1, recipes: [{ ...SOUP, id: 'new', title: 'Stew' }], etags: {} }, 201);
+  };
+
+  // No click here: the file picker is the browser's own, and the page sees only the chosen file.
+  importIt();
+  await screen.findByText(BLOCKED, {}, { timeout: 3000 });
+  assert.equal(asked(), 2);
+  microsoft.onOpen = () => true;
+  await click(OPEN);
+  const popup = await microsoft.popup(2);
+  await act(() => microsoft.finish(popup, 'alice'));
+  await screen.findByRole('button', { name: 'Stew' });
+  assert.deepEqual(writes, ['POST /api/recipes/import']);
+});
+
+test('after going back, the save that follows a tick on the shopping list does not bring the dialog back', async () => {
+  const api = microsoft.api;
+  const items = ['milk', 'eggs'].map((item) => ({ id: item, amount: '', unit: '', item, checked: false, sources: [] }));
+  microsoft.api = (url, init = {}) =>
+    url.includes('shopping-list') && (init.method ?? 'GET') === 'GET'
+      ? new Response(JSON.stringify({ items }), { headers: { 'Content-Type': 'application/json', ETag: '"v1"' } })
+      : api(url, init);
+  await click('Shopping list');
+  const tick = async (name) => fireEvent.click(await screen.findByRole('checkbox', { name }));
+  await screen.findByRole('checkbox', { name: 'milk' });
+  needWindow();
+  const asked = blockWindows();
+  await tick('milk');
+  await screen.findByText(BLOCKED, {}, { timeout: 3000 });
+  await click('Go back');
+  await settle();
+  const failures = () => logged.filter((line) => line.includes('Save the shopping list')).length;
+  assert.equal(failures(), 1);
+  await tick('eggs');
+  await settle(1500);
+  assert.equal(failures(), 2, 'the second save was tried');
+  assert.equal(asked(), 1);
+  assert.equal(dialog() === null, true);
+  assert.deepEqual(writes, []);
+});
+
+test('after going back, a save whose stored token the API refuses late still asks for the window', async () => {
+  needWindow();
+  const asked = blockWindows();
+  await requestByItself();
+  await screen.findByText(BLOCKED);
+  await click('Go back');
+  // The stored token looks good here, and only the API knows that it is not.
+  storeUnexpiredToken();
+  const api = microsoft.api;
+  microsoft.api = async (url, init = {}) => {
+    if (init.method !== 'POST') return api(url, init);
+    await new Promise((resolve) => realSetTimeout(resolve, 700));
+    return json({ error: 'expired' }, 401);
+  };
+  await click('New Recipe');
+  fireEvent.change(title(), { target: { value: 'Stew' } });
+  for (const total of [2, 3]) {
+    await click('Create Recipe');
+    await screen.findByText(BLOCKED, {}, { timeout: 3000 });
+    assert.equal(asked(), total);
+    await click('Go back');
+    await screen.findByText(NOT_SAVED);
+  }
+});
+
 test('after an attempt that may have been saved, going back does not say that nothing was', async () => {
   const answers = [new Response('', { status: 503 }), json({ error: 'expired' }, 401)];
   const tokens = ['first'];

@@ -72,6 +72,9 @@ internal sealed class DailyByteBudget(
         }
     }
 
+    /// <summary>Whether the whole app's limit for lists and shared links is spent, which refuses them to everyone.</summary>
+    public bool ListsAndSharedSpentByApp => UsedByApp >= Bytes(options.CurrentValue.AppRefuseListsAndSharedMegabytes);
+
     /// <summary>Counts an answer's headers for the app, as soon as its request arrives.</summary>
     public void CountHeaders() => TryCount(null, HeaderBytesPerAnswer);
 

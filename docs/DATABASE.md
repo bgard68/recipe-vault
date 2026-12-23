@@ -400,15 +400,14 @@ First push:
 3. `RecipeInput.cs` and `RecipeInputMapper.cs`: read it from the request. `RecipeBuilder.cs`: not sent
    keeps the stored value, and blank clears it. `RecipeTextLimits.cs`: check it only when it was sent.
 4. `src/types/recipe.ts`: add `cuisine?: string`. It stays optional, because an older API does not send it.
-   `src/api/recipeSanitize.ts`: read it, or the demo loses it at the next load.
+   Then the type-check fails until two lists have it: `src/api/recipeSanitize.ts` reads it, or the demo
+   would lose it at the next load, and `src/hooks/useDuplicateRecipe.ts` copies it.
 5. Leave `SharedRecipe.cs` alone, unless strangers with a link should see it. A test lists its fields.
 
 Later push:
 
 1. Add it to the form (`buildRecipeInput.ts`) and show it.
-2. `src/hooks/useDuplicateRecipe.ts`: add it to the copy, which lists its fields one by one. Nothing warns
-   you if it is missing, and the copy has no cuisine.
-3. `src/api/retriedConflict.ts`: add how it is compared, or a save that was sent twice can ask about a
+2. `src/api/retriedConflict.ts`: add how it is compared, or a save that was sent twice can ask about a
    conflict that is not there.
 
 ## Throttling and failures

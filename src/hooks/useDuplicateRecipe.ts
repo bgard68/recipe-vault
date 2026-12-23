@@ -83,7 +83,8 @@ export function useDuplicateRecipe(ctx: DuplicateRecipeContext) {
       notes: recipe.notes,
       imageUrl: recipe.imageUrl,
       sourceUrl: recipe.sourceUrl,
-    });
+      // Every field, the optional ones too: a new one left out here does not compile.
+    } satisfies Record<keyof RecipeInput, unknown>);
     const submission = stableStringify([recipe.id, content]);
     const { keys, marks } = unfinishedCopies();
     const mark = marks.get(submission) ?? freeCopyMark(recipe.title, recipes);

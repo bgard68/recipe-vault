@@ -171,13 +171,14 @@ The web app's `linuxFxVersion` setting names the .NET version App Service starts
 
 ### Undo a bad deploy
 
-*Not rehearsed: worked out from the workflows, never tried on the live app.*
+*Not rehearsed on the live app: worked out from the workflows. Step 1, without the push, was tried in a copy of the repository.*
 
-1. Revert the bad commit on `main` and push:
+1. Find the last good commit with `git log --oneline`. Undo everything after it on `main`, and push:
    ```powershell
-   git revert <bad-commit>
+   git revert --no-edit <last-good-commit>..HEAD
    git push
    ```
+   Do not revert only the bad commit if others came after it. On 23 December 2026 that conflicted in 10 files for one release and in 28 for another, while undoing everything after the last good commit gave exactly that commit's files. Good work undone this way can be brought back later by reverting its revert.
 2. Wait for that push's CI run to finish, and look at whether its deploy jobs ran or were skipped.
 3. If the part you need was skipped, run **CI** on `main` by hand with **deploy** set to `api`, `web` or `both`.
 
@@ -466,7 +467,7 @@ The request needs no sign-in and sends nothing about any user. Keep the account'
 
 **What it costs:** nothing in money, and about 6 of F1's 60 CPU minutes a day. That was worked out from Azure's `CpuTime` metric on 22 December 2026 (about 1.3 seconds every 5 minutes with the app loaded and otherwise idle), not measured over a whole day.
 
-**What it sees:** the API being down, and a database that does not answer. When the database stops answering while the API runs, `"status"` changes from `"ok"` to `"unavailable"` within about 6.5 minutes. When the API starts and cannot reach it, that takes up to 77 seconds; until then `"status"` is `"ok"`, so a restart during an outage can look healthy for one check. Either way it changes back by itself once the database answers ([how](ARCHITECTURE.md#api)). The `X-Store-Check` header, which the deploy and `keep-warm.yml` read, tells `pending` from `ok`.
+**What it sees:** the API being down, a database that does not answer, and the whole app's [daily limit](ARCHITECTURE.md#daily-byte-budgets) for recipe lists being spent (`"status"` is then `"limited"` until midnight UTC, and recipes do not load for anyone). When the database stops answering while the API runs, `"status"` changes from `"ok"` to `"unavailable"` within about 6.5 minutes. When the API starts and cannot reach it, that takes up to 77 seconds; until then `"status"` is `"ok"`, so a restart during an outage can look healthy for one check. Either way it changes back by itself once the database answers ([how](ARCHITECTURE.md#api)). The `X-Store-Check` header, which the deploy and `keep-warm.yml` read, tells `pending` from `ok`.
 
 `keep-warm.yml` stays on as the backup alert, for when the monitor is paused, removed or itself down.
 

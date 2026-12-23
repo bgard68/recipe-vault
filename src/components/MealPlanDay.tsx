@@ -21,7 +21,8 @@ interface MealPlanDayProps {
   /** What is known of a planned recipe that is not in `recipes`. */
   missingState: (recipeId: string) => MissingState;
   onAdd: () => void;
-  onOpen: (recipe: Recipe) => void;
+  /** Gets the planned servings, not the recipe's own. */
+  onOpen: (recipe: Recipe, servings: number) => void;
   onChange: (entry: MealPlanEntry) => void;
   onRemove: (entry: MealPlanEntry) => void;
 }
@@ -69,7 +70,11 @@ export function MealPlanDay({
             return (
               <li key={entry.id} className="meal-entry">
                 {recipe ? (
-                  <button type="button" className="title-link-btn meal-entry-title" onClick={() => onOpen(recipe)}>
+                  <button
+                    type="button"
+                    className="title-link-btn meal-entry-title"
+                    onClick={() => onOpen(recipe, entry.servings)}
+                  >
                     {title}
                   </button>
                 ) : (

@@ -293,7 +293,13 @@ function SharedRecipeCard({ recipe }: { recipe: SharedRecipe }) {
           servings={servings}
           onResetServings={() => setServings(recipe.servings)}
         />
-        <DirectionsList recipeId="shared" recipeServings={recipe.servings} steps={recipe.steps} notes="" />
+        <DirectionsList
+          recipeId="shared"
+          recipeServings={recipe.servings}
+          servings={servings}
+          steps={recipe.steps}
+          notes=""
+        />
       </div>
     </article>
   );

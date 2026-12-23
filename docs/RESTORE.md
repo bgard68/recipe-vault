@@ -94,6 +94,8 @@ With continuous backup the restore is **self-service**: no support request. It a
    For RecipeVault that means:
    - the API's managed identity has **no access** to the restored account until you add its
      role assignment (next section);
+   - **you** may be refused too when you read or copy the recipes (see
+     [Give yourself access to the data](#give-yourself-access-to-the-data));
    - the restored account has **no delete lock**;
    - check the restored database's throughput (`RecipeVaultDb` is provisioned at 400 RU/s).
    - Whether the account's 1,000 RU/s throughput cap (`totalThroughputLimit`) carries over is
@@ -110,6 +112,26 @@ With continuous backup the restore is **self-service**: no support request. It a
 Permissions: the portal's restore pane needs
 `Microsoft.DocumentDB/locations/restorableDatabaseAccounts/*/read`; see
 [restore permissions](https://learn.microsoft.com/azure/cosmos-db/continuous-backup-restore-permissions).
+
+## Give yourself access to the data
+
+Owning the subscription does not by itself let you read the recipes. Keys are switched off on the live
+account (`disableLocalAuth`), and `infra/main.bicep` gives a data role to the API only. If Data Explorer
+or a copy tool is refused, give yourself a data role on that account: Built-in Data Reader, as below, to read
+or export, or Built-in Data Contributor (the same id ending in `2`) on the account you write to. *The options
+were checked against `--help`; the command has not been run.*
+
+```powershell
+$rg = "rg-recipevaultapp"
+$me = az ad signed-in-user show --query id --output tsv
+az cosmosdb sql role assignment create --account-name "<account>" --resource-group $rg `
+  --role-definition-id 00000000-0000-0000-0000-000000000001 --scope "/" --principal-id $me
+```
+
+Either role can read every user's recipes, and the second can change and delete them, so remove it when you
+are done: list the assignments
+with `az cosmosdb sql role assignment list`, and pass yours to `az cosmosdb sql role assignment delete`.
+Leave the API's own.
 
 ## Point the API at the data again
 
@@ -254,7 +276,7 @@ What to do depends on whether the file has to change (`src/utils/importMessage.t
 
 1. **Get the file.** Either the user's own export, or, after an account restore, the user's
    recipes copied out of the **restored** account: in the portal's Data Explorer on the
-   restored account, query the `Recipes` container for that user's partition, for example
+   restored account (if it refuses you, [give yourself access](#give-yourself-access-to-the-data)), query the `Recipes` container for that user's partition, for example
    `SELECT * FROM c WHERE c.userId = "<user id>" AND NOT IS_DEFINED(c.docType)`, and save the
    results as a JSON array. The user id is the token's `oid` claim (or `sub`); see
    [ARCHITECTURE.md](ARCHITECTURE.md#when-an-account-is-compromised). The `docType` filter

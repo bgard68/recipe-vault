@@ -32,7 +32,8 @@ interface MealPlanViewProps {
   recipesReady: boolean;
   /** Looks for planned recipes that are not in `recipes`. Without it, those are called deleted. */
   missing?: MissingRecipes;
-  onOpenRecipe: (recipe: Recipe) => void;
+  /** Gets the planned servings, not the recipe's own. */
+  onOpenRecipe: (recipe: Recipe, servings: number) => void;
   /** What came of it is for the caller to say: only the shopping list knows. */
   onAddToShoppingList: (additions: ShoppingAddition[]) => void;
 }

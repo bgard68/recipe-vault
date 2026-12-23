@@ -393,6 +393,74 @@ public sealed class DailyByteBudgetTests
         Assert.False(response.Headers.Contains("Retry-After"));
     }
 
+    /// <summary>The body of a health answer, checked to be a 200.</summary>
+    private static async Task<string> Health(TestApi api)
+    {
+        using var response = await api.Client.GetAsync("/api/health");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return await response.Content.ReadAsStringAsync();
+    }
+
+    [Fact]
+    public async Task Health_is_limited_from_the_app_s_first_limit_until_midnight_utc_unless_the_store_is_unavailable()
+    {
+        var clock = new MovableClock(LateEvening);
+        using var api = Create(clock: clock);
+        var budget = api.Services.GetRequiredService<DailyByteBudget>();
+        budget.TryCount(null, 109_000_000);
+        var healthy = await Health(api);
+        Assert.Contains("\"status\":\"ok\"", healthy, StringComparison.Ordinal);
+
+        budget.TryCount(null, 1_000_000);
+
+        await AssertRefused(await api.Client.GetAsync("/api/recipes"), DailyByteBudgetSetup.ListsByAppMessage);
+        Assert.Equal(healthy.Replace("\"status\":\"ok\"", "\"status\":\"limited\"", StringComparison.Ordinal), await Health(api));
+
+        // Only once the check at start-up has set its own result, which would replace this one.
+        var storeCheck = api.Services.GetRequiredService<StoreCheckResult>();
+        Assert.True(SpinWait.SpinUntil(() => storeCheck.Value == StoreCheckResult.Ok, Patience));
+        storeCheck.Set(StoreCheckResult.Failed);
+        Assert.Contains("\"status\":\"unavailable\"", await Health(api), StringComparison.Ordinal);
+        storeCheck.Set(StoreCheckResult.Ok);
+
+        clock.Advance(TimeSpan.FromMilliseconds(3_600_500));
+        Assert.Equal(healthy, await Health(api));
+    }
+
+    [Fact]
+    public async Task Health_stays_ok_when_a_user_or_an_address_is_out_of_its_own_budget()
+    {
+        using var api = Create(o =>
+        {
+            ListLimits(o, refuse: 1, cut: 2);
+            (o.UserOtherRefuseMegabytes, o.SharedRefuseMegabytes) = (1, 1);
+        });
+        var budget = api.Services.GetRequiredService<DailyByteBudget>();
+        budget.TryCount(new DailyByteCaller(DailyByteKind.Lists, Me, MayBeCut: false), 1_000_000);
+        budget.TryCount(new DailyByteCaller(DailyByteKind.Other, Me, MayBeCut: false), 1_000_000);
+        budget.TryCount(new DailyByteCaller(DailyByteKind.Shared, ClientAddressKey.Unknown, MayBeCut: false), 1_000_000);
+        await AssertStatus(HttpStatusCode.TooManyRequests, api, "/api/recipes");
+        await AssertStatus(HttpStatusCode.TooManyRequests, api, "/api/recipes/r-1");
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await SharingApi.Open(api, SharingApi.Unknown)).StatusCode);
+
+        Assert.Contains("\"status\":\"ok\"", await Health(api), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("recipe-vault-api", null, "limited")]
+    [InlineData("recipe-vault-api", "false", "ok")]
+    [InlineData("", null, "ok")]
+    public async Task Health_is_limited_only_where_the_budgets_hold(string siteName, string? enabled, string expected)
+    {
+        using var tenant = new FakeEntraTenant();
+        using var api = TestApi.WithEntra(tenant, settings: [("WEBSITE_SITE_NAME", siteName), ("DailyBytes:Enabled", enabled)]);
+
+        // Also what is left of a count when the budgets are turned off while the API runs.
+        api.Services.GetRequiredService<DailyByteBudget>().TryCount(null, 110_000_000);
+
+        Assert.Contains($"\"status\":\"{expected}\"", await Health(api), StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task Without_a_sign_in_it_is_still_the_401_when_the_app_is_out_of_budget()
     {

@@ -215,7 +215,10 @@ export function App() {
             recipes={recipes}
             recipesReady={recipesReady}
             missing={missingRecipes}
-            onOpenRecipe={setSelectedRecipe}
+            onOpenRecipe={(recipe, servings) => {
+              cookingMemory.setServings(recipe.id, recipe.servings, servings);
+              setSelectedRecipe(recipe);
+            }}
             onAddToShoppingList={kitchen.addToShoppingList}
           />
         )}

@@ -127,6 +127,7 @@ export function RecipeDetailModal({
             <DirectionsList
               recipeId={recipe.id}
               recipeServings={recipe.servings}
+              servings={servings}
               steps={recipe.steps}
               notes={recipe.notes}
               cookingMemory={cookingMemory}

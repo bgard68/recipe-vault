@@ -1,12 +1,15 @@
 import { Check } from 'lucide-react';
 import { useTicks } from '../hooks/useCookingMemory';
 import type { CookingMemory } from '../utils/cookingMemory';
+import { servingsText } from '../utils/mealPlan';
 import { ChecklistHeading } from './ChecklistHeading';
 
 interface DirectionsListProps {
   recipeId: string;
   /** The recipe's servings: a change (after an edit) clears the ticks, as for ingredients. */
   recipeServings: number;
+  /** The servings the user is cooking for. The steps and notes are not scaled to it, and a line says so. */
+  servings: number;
   steps: string[];
   notes: string;
   /** Keeps the ticks when the list is closed; without it they go with the list. */
@@ -14,7 +17,14 @@ interface DirectionsListProps {
 }
 
 /** The recipe view's numbered directions, each tickable, followed by the chef's notes. */
-export function DirectionsList({ recipeId, recipeServings, steps, notes, cookingMemory }: DirectionsListProps) {
+export function DirectionsList({
+  recipeId,
+  recipeServings,
+  servings,
+  steps,
+  notes,
+  cookingMemory,
+}: DirectionsListProps) {
   const recipe = { id: recipeId, servings: recipeServings };
   const { ticked, toggle, clear } = useTicks('steps', recipe, steps, cookingMemory);
 
@@ -24,6 +34,9 @@ export function DirectionsList({ recipeId, recipeServings, steps, notes, cooking
         title="Directions"
         actions={ticked.size > 0 ? [{ label: 'Uncheck all', name: 'Uncheck all steps', onClick: clear }] : []}
       />
+      {(steps.length > 0 || notes) && servings !== recipeServings && (
+        <p className="muted-copy">Any amounts below are for {servingsText(recipeServings)}.</p>
+      )}
       {steps.length === 0 ? (
         <p className="empty-inline">No steps added yet.</p>
       ) : (

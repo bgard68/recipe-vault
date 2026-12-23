@@ -5,6 +5,7 @@ import './support/dom.mjs';
 import { API_SCOPE } from './support/entraEnv.mjs';
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
+import { waitFor } from '@testing-library/react';
 import {
   getApiBearerToken,
   refreshEntraSession,
@@ -12,6 +13,7 @@ import {
   signInWithEntra,
   signOutOfEntra,
 } from '../src/api/authEntra.ts';
+import { allowRenewalWindows, getRenewalStep, giveUpRenewal } from '../src/api/authRenewal.ts';
 import { getCurrentSession } from '../src/api/authSessionStore.ts';
 import { loadRecipes } from '../src/api/recipesApi.ts';
 import { account, fakeMsal, interactionRequired, popupBlocked, tokenResult } from './support/fakeMsal.mjs';
@@ -79,16 +81,24 @@ test('when silent renewal needs the user, the pop-up is used and its token retur
   assert.equal(popup.request.account, ALICE);
 });
 
-test('a blocked renewal pop-up gives no token, and any other silent failure opens no pop-up', async () => {
+test('a blocked renewal pop-up waits for the user, and any other silent failure opens no pop-up', async () => {
   const msal = await signedInAsAlice({
     ...needsPopup,
     acquireTokenPopup: () => {
       throw popupBlocked();
     },
   });
-  assert.equal(await getApiBearerToken(), null);
+  const outcome = getApiBearerToken().then(
+    (token) => ({ token }),
+    (err) => err.name
+  );
+  await waitFor(() => assert.equal(getRenewalStep(), 'blocked'));
+  giveUpRenewal();
+  assert.equal(await outcome, 'SignInNotRenewedError', 'no token, so the request is not sent');
   assert.equal(msal.callsTo('acquireTokenPopup').length, 1);
 
+  // As the user's next click does. Without it no pop-up could open, whatever the failure.
+  allowRenewalWindows();
   msal.script({
     acquireTokenSilent: () => {
       throw popupBlocked();

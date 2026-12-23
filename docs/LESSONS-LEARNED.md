@@ -847,7 +847,55 @@ in `14ef2f6`, the commit that added entries 52 to 56, but was not written down t
 - **Fix:** the test saves 50 KB. It is about fields that an older version does not know counting towards the
   size, and the app measures a recipe before it sends anything, so it never needed 1 MB. With either size check
   broken on purpose, the test still fails.
-- **Prevention:** `CosmosStoredShapeTests` refuses to send the emulator a document of more than 60 KB.
+- **Prevention:** `CosmosStoredShapeTests` refuses to put a document of more than 60 KB in the emulator
+  directly. A save through the repository is not held to that.
+
+### 67. The meal plan's servings were lost when cooking
+
+- **Symptom:** a recipe for 6, planned for 12, opened from the meal plan with the amounts for 6, although the
+  shopping list had bought for 12. Amounts inside the steps never change, and nothing said so.
+- **Root cause:** the plan passed on the recipe and not the servings, and no test opened a recipe from the plan
+  and looked at its amounts.
+- **Fix:** a recipe opened from the plan shows the planned servings. While they differ from the recipe's own,
+  a line above the steps and the notes says how many servings their amounts are for.
+- **Prevention:** `cookingInApp.test.mjs` opens recipes from the plan in the real app.
+
+### 68. A blocked Microsoft window left a form that could not be saved
+
+- **Symptom:** when only a Microsoft window could renew the sign-in and the browser blocked it, every Save
+  ended in "Authentication required". Signing in again meant closing the form and losing what was typed.
+- **Root cause:** a blocked window counted as a failed renewal, so the request went out without a token. MSAL
+  also reports no answer in its hidden frame as `timed_out`, for which no window was tried at all.
+- **Fix:** both lead to the dialog that already offered to open the window again. The save waits, and a click
+  there may open the window.
+- **Prevention:** `renewSignIn.test.mjs` blocks the window over the installed MSAL, more than once in a row,
+  and checks that going back keeps the text and that the dialog does not come back by itself.
+
+### 69. A spent daily limit looked healthy
+
+- **Symptom:** once the whole app's daily limit for recipe lists was spent, nobody's recipes would load until
+  midnight UTC, while `/api/health` went on saying `"ok"`. Found by reading the code, before it happened.
+- **Root cause:** the health check looked only at whether the database answers.
+- **Fix:** the status is then `"limited"`, which the uptime monitor and `keep-warm.yml` report.
+- **Prevention:** `DailyByteBudgetTests` checks the status before, during and after, and that one user's own
+  limit does not change it.
+
+### 70. The written undo did not work for a large release
+
+- **Symptom:** [Undo a bad deploy](setup.md#undo-a-bad-deploy) said to revert the bad commit. Tried in a copy,
+  that conflicted in 10 files for `d358b32` and in 28 for `14ef2f6`.
+- **Root cause:** later commits had changed the same lines, and the steps had never been tried.
+- **Fix:** the steps now undo everything after the last good commit. In the copy, that gave exactly the files
+  of that commit. The restore guide also says now how to get access to the data.
+- **Prevention:** both guides say which steps were tried and which were not.
+
+### 71. Two lists of recipe fields could miss a new one
+
+- **Symptom:** none yet. Duplicate and the demo's storage name every recipe field by hand, and nothing warned
+  about a new optional field that was left out: it would have been lost without a message.
+- **Root cause:** TypeScript accepts an object without an optional field.
+- **Fix:** both lists are checked with `satisfies Record<keyof ..., unknown>`, which wants every field.
+- **Prevention:** the type-check in CI. With a made-up field added to a copy, it failed in both places.
 
 ## What caught what
 
@@ -861,7 +909,7 @@ in `14ef2f6`, the commit that added entries 52 to 56, but was not written down t
 | Azure deployment and sign-in errors | 24, 25, 27 |
 | Infrastructure what-if | 14 |
 | The owner | 30 |
-| Senior reviews of the released code | 35-48, 57-61, and the later parts of 10 and 12 |
+| Senior reviews of the released code | 35-48, 57-61, 67-71, and the later parts of 10 and 12 |
 | Reviews of a change before release | 49, 51, and the faults in the first fixes of 12, 37, 38, 40, 43, 45, 52 and 53 |
 | A test run on the combined change | 33, 50, 62, 63 |
 

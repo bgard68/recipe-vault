@@ -2,6 +2,7 @@
 // authRenewal.ts), and only ever for the account and session that asked for it.
 import {
   AuthError,
+  BrowserAuthErrorCodes,
   InteractionRequiredAuthError,
   type AccountInfo,
   type AuthenticationResult,
@@ -9,7 +10,7 @@ import {
 import type { AuthSessionState } from '../types/recipe';
 import { SessionChangedError } from '../utils/errors';
 import { buildSessionFromResult, forgetUnlessSignedIn, getSessionAccount } from './authEntraAccount';
-import { renewInWindow } from './authRenewal';
+import { allowRenewalWindows, allowRenewalWindowsIfAsked, renewInWindow } from './authRenewal';
 import { captureApiSession, getCurrentSession, updateCurrentSession } from './authSessionStore';
 import {
   ENTRA_API_SCOPE,
@@ -38,6 +39,8 @@ export async function getApiBearerToken(forceRefresh = false): Promise<string | 
   const requestAccount = getSessionAccount();
   if (!isEntraFrontendConfigured || !requestAccount) return null;
   const isSessionCurrent = captureApiSession();
+  // Before the waits below, which can be long: what counts is the click this request comes from.
+  allowRenewalWindowsIfAsked();
   const pca = await getMsal();
   const renewed = await acquireToken(pca, requestAccount, forceRefresh, isSessionCurrent);
   if (!renewed) return null;
@@ -75,15 +78,21 @@ async function acquireToken(
   isSessionCurrent: () => boolean
 ): Promise<AuthenticationResult | null> {
   try {
-    return await pca.acquireTokenSilent({ account, scopes: getRequestScopes(), forceRefresh });
+    const result = await pca.acquireTokenSilent({ account, scopes: getRequestScopes(), forceRefresh });
+    // Renewed without a window, so the next time one is needed is news to the user. A stored token
+    // proves nothing: the API may be refusing it, which is what asks for the window.
+    if (!result.fromCache) allowRenewalWindows();
+    return result;
   } catch (err) {
     // acquireTokenSilent throws an MSAL AuthError. InteractionRequiredAuthError means the
-    // session needs the user again: a pop-up sign-in is tried, and its token is used. Any
-    // other AuthError (network, cache, or a blocked or closed pop-up) returns null, so the
-    // request goes out without a token and the API's 401 is what the user sees. A non-MSAL
+    // session needs the user again: a pop-up sign-in is tried, and its token is used. So does
+    // timed_out: only MSAL's hidden frame ends in it, tried once the refresh token is of no use
+    // (see resumeEntraSession in authEntra.ts). Any other AuthError (network, cache) returns null,
+    // so the request goes out without a token and the API's 401 is what the user sees. A non-MSAL
     // error is a bug and is rethrown.
     if (!(err instanceof AuthError)) throw err;
-    if (!(err instanceof InteractionRequiredAuthError)) return null;
+    const needsUser = err instanceof InteractionRequiredAuthError || err.errorCode === BrowserAuthErrorCodes.timedOut;
+    if (!needsUser) return null;
   }
   // Nobody wants a pop-up for an account that signed out meanwhile.
   assertStillSignedIn(isSessionCurrent);
@@ -95,9 +104,10 @@ async function acquireToken(
       discard: (late) => forgetUnlessSignedIn(pca, [late.account]),
     });
   } catch (popupErr) {
-    // acquireTokenPopup throws an AuthError when the pop-up is blocked or fails, or was not finished
-    // in time; the request then goes out without a token, as above. Anything else is rethrown: the
-    // user went back, or the session ended, and the request must not be sent.
+    // acquireTokenPopup throws an AuthError when the pop-up fails or was not finished in time; the
+    // request then goes out without a token, as above. A blocked pop-up does not end up here:
+    // renewInWindow goes on waiting for a click. Anything else is rethrown: the user went back, or
+    // the session ended, and the request must not be sent.
     if (!(popupErr instanceof AuthError)) throw popupErr;
     return null;
   }

@@ -73,6 +73,8 @@ jobs:
               problem="HTTP $code - the API looks down"
             elif grep -Eiq '^X-Store-Check:[[:space:]]*failed[[:space:]]*$' "$headers"; then
               problem="the API is up but cannot reach its database (X-Store-Check: failed)"
+            elif grep -Eq '"status"[[:space:]]*:[[:space:]]*"limited"' "$body"; then
+              problem="the app's daily limit for recipe lists is spent until midnight UTC"
             elif ! grep -Eq '"status"[[:space:]]*:[[:space:]]*"ok"' "$body"; then
               problem="HTTP 200 without status ok - the API looks unhealthy"
             else

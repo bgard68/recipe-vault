@@ -101,5 +101,6 @@ export function sanitizeRecipe(
     sourceUrl: optionalUrl(value.sourceUrl),
     createdAt,
     updatedAt: timestamp(value.updatedAt, createdAt),
-  };
+    // Every field, the optional ones too: a new one left out here does not compile.
+  } satisfies Record<keyof Recipe, unknown>;
 }

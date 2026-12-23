@@ -105,6 +105,26 @@ test('other servings in the recipe itself start both lists and the servings afre
   assert.deepEqual([tickedIngredients(), tickedSteps(), servings()], [[], [], '6']);
 });
 
+test('while the servings differ from the recipe\'s own, a line above the steps and notes says what their amounts are for', () => {
+  const show = start(SOUP);
+  const line = () => screen.queryByText(/^Any amounts below/);
+  assert.equal(line(), null);
+  press('Increase servings');
+  assert.equal(line().textContent, 'Any amounts below are for 2 servings.');
+  assert.ok(line().nextElementSibling.matches('.steps-list'), 'right above the steps');
+  assert.equal(line().closest('.no-print'), null, 'printed too');
+  press('Decrease servings');
+  assert.equal(line(), null);
+
+  show({ recipe: { ...SOUP, servings: 1 } });
+  press('Increase servings');
+  assert.equal(line().textContent, 'Any amounts below are for 1 serving.');
+  show({ recipe: { ...SOUP, servings: 1, steps: [], notes: 'Add 1 cup of water.' } });
+  assert.ok(line(), 'the notes have amounts too');
+  show({ recipe: { ...SOUP, servings: 1, steps: [], notes: '' } });
+  assert.equal(line(), null, 'neither steps nor notes, no line');
+});
+
 test('Uncheck all is there once something is ticked, clears its own list and leaves focus on its heading', () => {
   const show = start(SOUP);
   assert.equal(screen.queryByText('Uncheck all'), null);
