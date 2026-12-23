@@ -51,7 +51,8 @@ public static class RecipeBuilder
             ImageUrl: imageUrl,
             SourceUrl: sourceUrl,
             CreatedAt: existing?.CreatedAt ?? timestamp,
-            UpdatedAt: timestamp);
+            UpdatedAt: timestamp,
+            Photo: existing?.Photo);
 
         return RecipeTextLimits.FirstViolation(input, recipe) is { } tooLong
             ? RecipeBuildResult.Invalid(tooLong)

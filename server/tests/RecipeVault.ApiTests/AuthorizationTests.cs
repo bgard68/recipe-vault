@@ -46,12 +46,14 @@ public sealed class AuthorizationTests : IDisposable
             [
                 "DELETE /api/me/data",
                 "DELETE /api/recipes/{id}",
+                "DELETE /api/recipes/{id}/photo",
                 "DELETE /api/recipes/{id}/share",
                 "DELETE /api/shares",
                 "GET /api/auth/me",
                 "GET /api/meal-plan",
                 "GET /api/recipes/",
                 "GET /api/recipes/{id}",
+                "GET /api/recipes/{id}/photo",
                 "GET /api/recipes/{id}/share",
                 "GET /api/shopping-list",
                 "POST /api/recipes/",
@@ -60,6 +62,7 @@ public sealed class AuthorizationTests : IDisposable
                 "POST /api/recipes/{id}/share",
                 "PUT /api/meal-plan",
                 "PUT /api/recipes/{id}",
+                "PUT /api/recipes/{id}/photo",
                 "PUT /api/shopping-list",
             ],
             protectedEndpoints.Select(Route).Order(StringComparer.Ordinal));

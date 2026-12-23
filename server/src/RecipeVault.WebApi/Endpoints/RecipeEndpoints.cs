@@ -1,7 +1,7 @@
 using System.Text.Json;
 using RecipeVault.Application.Idempotency;
+using RecipeVault.Application.Photos;
 using RecipeVault.Application.Recipes;
-using RecipeVault.Application.Sharing;
 using RecipeVault.Domain.Recipes;
 using RecipeVault.WebApi.Auth;
 using RecipeVault.WebApi.Hosting;
@@ -134,8 +134,8 @@ internal static class RecipeEndpoints
         return ToResult(context, result, StatusCodes.Status200OK);
     }
 
-    /// <summary>As <see cref="UpdateAsync"/>: <c>If-Match: "tag"</c> makes it one conditional delete. Its sharing ends too.</summary>
-    private static async Task<IResult> DeleteAsync(string id, HttpContext context, RecipeDeletionService recipes, CancellationToken cancellationToken)
+    /// <summary>As <see cref="UpdateAsync"/>: <c>If-Match: "tag"</c> makes it one conditional delete. Its sharing and its picture go too.</summary>
+    private static async Task<IResult> DeleteAsync(string id, HttpContext context, RecipeRemovalService recipes, CancellationToken cancellationToken)
     {
         var user = ClientUser.SignedIn(context.User);
         var ifMatch = EntityTag.ParseIfMatch(context.Request.Headers.IfMatch);
@@ -228,8 +228,8 @@ internal static class RecipeEndpoints
         _ => StatusCodes.Status400BadRequest,
     };
 
-    /// <summary>A reset also removes the sharing of the sample versions it overwrites.</summary>
-    private static async Task<IResult> RestoreSamplesAsync(HttpContext context, SampleRestoreService samples, CancellationToken cancellationToken)
+    /// <summary>A reset also removes the sharing and the pictures of the sample versions it overwrites.</summary>
+    private static async Task<IResult> RestoreSamplesAsync(HttpContext context, RecipeRemovalService recipes, CancellationToken cancellationToken)
     {
         var user = ClientUser.SignedIn(context.User);
         var body = await JsonBodyReader.ReadAsync(context.Request, MaxRestoreBodyBytes, cancellationToken);
@@ -243,7 +243,7 @@ internal static class RecipeEndpoints
             return ApiResults.Error(StatusCodes.Status400BadRequest, RestoreModeMessage);
         }
 
-        var result = await samples.RestoreAsync(user.UserId, mode, cancellationToken);
+        var result = await recipes.RestoreSamplesAsync(user.UserId, mode, cancellationToken);
         if (result.Status != RecipeResultStatus.Ok)
         {
             return ApiResults.Error(RefusalStatus(result.Status), result.Error!);
@@ -271,7 +271,8 @@ internal static class RecipeEndpoints
         };
     }
 
-    private static IResult ToResult(HttpContext context, RecipeResult<Recipe> result, int successStatus)
+    /// <summary>The answer to a change of one recipe, whose picture is changed the same way (<see cref="PhotoEndpoints"/>).</summary>
+    internal static IResult ToResult(HttpContext context, RecipeResult<Recipe> result, int successStatus)
     {
         switch (result.Status)
         {

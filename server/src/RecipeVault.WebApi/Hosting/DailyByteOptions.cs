@@ -20,6 +20,11 @@ public sealed class DailyByteOptions
 
     public int UserListsCutMegabytes { get; set; } = 30;
 
+    /// <summary>The user's own pictures (<c>GET /api/recipes/{id}/photo</c>), per signed-in user.</summary>
+    public int UserPhotosRefuseMegabytes { get; set; } = 25;
+
+    public int UserPhotosCutMegabytes { get; set; } = 30;
+
     /// <summary>Everything else a signed-in user is sent.</summary>
     public int UserOtherRefuseMegabytes { get; set; } = 15;
 
@@ -40,6 +45,12 @@ public sealed class DailyByteOptions
 
     public int SharedInTotalCutMegabytes { get; set; } = 35;
 
+    /// <summary>
+    /// Everything the API sends: from here on, pictures are refused. Well before the lists, which are
+    /// what the app cannot do without, so that pictures cannot use up their share.
+    /// </summary>
+    public int AppRefusePhotosMegabytes { get; set; } = 80;
+
     /// <summary>Everything the API sends: from here on, lists and shared links are refused.</summary>
     public int AppRefuseListsAndSharedMegabytes { get; set; } = 110;
 
@@ -47,13 +58,14 @@ public sealed class DailyByteOptions
     public int AppRefuseOtherMegabytes { get; set; } = 150;
 
     /// <summary>
-    /// Everything the API sends: here, lists, other reads and shared links being sent are broken off.
+    /// Everything the API sends: here, lists, pictures, other reads and shared links being sent are broken off.
     /// Several accounts that start large reads together are all let in before any of it is counted.
     /// </summary>
     public int AppCutMegabytes { get; set; } = 155;
 
     internal bool AllPositive =>
         UserListsRefuseMegabytes > 0 && UserListsCutMegabytes > 0
+        && UserPhotosRefuseMegabytes > 0 && UserPhotosCutMegabytes > 0 && AppRefusePhotosMegabytes > 0
         && UserOtherRefuseMegabytes > 0 && UserOtherReadsCutMegabytes > 0
         && SharedRefuseMegabytes > 0 && SharedCutMegabytes > 0
         && SharedInTotalRefuseMegabytes > 0 && SharedInTotalCutMegabytes > 0
@@ -62,6 +74,7 @@ public sealed class DailyByteOptions
     /// <summary>A cut below its refusal would break off answers that were let in on purpose.</summary>
     internal bool NoCutBelowItsRefusal =>
         UserListsCutMegabytes >= UserListsRefuseMegabytes
+        && UserPhotosCutMegabytes >= UserPhotosRefuseMegabytes
         && UserOtherReadsCutMegabytes >= UserOtherRefuseMegabytes
         && SharedCutMegabytes >= SharedRefuseMegabytes
         && SharedInTotalCutMegabytes >= SharedInTotalRefuseMegabytes

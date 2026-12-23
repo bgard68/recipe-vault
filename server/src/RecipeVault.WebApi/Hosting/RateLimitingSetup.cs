@@ -44,6 +44,16 @@ public sealed class RateLimitOptions
     /// </summary>
     public int UserConcurrentUpdates { get; set; } = 16;
 
+    /// <summary>
+    /// Pictures saved (<c>PUT /api/recipes/{id}/photo</c>) per minute per client address. Each is up to
+    /// 100 KB written to the store in one go, so a hundred at once, as after an import, would take the
+    /// free tier's throughput from everybody.
+    /// </summary>
+    public int PhotosPerMinute { get; set; } = 30;
+
+    /// <summary>Pictures saved per minute per signed-in user, whatever addresses they come from.</summary>
+    public int UserPhotosPerMinute { get; set; } = 30;
+
     /// <summary>Shared links opened (<c>POST /api/shared</c>) per minute per client address.</summary>
     public int SharedPermitsPerMinute { get; set; } = 30;
 
@@ -89,6 +99,9 @@ internal static class RateLimitingSetup
     /// <summary>At most <see cref="RateLimitOptions.UserConcurrentUpdates"/> updates at once per signed-in user.</summary>
     public const string UpdatePolicy = "update";
 
+    /// <summary>Saving pictures: <see cref="RateLimitOptions.PhotosPerMinute"/>, then <see cref="RateLimitOptions.UserPhotosPerMinute"/>.</summary>
+    public const string PhotoPolicy = "photo";
+
     /// <summary>
     /// Opening a shared link: <see cref="RateLimitOptions.SharedPermitsPerMinute"/> per address in the
     /// first limiter, then <see cref="RateLimitOptions.SharedPermitsPerMinuteInTotal"/> for the whole
@@ -111,6 +124,7 @@ internal static class RateLimitingSetup
             .Validate(
                 o => o.PermitsPerMinute > 0 && o.ImportsPerMinute > 0 && o.UserPermitsPerMinute > 0 && o.UserImportsPerMinute > 0
                     && o.UserConcurrentLists > 0 && o.UserConcurrentUpdates > 0
+                    && o.PhotosPerMinute > 0 && o.UserPhotosPerMinute > 0
                     && o.SharedPermitsPerMinute > 0 && o.SharedPermitsPerMinuteInTotal > 0,
                 "RateLimiting budgets must be positive.")
             .ValidateOnStart();
@@ -138,6 +152,7 @@ internal static class RateLimitingSetup
             limiter.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(
                 context => PerClient(context, o => o.PermitsPerMinute));
             limiter.AddPolicy(ImportPolicy, context => PerClient(context, o => o.ImportsPerMinute));
+            limiter.AddPolicy(PhotoPolicy, context => PerClient(context, o => o.PhotosPerMinute));
             limiter.AddPolicy(SharedPolicy, context => PerClient(context, o => o.SharedPermitsPerMinute));
 
             // The list's and the update's caps are per user only, applied after sign-in; named here
@@ -171,8 +186,8 @@ internal static class RateLimitingSetup
     /// <summary>
     /// The per-user limiter. Call after authentication, which sets the user it partitions by.
     /// Its own options instance, so it has its own counters; it must also define
-    /// <see cref="ImportPolicy"/>, <see cref="ListPolicy"/>, <see cref="UpdatePolicy"/> and
-    /// <see cref="SharedPolicy"/> (one budget for everyone, whoever is signed in), because
+    /// <see cref="ImportPolicy"/>, <see cref="ListPolicy"/>, <see cref="UpdatePolicy"/>,
+    /// <see cref="PhotoPolicy"/> and <see cref="SharedPolicy"/> (one budget for everyone, whoever is signed in), because
     /// the limiter middleware throws on an endpoint that names a policy its options lack.
     /// </summary>
     public static WebApplication UseRecipeVaultPerUserRateLimiting(this WebApplication app)
@@ -184,6 +199,7 @@ internal static class RateLimitingSetup
             OnRejected = RejectAsync,
         };
         perUser.AddPolicy(ImportPolicy, context => PerUser(context, o => o.UserImportsPerMinute));
+        perUser.AddPolicy(PhotoPolicy, context => PerUser(context, o => o.UserPhotosPerMinute));
         perUser.AddPolicy(ListPolicy, context => ConcurrentPerUser(context, o => o.UserConcurrentLists));
         perUser.AddPolicy(UpdatePolicy, context => ConcurrentPerUser(context, o => o.UserConcurrentUpdates));
         perUser.AddPolicy(SharedPolicy, context => FixedWindow(context, string.Empty, o => o.SharedPermitsPerMinuteInTotal));

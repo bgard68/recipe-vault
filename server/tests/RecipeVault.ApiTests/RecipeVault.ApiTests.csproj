@@ -29,6 +29,8 @@
     <Compile Include="../RecipeVault.UnitTests/InMemoryIdempotencyStore.cs" Link="InMemoryIdempotencyStore.cs" />
     <Compile Include="../RecipeVault.UnitTests/InMemoryRecipeShareStore.cs" Link="InMemoryRecipeShareStore.cs" />
     <Compile Include="../RecipeVault.UnitTests/InMemoryUserDocumentStore.cs" Link="InMemoryUserDocumentStore.cs" />
+    <Compile Include="../RecipeVault.UnitTests/InMemoryRecipePhotoStore.cs" Link="InMemoryRecipePhotoStore.cs" />
+    <Compile Include="../RecipeVault.UnitTests/TestJpeg.cs" Link="TestJpeg.cs" />
     <Compile Include="../RecipeVault.UnitTests/StoredDocumentFixtures.cs" Link="StoredDocumentFixtures.cs" />
   </ItemGroup>
 

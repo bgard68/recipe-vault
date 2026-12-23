@@ -32,6 +32,8 @@
     <Compile Include="../RecipeVault.UnitTests/RecipeRepositoryContract.cs" Link="RecipeRepositoryContract.cs" />
     <Compile Include="../RecipeVault.UnitTests/PagingAndErasureContract.cs" Link="PagingAndErasureContract.cs" />
     <Compile Include="../RecipeVault.UnitTests/RecipeShareStoreContract.cs" Link="RecipeShareStoreContract.cs" />
+    <Compile Include="../RecipeVault.UnitTests/RecipePhotoStoreContract.cs" Link="RecipePhotoStoreContract.cs" />
+    <Compile Include="../RecipeVault.UnitTests/TestJpeg.cs" Link="TestJpeg.cs" />
     <Compile Include="../RecipeVault.UnitTests/UserDocumentStoreContract.cs" Link="UserDocumentStoreContract.cs" />
     <Compile Include="../RecipeVault.UnitTests/StoredShapeContract.cs" Link="StoredShapeContract.cs" />
     <!-- Documents another version of the app wrote, by hand. -->

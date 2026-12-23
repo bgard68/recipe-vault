@@ -5,6 +5,12 @@ namespace RecipeVault.Domain.Recipes;
 /// React frontend and the stored documents use. Timestamps are ISO-8601 UTC strings with
 /// milliseconds (see <see cref="IsoTimestamp"/>), kept as strings so existing documents round-trip
 /// byte-for-byte and sort correctly as text.
+/// <para>
+/// <see cref="Photo"/> names the user's own picture (<see cref="Photos.JpegPhoto.Hash"/>); null when
+/// there is none. Only saving or removing a picture sets it, never a request body: it is not a field
+/// of <see cref="RecipeInput"/>. It has a default, which the other fields do not, because leaving it
+/// out can only mean no picture.
+/// </para>
 /// </summary>
 public sealed record Recipe(
     string Id,
@@ -25,7 +31,8 @@ public sealed record Recipe(
     string? ImageUrl,
     string? SourceUrl,
     string CreatedAt,
-    string UpdatedAt);
+    string UpdatedAt,
+    string? Photo = null);
 
 /// <summary>One ingredient line. <see cref="Item"/> is required; the rest may be empty.</summary>
 public sealed record Ingredient(string Id, string Amount, string Unit, string Item);

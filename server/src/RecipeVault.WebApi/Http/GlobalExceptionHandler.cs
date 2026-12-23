@@ -9,7 +9,8 @@ namespace RecipeVault.WebApi.Http;
 /// with no message, stack or URL. Expected failures (bad input, missing auth, not found) are 4xx
 /// results returned by the endpoints themselves and never get here. Two exceptions are not
 /// errors: a throttled or unavailable recipe store (<see cref="StoreFailure"/>) is a 429 with
-/// Retry-After or a 503, logged as a warning (as an error when the app got no credential for the
+/// Retry-After or a 503 (with Retry-After only where <see cref="RetryAfterWhenUnavailable"/> says so),
+/// logged as a warning (as an error when the app got no credential for the
 /// store); a request the client abandoned is answered by the framework before this handler (499,
 /// Debug log, no body).
 /// </summary>
@@ -26,7 +27,8 @@ internal static class GlobalExceptionHandler
 
     private static async Task WriteErrorAsync(HttpContext context)
     {
-        var exception = context.Features.Get<IExceptionHandlerFeature>()?.Error;
+        var feature = context.Features.Get<IExceptionHandlerFeature>();
+        var exception = feature?.Error;
         var logger = context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(GlobalExceptionHandler));
 
         // A request the client abandoned never gets here: the framework's exception handler
@@ -80,6 +82,11 @@ internal static class GlobalExceptionHandler
             if (failure.StatusCode == StatusCodes.Status429TooManyRequests)
             {
                 context.Response.Headers.RetryAfter = failure.RetryAfterSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            }
+            else if (failure.StatusCode == StatusCodes.Status503ServiceUnavailable
+                && feature?.Endpoint?.Metadata.GetMetadata<RetryAfterWhenUnavailable>() is { } retry)
+            {
+                context.Response.Headers.RetryAfter = retry.Seconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
             }
 
             await context.Response.WriteAsJsonAsync(new ApiError(failure.Message), context.RequestAborted);

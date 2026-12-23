@@ -1,72 +1,25 @@
-using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 
 namespace RecipeVault.WebApi.Http;
 
 /// <summary>
-/// Reads a JSON request body, refusing it once it passes a size limit. A declared Content-Length
-/// over the limit is refused before anything is read; otherwise reading stops as soon as the limit
-/// is passed, so an oversized body is never buffered or parsed in full. The buffer grows as bytes
-/// arrive, so a request holds memory for what it has sent, not for the limit or for the length it
-/// declared.
+/// Reads a JSON request body, refusing it once it passes a size limit (<see cref="BoundedBodyReader"/>),
+/// so an oversized body is never parsed.
 /// </summary>
 internal static class JsonBodyReader
 {
     public const string InvalidJsonMessage = "Invalid JSON body.";
 
-    /// <summary>The first buffer: enough for an ordinary recipe (a few KB) without growing.</summary>
-    internal const int InitialBufferBytes = 16 * 1024;
+    internal const int InitialBufferBytes = BoundedBodyReader.InitialBufferBytes;
 
-    public static string TooLargeMessage(int maxBytes) => $"Request body is larger than {maxBytes} bytes.";
-
-    public static async Task<JsonBodyResult> ReadAsync(HttpRequest request, int maxBytes, CancellationToken cancellationToken)
-    {
-        if (request.ContentLength > maxBytes)
-        {
-            return JsonBodyResult.Failed(StatusCodes.Status413PayloadTooLarge, TooLargeMessage(maxBytes));
-        }
-
-        // One byte of headroom: reading maxBytes + 1 bytes proves the body is too large.
-        var maxCapacity = maxBytes + 1;
-        var capacity = Math.Min(InitialBufferBytes, maxCapacity);
-        var buffer = ArrayPool<byte>.Shared.Rent(capacity);
-        try
-        {
-            var total = 0;
-            while (true)
-            {
-                if (total == capacity)
-                {
-                    // Full, and total <= maxBytes here, so there is room to grow. Doubling keeps
-                    // the copying in proportion to the body's size.
-                    capacity = Math.Min(capacity * 2, maxCapacity);
-                    var larger = ArrayPool<byte>.Shared.Rent(capacity);
-                    buffer.AsSpan(0, total).CopyTo(larger);
-                    ArrayPool<byte>.Shared.Return(buffer);
-                    buffer = larger;
-                }
-
-                var read = await request.Body.ReadAsync(buffer.AsMemory(total, capacity - total), cancellationToken);
-                if (read == 0)
-                {
-                    break;
-                }
-
-                total += read;
-                if (total > maxBytes)
-                {
-                    return JsonBodyResult.Failed(StatusCodes.Status413PayloadTooLarge, TooLargeMessage(maxBytes));
-                }
-            }
-
-            return Parse(buffer.AsSpan(0, total));
-        }
-        finally
-        {
-            ArrayPool<byte>.Shared.Return(buffer);
-        }
-    }
+    public static Task<JsonBodyResult> ReadAsync(HttpRequest request, int maxBytes, CancellationToken cancellationToken) =>
+        BoundedBodyReader.ReadAsync(
+            request,
+            maxBytes,
+            Parse,
+            () => JsonBodyResult.Failed(StatusCodes.Status413PayloadTooLarge, BoundedBodyReader.TooLargeMessage(maxBytes)),
+            cancellationToken);
 
     private static JsonBodyResult Parse(ReadOnlySpan<byte> utf8)
     {

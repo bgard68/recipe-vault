@@ -34,23 +34,6 @@ public sealed class RecipeDeletionService(RecipeService recipes, RecipeSharingSe
         return result;
     }
 
-    /// <summary>
-    /// Not cancelled with the request: the recipe is already gone, so a caller who hangs up now
-    /// would only leave its records behind. <paramref name="deleted"/>: this request deleted it.
-    /// </summary>
-    private async Task EndSharingAsync(string userId, string id, bool deleted)
-    {
-        try
-        {
-            await sharing.TurnOffAsync(userId, id, CancellationToken.None);
-        }
-        catch (RecipeStoreException error) when (deleted && error.Kind == RecipeStoreFailureKind.Throttled)
-        {
-            // Throttled is a 429, which the web app takes to mean that nothing was deleted
-            // (mayHaveReachedEndpoint in src/api/retryPolicy.ts): it would call the 404 of its next
-            // try somebody else's delete. Unavailable says that the work may be done, and is sent
-            // again just the same, which also finishes the clean-up.
-            throw new RecipeStoreException(RecipeStoreFailureKind.Unavailable, error.RetryAfter, error.ActivityId, error);
-        }
-    }
+    private Task EndSharingAsync(string userId, string id, bool deleted) =>
+        CleanUpAfterDelete.RunAsync(deleted, () => sharing.TurnOffAsync(userId, id, CancellationToken.None));
 }

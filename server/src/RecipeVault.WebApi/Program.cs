@@ -3,6 +3,7 @@ using Azure.Core;
 using Azure.Identity;
 using RecipeVault.Application.Account;
 using RecipeVault.Application.Idempotency;
+using RecipeVault.Application.Photos;
 using RecipeVault.Application.Recipes;
 using RecipeVault.Application.UserDocuments;
 using RecipeVault.Infrastructure;
@@ -24,6 +25,7 @@ builder.Services.AddSingleton<IdempotentRecipeService>();
 builder.Services.AddSingleton<RecipePageService>();
 builder.Services.AddSingleton<UserDataService>();
 builder.Services.AddRecipeVaultSharing();
+builder.Services.AddRecipeVaultPhotos();
 builder.Services.AddSingleton(UserDocumentKinds.MealPlan);
 builder.Services.AddSingleton(UserDocumentKinds.ShoppingList);
 builder.Services.AddSingleton(typeof(UserDocumentService<,>));
@@ -44,7 +46,7 @@ builder.Services.ConfigureHttpJsonOptions(json =>
 
 var app = builder.Build();
 
-// Chooses the stores (recipes, Idempotency-Key records, share links, meal plan and shopping list)
+// Chooses the stores (recipes, Idempotency-Key records, share links, meal plan and shopping list, photos)
 // now rather than on the first request, so a hosted instance without Cosmos DB configured fails to
 // start (AddInfrastructure refuses the local file on App Service) instead of looking healthy until
 // someone saves a recipe. Built through the Application's services, which between them hold every
@@ -52,6 +54,7 @@ var app = builder.Build();
 app.Services.GetRequiredService<IdempotentRecipeService>();
 app.Services.GetRequiredService<RecipePageService>();
 app.Services.GetRequiredService<UserDataService>();
+app.Services.GetRequiredService<RecipePhotoService>();
 
 if (app.Services.GetRequiredService<LocalDevAuthGate>().IsEnabled)
 {
@@ -110,6 +113,7 @@ app.UseAuthorization();
 
 app.MapHealthAndAuthEndpoints();
 app.MapRecipeEndpoints();
+app.MapPhotoEndpoints();
 app.MapSharingEndpoints();
 app.MapAccountEndpoints();
 app.MapKitchenEndpoints();

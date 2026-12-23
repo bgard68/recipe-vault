@@ -368,7 +368,7 @@ public abstract class StoredShapeContract
 
     private static void AssertWhole(Recipe recipe)
     {
-        AssertNoNulls(recipe, nameof(Recipe.ImageUrl), nameof(Recipe.SourceUrl));
+        AssertNoNulls(recipe, nameof(Recipe.ImageUrl), nameof(Recipe.SourceUrl), nameof(Recipe.Photo));
         Assert.InRange(recipe.Servings, RecipeRules.Servings.Min, RecipeRules.Servings.Max);
         Assert.All(recipe.Ingredients, ingredient => AssertNoNulls(ingredient));
     }

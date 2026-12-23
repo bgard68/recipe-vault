@@ -78,31 +78,10 @@ public sealed class CosmosRecipeRepository(Container container, TimeProvider clo
 
     public async Task<VersionedRecipe?> GetForUpdateAsync(string userId, string id, CancellationToken cancellationToken)
     {
-        var stored = await ReadStoredAsync(userId, id, cancellationToken);
-        return stored is { } found
-            ? new VersionedRecipe(found.Recipe.Value, found.ETag) { UnknownBytes = found.Recipe.UnknownBytes }
-            : null;
-    }
-
-    private async Task<(StoredDocument<Recipe> Recipe, string ETag)?> ReadStoredAsync(string userId, string id, CancellationToken cancellationToken)
-    {
-        if (ReservedIds.IsReserved(id))
-        {
-            return null;
-        }
-
-        using var response = await container.ReadItemStreamAsync(id, new PartitionKey(userId), cancellationToken: cancellationToken);
-        if (response.StatusCode == HttpStatusCode.NotFound)
-        {
-            return null;
-        }
-
-        response.EnsureSuccessStatusCode();
-        var recipe = await JsonSerializer.DeserializeAsync<StoredDocument<Recipe>>(response.Content, RecipeJson.Options, cancellationToken)
-            ?? throw new InvalidDataException("Cosmos DB returned an empty recipe document.");
-        var etag = response.Headers.ETag
-            ?? throw new InvalidDataException("Cosmos DB returned a recipe without an ETag.");
-        return (recipe, etag);
+        var stored = await StoredCosmosRecipe.ReadAsync(container, userId, id, cancellationToken);
+        return stored is null
+            ? null
+            : new VersionedRecipe(stored.Document.Value, stored.ETag) { UnknownBytes = stored.Document.UnknownBytes };
     }
 
     public async Task<VersionedRecipe> UpsertAsync(Recipe recipe, CancellationToken cancellationToken)
@@ -123,7 +102,7 @@ public sealed class CosmosRecipeRepository(Container container, TimeProvider clo
     {
         // Read again for the fields this version does not know, which the caller cannot pass on. The
         // ETag ties them to the version that was edited, and If-Match to the one that is replaced.
-        if (await ReadStoredAsync(recipe.UserId, recipe.Id, cancellationToken) is not { } stored)
+        if (await StoredCosmosRecipe.ReadAsync(container, recipe.UserId, recipe.Id, cancellationToken) is not { } stored)
         {
             return ReplaceOutcome.NotFound;
         }
@@ -133,9 +112,7 @@ public sealed class CosmosRecipeRepository(Container container, TimeProvider clo
             return ReplaceOutcome.Conflict;
         }
 
-        var json = JsonSerializer.SerializeToUtf8Bytes(stored.Recipe.WithValue(recipe), RecipeJson.Options);
-        RecipeBatchLimit.EnsureRecipeFits(json.Length);
-        using var body = new MemoryStream(json);
+        using var body = new MemoryStream(stored.ReplacementFor(recipe));
         var options = new ItemRequestOptions { IfMatchEtag = version };
         using var response = await container.ReplaceItemStreamAsync(
             body, recipe.Id, new PartitionKey(recipe.UserId), options, cancellationToken);

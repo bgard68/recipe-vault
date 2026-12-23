@@ -2,7 +2,7 @@
 
 [Back to the main README](../README.md)
 
-**3,538 tests** across eleven suites, run in CI on every change to code, tests or CI's own workflow.
+**3,766 tests** across eleven suites, run in CI on every change to code, tests or CI's own workflow.
 Tests are the specification: a failing test means the code is wrong until shown otherwise, and
 no test is weakened, skipped or moved out of a blocking check without the owner's approval.
 
@@ -10,9 +10,9 @@ no test is weakened, skipped or moved out of a blocking check without the owner'
 
 | Suite | Framework | Tests run | Needs | What it covers |
 | --- | --- | --- | --- | --- |
-| `server/tests/RecipeVault.UnitTests` | xUnit | 735 | nothing | Domain rules, the service layer, sharing, the local file store, keeping what a newer version stored, idempotency, failure mapping, architecture rules, the Cosmos DB indexing policy covering every query |
-| `server/tests/RecipeVault.ApiTests` | xUnit, ASP.NET Core test host | 776 | nothing | Every endpoint over HTTP: auth, Entra tokens, conditional requests, idempotency keys, the meal plan and shopping list, shared links, blocking one of them, choosing what to delete, limits, request bodies, rate limiting, the daily traffic limit, errors, CORS, the start-up store check |
-| `server/tests/RecipeVault.CosmosTests` | xUnit | 183 | Cosmos DB emulator (Docker) | The Cosmos DB store against the real emulator: contract, versions, keeping what a newer version stored, limits, idempotency, sample seeding, the cap's count charge, paging, deleting all of a user's data, the meal plan and shopping list, shared links |
+| `server/tests/RecipeVault.UnitTests` | xUnit | 893 | nothing | Domain rules, the service layer, sharing, the local file store, keeping what a newer version stored, idempotency, failure mapping, architecture rules, the Cosmos DB indexing policy covering every query |
+| `server/tests/RecipeVault.ApiTests` | xUnit, ASP.NET Core test host | 827 | nothing | Every endpoint over HTTP: auth, Entra tokens, conditional requests, idempotency keys, the meal plan and shopping list, shared links, blocking one of them, choosing what to delete, limits, request bodies, rate limiting, the daily traffic limit, errors, CORS, the start-up store check |
+| `server/tests/RecipeVault.CosmosTests` | xUnit | 202 | Cosmos DB emulator (Docker) | The Cosmos DB store against the real emulator: contract, versions, keeping what a newer version stored, limits, idempotency, sample seeding, the cap's count charge, paging, deleting all of a user's data, the meal plan and shopping list, shared links |
 | `test/*.test.mjs` | Node test runner | 1,718 | nothing | Web app: API client, sign-in, staying signed in after a reload, the Back button, retries, timeouts, idempotency keys, import, conflicts, holidays, dragging ingredients, the meal plan, the shopping list, sharing, scaling amounts, hooks, components, accessibility, architecture rules |
 | `e2e/*.spec.ts` | Playwright (Chromium) | 35 | nothing (starts its own API and sites) | The real UI against the real API, end to end, the browser's Back button, and dragging with a mouse and a finger |
 | `scripts/test_deploy_targets.py` | Python unittest | 12 | Python | Which part of the app a push deploys (`scripts/deploy-targets.py`) |
@@ -25,7 +25,7 @@ no test is weakened, skipped or moved out of a blocking check without the owner'
 Counts are the tests each suite ran locally on 2026-12-23, except the Cosmos DB suite: its count is
 taken from the source, not from a local run, and CI runs it (see [In CI](#in-ci)). A test with
 several inputs counts once per input when it runs, but `dotnet test --list-tests` lists some of
-those tests once, so it shows fewer (705 and 766 for the first two).
+those tests once, so it shows fewer (863 and 817 for the first two).
 
 ## Run them
 
@@ -55,6 +55,7 @@ never read as a pass.
 | Idempotency | `IdempotencyKeyTests`, `IdempotentRecipeServiceTests`, `LocalFileIdempotencyTests` |
 | Meal plan and shopping list | `KitchenBuilderTests` (the rules), `InMemoryUserDocumentStoreContractTests`, `LocalFileUserDocumentStoreTests`, `CosmosUserDocumentTests` (which store the app registers, and the reserved ids; no emulator) |
 | Sharing | `RecipeSharingServiceTests`; `RecipeSharingFailureTests` (making, ending, deleting and resetting samples stopped at each store call and repeated, and two requests at once); `TurnOffAllSharingTests` (ending every link: a failure part-way, and links made meanwhile); `InMemoryRecipeShareStoreContractTests`, `LocalFileRecipeShareStoreTests`, `CosmosShareReservedIdTests` (no emulator) |
+| Own pictures | `JpegPhotoTests` (what is accepted, what is left out of it, and hostile files); `RecipePhotoServiceTests` (saving while the recipe changes, the limit of 100, and that a picture goes with its recipe, also on a retry); `InMemoryRecipePhotoStoreContractTests`, `LocalFileRecipePhotoStoreTests`, `CosmosRecipePhotoStoreWithoutEmulatorTests` |
 | Store contract | `InMemoryRecipeRepositoryContractTests`, `LocalFileRecipeRepositoryContractTests` |
 | Local file store | `LocalFileRecipeRepositoryTests`, `LocalFileVersionsAndCountTests` |
 | Cosmos DB failure mapping (no emulator) | `CosmosStoreFailuresTests`, `CosmosBatchExceptionTests`, `CosmosClientOptionsFactoryTests` |
@@ -66,8 +67,8 @@ never read as a pass.
 
 ### API tests (`RecipeVault.ApiTests`)
 
-The whole API runs in-process over HTTP, with an in-memory store (`LocalFileStoreEndpointTests` and
-`LocalFileKitchenTests` use the real local file store).
+The whole API runs in-process over HTTP, with an in-memory store (`LocalFileStoreEndpointTests`,
+`LocalFileKitchenTests` and one test of `PhotoEndpointTests` use the real local file store).
 
 | Area | Classes |
 | --- | --- |
@@ -75,6 +76,7 @@ The whole API runs in-process over HTTP, with an in-memory store (`LocalFileStor
 | Endpoints | `RecipeEndpointTests`, `SampleRecipeEndpointTests`, `LocalFileStoreEndpointTests` |
 | Meal plan and shopping list | `KitchenEndpointTests` (saving only over the version read, limits, one user's documents kept from another), `LocalFileKitchenTests` |
 | Sharing | `SharingEndpointTests` (the same answer for every link that does not work, only the listed fields shown, the token in no log), `SharingSettingsTests` (the report address, the pause and the two rate limits), `BlockedLinksTests` (a link that was taken down, and mistakes in the list), `StopAllSharingEndpointTests` (only the caller's links end, also while sharing is off) |
+| Own pictures | `PhotoEndpointTests` (every refusal, that no request body can set a picture, and that no list or shared link shows one), `PhotoLimitTests` (their own rate limit and daily byte budget) |
 | Deleting data | `DeleteChosenDataTests` (exactly the chosen parts, and nothing without the right confirmation) |
 | Contact email | `ContactEmailTests` (signed-in users only, also while sharing is paused, and never an address that is not valid) |
 | Concurrency | `ConditionalRequestTests`, `ETagsInListTests` |
@@ -100,6 +102,7 @@ CI's log of each batch lists its tests and how many ran.
 | `CosmosPagingAndErasureContractTests` | Paging and delete-all, with the same contract as the other stores |
 | `CosmosUserDocumentTests` | The meal plan and shopping list store, with the same contract as the other stores |
 | `CosmosRecipeShareTests` | Share records and lookups, with the same contract as the other stores, and the lookup's expiry |
+| `CosmosRecipePhotoTests` | Own pictures, with the same contract as the other stores, saves at the same moment, and that no picture is left without its recipe |
 | `CosmosStorageLimitTests` | Whose recipes count towards the size limit, and that only a large save pays for adding up |
 
 Each run creates its own database (`rv-tests-<guid>`) and deletes it afterwards.

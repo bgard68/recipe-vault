@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using RecipeVault.Application.Idempotency;
+using RecipeVault.Application.Photos;
 using RecipeVault.Application.Recipes;
 using RecipeVault.Application.Sharing;
 using RecipeVault.Application.UserDocuments;
@@ -62,6 +63,11 @@ public static class DependencyInjection
         services.AddSingleton<IRecipeShareStore>(sp => RecipesContainer(sp) is { } container
             ? new CosmosRecipeShareStore(container, sp.GetRequiredService<TimeProvider>())
             : new LocalFileRecipeShareStore(LocalStorePath(sp, defaultLocalStorePath), sp.GetRequiredService<TimeProvider>()));
+
+        // The users' own pictures: beside the recipes too, and changed together with them.
+        services.AddSingleton<IRecipePhotoStore>(sp => RecipesContainer(sp) is { } container
+            ? new CosmosRecipePhotoStore(container, sp.GetRequiredService<TimeProvider>())
+            : new LocalFileRecipePhotoStore(LocalStorePath(sp, defaultLocalStorePath), sp.GetRequiredService<IRecipeRepository>()));
 
         // The meal plan and the shopping list too: in the same container, or in another sidecar.
         services.AddSingleton<IUserDocumentStore>(sp => RecipesContainer(sp) is { } container

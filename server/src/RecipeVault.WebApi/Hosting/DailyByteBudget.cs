@@ -8,6 +8,9 @@ internal enum DailyByteKind
     /// <summary>Recipe lists, per signed-in user.</summary>
     Lists,
 
+    /// <summary>The user's own pictures, per signed-in user.</summary>
+    Photos,
+
     /// <summary>Everything else a signed-in user is sent.</summary>
     Other,
 
@@ -53,6 +56,7 @@ internal sealed class DailyByteBudget(
 
     private readonly Lock _gate = new();
     private readonly DailyByteTable _lists = new();
+    private readonly DailyByteTable _photos = new();
     private readonly DailyByteTable _other = new();
     private readonly DailyByteTable _shared = new();
     private readonly DailyByteTable _sharedInTotal = new();
@@ -97,9 +101,9 @@ internal sealed class DailyByteBudget(
                     Charge(budget, HeaderBytesPerAnswer, ranOut);
                 }
             }
-            else if (caller.Kind == DailyByteKind.Lists)
+            else if (caller.Kind is DailyByteKind.Lists or DailyByteKind.Photos)
             {
-                // A refused list tells the user that saving still works; when it does not, say so.
+                // A refused list or picture tells the user that saving still works; when it does not, say so.
                 refusal = RefusalFor(caller with { Kind = DailyByteKind.Other }, limits) ?? refusal;
             }
 
@@ -168,6 +172,10 @@ internal sealed class DailyByteBudget(
         [
             new("recipe lists of one user", _lists, caller.Key, Bytes(limits.UserListsRefuseMegabytes), Bytes(limits.UserListsCutMegabytes)),
         ],
+        DailyByteKind.Photos =>
+        [
+            new("photos of one user", _photos, caller.Key, Bytes(limits.UserPhotosRefuseMegabytes), Bytes(limits.UserPhotosCutMegabytes)),
+        ],
         DailyByteKind.Other =>
         [
             new("other answers to one user", _other, caller.Key, Bytes(limits.UserOtherRefuseMegabytes), Bytes(limits.UserOtherReadsCutMegabytes)),
@@ -187,7 +195,12 @@ internal sealed class DailyByteBudget(
             return new DailyByteRefusal(caller.Kind, ByApp: false);
         }
 
-        var appLimit = caller.Kind == DailyByteKind.Other ? limits.AppRefuseOtherMegabytes : limits.AppRefuseListsAndSharedMegabytes;
+        var appLimit = caller.Kind switch
+        {
+            DailyByteKind.Other => limits.AppRefuseOtherMegabytes,
+            DailyByteKind.Photos => limits.AppRefusePhotosMegabytes,
+            _ => limits.AppRefuseListsAndSharedMegabytes,
+        };
         return _app >= Bytes(appLimit) ? new DailyByteRefusal(caller.Kind, ByApp: true) : null;
     }
 
@@ -205,6 +218,11 @@ internal sealed class DailyByteBudget(
     {
         var before = _app;
         _app += bytes;
+        if (before < Bytes(limits.AppRefusePhotosMegabytes) && _app >= Bytes(limits.AppRefusePhotosMegabytes))
+        {
+            ranOut.Add("whole app, for photos");
+        }
+
         if (before < Bytes(limits.AppRefuseListsAndSharedMegabytes) && _app >= Bytes(limits.AppRefuseListsAndSharedMegabytes))
         {
             ranOut.Add("whole app, for lists and shared links");
@@ -233,6 +251,7 @@ internal sealed class DailyByteBudget(
         _day = today;
         _app = 0;
         _lists.Clear();
+        _photos.Clear();
         _other.Clear();
         _shared.Clear();
         _sharedInTotal.Clear();

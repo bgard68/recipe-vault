@@ -9,6 +9,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Testing;
 using RecipeVault.Application.Idempotency;
+using RecipeVault.Application.Photos;
 using RecipeVault.Application.Recipes;
 using RecipeVault.Application.Sharing;
 using RecipeVault.Application.UserDocuments;
@@ -51,6 +52,7 @@ internal sealed class TestApi : IDisposable
             configuration[key] = value;
         }
 
+        PhotoStore = new InMemoryRecipePhotoStore(Repository);
         _factory = new WebApplicationFactory<Program>().WithWebHostBuilder(host =>
         {
             host.UseEnvironment(environment);
@@ -86,6 +88,10 @@ internal sealed class TestApi : IDisposable
                     // The meal plan and the shopping list.
                     s.RemoveAll<IUserDocumentStore>();
                     s.AddSingleton<IUserDocumentStore>(Documents);
+
+                    // The users' own pictures.
+                    s.RemoveAll<IRecipePhotoStore>();
+                    s.AddSingleton<IRecipePhotoStore>(PhotoStore);
                 }
 
                 // No samples unless a test asks for them, so the list holds only what a test adds.
@@ -110,6 +116,8 @@ internal sealed class TestApi : IDisposable
     public InMemoryRecipeShareStore ShareStore { get; } = new();
 
     public InMemoryUserDocumentStore Documents { get; } = new();
+
+    public InMemoryRecipePhotoStore PhotoStore { get; }
 
     /// <summary>The samples new accounts get; empty unless a test sets them.</summary>
     public TestSampleRecipes Samples { get; } = new();

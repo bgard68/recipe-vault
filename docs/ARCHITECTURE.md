@@ -80,9 +80,11 @@ Clean Architecture, enforced by tests (`LayerDependencyTests`, `ApplicationPortA
 The web project never touches the Cosmos DB SDK, and Infrastructure never touches ASP.NET Core.
 The web project also never uses the Application's store interfaces (`IRecipeRepository`,
 `IIdempotencyStore`, `ISampleRecipeSource`) directly, only its services: `RecipeService`,
-`IdempotentRecipeService`, `RecipePageService` (the paged list), `UserDataService` (delete my data),
-`UserDocumentService` (the meal plan and the shopping list), and `RecipeSharingService`,
-`RecipeDeletionService`, `SampleRestoreService` and `SharedRecipeReader` (sharing). So no endpoint can skip validation, the
+`IdempotentRecipeService`, `RecipePageService` (the paged list),
+`UserDocumentService` (the meal plan and the shopping list), `RecipeSharingService` and
+`SharedRecipeReader` (sharing), `RecipePhotoService` (own pictures), and `RecipeRemovalService`, which is
+the one way for an endpoint to take a recipe away: it runs `RecipeDeletionService`,
+`SampleRestoreService` or `UserDataService` and then removes the pictures. So no endpoint can skip validation, the
 per-user cap, the version checks or the Idempotency-Key protocol. A create and an import run through one flow in both
 `RecipeService` and `IdempotentRecipeService` (`RecipeAddition`), so the two cannot drift apart.
 
@@ -426,6 +428,7 @@ place would lose an unsaved form.
 | DELETE | `/api/recipes/{id}` | Delete; accepts `If-Match` |
 | POST | `/api/recipes/import` | Import up to 100 recipes at once, all or nothing; accepts `Idempotency-Key` |
 | POST | `/api/recipes/samples/restore` | Restore missing samples, or reset them |
+| GET, PUT, DELETE | `/api/recipes/{id}/photo` | The user's [own picture](#pictures-of-a-recipe) of the recipe. GET answers with the JPEG; PUT takes one as the raw body (`image/jpeg`); PUT and DELETE answer with the recipe and its new ETag |
 | GET, PUT | `/api/meal-plan`, `/api/shopping-list` | The user's [meal plan or shopping list](#meal-plan-and-shopping-list); PUT needs `If-Match` |
 | GET | `/api/recipes/{id}/share` | Whether the recipe is [shared](#sharing-a-recipe-by-link); the link itself cannot be read back |
 | POST | `/api/recipes/{id}/share` | Make a new link, which replaces an earlier one; returns its token. 403 while sharing is off, 409 if another request changed the sharing at the same time |
@@ -497,6 +500,31 @@ shopping list; it refuses the new value. The answer has `deletedCount`, the numb
 call deleted, and, when `parts` was sent, `deletedParts`. It is not atomic, and it is safe to repeat:
 a second call answers 0. The samples marker stays, so the samples do not come back on the next list. It shares the import rate limit, per address and per user,
 and logs only the chosen parts, the counts and a trace id (`UserDataService`, `AccountEndpoints`, `CosmosUserDataEraser`).
+
+### Pictures of a recipe
+
+`PUT /api/recipes/{id}/photo` saves the user's own picture. It needs no `If-Match` and no
+`Idempotency-Key`: sending the same picture again changes nothing. Saving and removing change the recipe's
+`photo`, `updatedAt` and ETag. If the recipe is changed by another request meanwhile, the save is tried
+three times, then it is a 409. Removing answers 200 also when there was no picture.
+
+- **What is accepted** (`JpegPhoto.cs`): a baseline or progressive JPEG, grey or colour, of at most 100,000
+  bytes and 960 pixels a side. Another content type is a 415, a file over the size a 413, and anything
+  else wrong a 400. The API checks the structure of the file and decodes no pixels.
+- **What is stored** is a copy with only the parts a decoder needs. The comments, every APPn segment (the
+  place a phone took the picture is in one) and all that follows the end of the picture are left out.
+  Without them, browsers read one component as grey and three as YCbCr, which is what a canvas writes. A
+  file that means something else, RGB or CMYK, is refused, because its colours would change. A colour
+  profile is left out too, so a picture that is not sRGB can look slightly different; one that went
+  through the web app's canvas is sRGB.
+- **Who sees it:** only its owner. A shared link shows neither the picture nor that there is one. A recipe
+  in a list has the `photo` name, never the picture.
+- **When the recipe goes** (deleted, reset as a sample, or with "delete my data"), its picture is removed
+  last. If that fails, the request fails, nobody can open the picture any more, and the same request again
+  removes it, also when the recipe is already gone (`RecipeRemovalService.cs`).
+- A 503 from these routes has `Retry-After: 5`; the other routes' 503 has none.
+- **Rolling back:** an API older than this feature keeps a recipe's `photo`, but leaves the picture stored when the
+  recipe is deleted. So do not roll back behind it.
 
 ## Idempotency
 
@@ -586,11 +614,12 @@ requests and renewals are refused as after a sign-out, but opens no Microsoft si
 ## Cancellation and timeouts
 
 **Server.** Every endpoint passes the request's cancellation token down to Cosmos DB, to body
-reading and to the file store, so a request the client abandons stops work. Three steps
+reading and to the file store, so a request the client abandons stops work. Four steps
 deliberately ignore cancellation, because finishing them is what keeps the data consistent:
 
 - Ending the sharing of a recipe that was just deleted, or of samples that were just reset, so no share
   records are left behind.
+- Removing the picture of such a recipe, so none is left without one.
 - Releasing an idempotency claim after a failed or cancelled save, so the client's retry can
   proceed.
 - Marking a claim completed after the save succeeded, so a hang-up does not leave it pending.
@@ -654,7 +683,7 @@ the recipe was deleted elsewhere, and the user is told.
 | Store says | API returns | Web app does |
 | --- | --- | --- |
 | Throttled (429) | 429 with `Retry-After` (after one SDK retry of at most 5 s) | Waits `Retry-After` and retries; if the server asks for more than 10 s (60 s for an import, the length of the rate-limit window), gives up and shows the error |
-| Timeout or unavailable; also no answer to a call within 20 seconds, a failed lookup of the database's address, or no credential for it | 503 | Retries with capped, jittered backoff, if safe to repeat |
+| Timeout or unavailable; also no answer to a call within 20 seconds, a failed lookup of the database's address, or no credential for it | 503, on the photo routes with `Retry-After: 5` | Retries with capped, jittered backoff, if safe to repeat |
 | Anything else | 500, logged | Shows the error; no retry |
 
 **The 20 seconds** (`CosmosCallLimit.cs`) are there because the web app gives a request 30. Left to itself,
@@ -681,6 +710,10 @@ Opening shared links has two more limits, because it needs no sign-in: 30 a minu
 the total. A burst from many addresses can still use up the total, and then shared links answer 429
 for everyone until the minute is over; the rest of the app is not held to that limit.
 
+Saving pictures has a limit of its own, 30 a minute per address and per user (`RateLimiting:PhotosPerMinute`,
+`UserPhotosPerMinute`), because each writes up to 133 KB to the store at once. These requests, and the ones
+that load a picture, count towards the 120 a minute as well.
+
 One user can also have at most 4 recipe lists (`GET /api/recipes`, paged or not) running at the
 same moment (`RateLimiting:UserConcurrentLists`), because a list without `limit` holds every recipe
 the user has in memory. One more gets the same JSON 429, with `Retry-After: 1`. The web app loads
@@ -704,17 +737,19 @@ app gets there (`DailyByteBudget.cs`):
 | Budget, MB per UTC day | Refuses new requests at | Cuts a running answer at |
 | --- | --- | --- |
 | Recipe lists, per user | 25 | 30 |
+| Own pictures, per user | 25 | 30 |
 | Other answers to a signed-in user, per user | 15 | 20, reads (`GET`) only |
 | Shared links, per address | 3 | 5 |
 | Shared links, in total | 30 | 35 |
-| Whole app | 110 for lists and shared links, 150 for other signed-in answers | 155, all but saves |
+| Whole app | 80 for pictures, 110 for lists and shared links, 150 for other signed-in answers | 155, all but saves |
 
 - A refusal is a JSON 429 with `Retry-After` set to the seconds until midnight UTC. A cut closes the
   connection, so the client sees a failed request, not a short answer; the next one gets the 429.
 - The answer to a save is never cut, because the save would look failed. Reads are, because nothing
   caps how many one user runs at once: a minute's 120 large recipes would otherwise all get in before
   any was counted. The answers to saves already running can still go past the limit.
-- Never refused: health, the auth status, deletes and ending the sharing of a recipe. Everything counts
+- Pictures stop first for the whole app, so that loading them cannot use up the lists' share.
+- Never refused: health, the auth status, deletes (a picture's too) and ending the sharing of a recipe. Everything counts
   towards the app's total, these included.
 - Counted as sent, after compression, plus 400 bytes per answer for headers. TLS and HTTP framing are
   not counted; the gap between 155 and 165 leaves room for them and for saves already running.

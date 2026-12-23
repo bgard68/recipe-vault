@@ -76,7 +76,7 @@ public sealed class JsonContentTypeTests : IDisposable
                 .Where(m => m is "POST" or "PUT" or "PATCH")
                 .Select(m => (Method: m, Url: e.RoutePattern.RawText!.Replace("{id}", "r-1", StringComparison.Ordinal))))
             .ToList();
-        Assert.Equal(8, routes.Count);
+        Assert.Equal(9, routes.Count);
 
         foreach (var (method, url) in routes)
         {

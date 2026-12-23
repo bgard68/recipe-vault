@@ -23,12 +23,21 @@ internal sealed record DailyByteLimit(DailyByteKind Kind);
 /// </summary>
 internal static class DailyByteBudgetSetup
 {
-    /// <summary>Only while saving does work: <see cref="DailyByteBudget.Admit"/> answers with the next two when it does not.</summary>
+    /// <summary>
+    /// This and the three after it only while saving does work: <see cref="DailyByteBudget.Admit"/> answers
+    /// with <see cref="OtherMessage"/> or <see cref="OtherByAppMessage"/> when it does not.
+    /// </summary>
     public const string ListsMessage =
         "You have reached today's limit for loading recipes. It resets at midnight UTC, within 24 hours. You can still save recipes.";
 
     public const string ListsByAppMessage =
         "The app has reached today's limit for loading recipes. It resets at midnight UTC, within 24 hours. You can still save recipes.";
+
+    public const string PhotosMessage =
+        "You have reached today's limit for loading photos. It resets at midnight UTC, within 24 hours. You can still save recipes.";
+
+    public const string PhotosByAppMessage =
+        "The app has reached today's limit for loading photos. It resets at midnight UTC, within 24 hours. You can still save recipes.";
 
     public const string OtherMessage =
         "You have reached today's limit for using the app. It resets at midnight UTC, within 24 hours. You can still delete recipes and stop sharing.";
@@ -143,6 +152,8 @@ internal static class DailyByteBudgetSetup
         { Kind: DailyByteKind.Shared } => SharedMessage,
         { Kind: DailyByteKind.Lists, ByApp: false } => ListsMessage,
         { Kind: DailyByteKind.Lists } => ListsByAppMessage,
+        { Kind: DailyByteKind.Photos, ByApp: false } => PhotosMessage,
+        { Kind: DailyByteKind.Photos } => PhotosByAppMessage,
         { ByApp: false } => OtherMessage,
         _ => OtherByAppMessage,
     };

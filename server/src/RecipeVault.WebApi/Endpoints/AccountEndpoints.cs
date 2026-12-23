@@ -1,4 +1,5 @@
 using RecipeVault.Application.Account;
+using RecipeVault.Application.Photos;
 using RecipeVault.WebApi.Auth;
 using RecipeVault.WebApi.Hosting;
 using RecipeVault.WebApi.Http;
@@ -38,14 +39,14 @@ internal static class AccountEndpoints
 
     /// <summary>
     /// Deletes the parts of the signed-in user's data that <c>?parts=</c> names
-    /// (<see cref="UserDataPartsQuery"/>, <see cref="UserDataService"/>) and answers
+    /// (<see cref="UserDataPartsQuery"/>, <see cref="UserDataService"/>), the pictures with the recipes, and answers
     /// <c>{ "deletedCount": n, "deletedParts": [...] }</c>, n the recipes this call deleted: a repeat
     /// answers 0. Without <c>parts</c> it deletes the recipes only and answers <c>deletedCount</c>
     /// alone, as before there was a choice: a tab still open from then promised its user just that.
     /// </summary>
     private static async Task<IResult> DeleteAllDataAsync(
         HttpContext context,
-        UserDataService userData,
+        RecipeRemovalService recipes,
         ILoggerFactory loggers,
         CancellationToken cancellationToken)
     {
@@ -63,7 +64,7 @@ internal static class AccountEndpoints
             return ApiResults.Error(StatusCodes.Status400BadRequest, UserDataPartsQuery.InvalidMessage);
         }
 
-        var deleted = await userData.DeleteAsync(user.UserId, parts, cancellationToken);
+        var deleted = await recipes.DeleteUserDataAsync(user.UserId, parts, cancellationToken);
 
         // The parts' own names, counts and the server's own trace id only: no user id or other user data.
         loggers.CreateLogger(typeof(AccountEndpoints)).LogInformation(

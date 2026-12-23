@@ -22,7 +22,7 @@ pass the same contract tests. For why Cosmos DB was chosen, see
 | Access | Cosmos DB RBAC (Built-in Data Contributor) for the API's managed identity | `infra/main.bicep` |
 | Client | Cosmos .NET SDK, no ORM | `server/src/RecipeVault.Infrastructure/Cosmos` |
 
-## One container, six kinds of document
+## One container, seven kinds of document
 
 What a user owns lives in one logical partition, keyed by their user id. That lets an import or a
 restore be one transactional batch. The exception is the [lookup of a shared link](#share-lookup),
@@ -35,6 +35,7 @@ erDiagram
     USER ||--o{ IDEMPOTENCY_RECORD : "has, for 24 hours"
     USER ||--o{ USER_DOCUMENT : "has at most one of each kind"
     RECIPE ||--o{ INGREDIENT : contains
+    RECIPE ||--o| PHOTO : "has at most one"
     RECIPE ||--o| SHARE_RECORD : "has while shared"
     SHARE_RECORD ||--o| SHARE_LOOKUP : "names by hash"
 
@@ -46,6 +47,15 @@ erDiagram
         int rating
         bool favorite
         string updatedAt
+        string photo "names the picture"
+    }
+    PHOTO {
+        string id "photo- + SHA-256 of the recipe id"
+        string userId "partition key"
+        string docType "photo"
+        string recipeId
+        string hash "the recipe's photo"
+        string data "the JPEG in base64"
     }
     INGREDIENT {
         string id
@@ -117,6 +127,7 @@ Defined in `server/src/RecipeVault.Domain/Recipes/Recipe.cs`; rules in `RecipeRu
 | `notes` | string | no | Up to 102,400 characters |
 | `imageUrl`, `sourceUrl` | string | no | Absolute `https` only, up to 2,048 characters, both as sent and as stored (percent-encoding can make a link longer); blank clears the link. An `http` or over-long link saved before these rules is kept while it is resent unchanged, and an `http` link still displays. Duplicate and import save new recipes, so the web app leaves an `http` link out of the copy and says how many it left out |
 | `createdAt`, `updatedAt` | string | server-set | ISO-8601 UTC with milliseconds |
+| `photo` | string | server-set | Names the user's [own picture](#photo): 16 lower-case hex characters, left out when there is none. A request body cannot set or clear it; an update keeps it |
 
 **Ingredient:** `id`, `amount`, `unit`, `item`; only `item` is required, each up to 300
 characters.
@@ -186,6 +197,34 @@ saves at the same moment one wins. Rules: `KitchenRules.cs`, `MealPlanBuilder.cs
 - Input that breaks a rule is refused with a 400, not corrected as a recipe's is: the document
   replaces the stored one, so dropping an entry quietly would lose part of it.
 
+### Photo
+
+The user's own picture of a recipe, at most one for each, in the user's partition. The picture is not in
+the recipe, so a list of recipes never reads or sends one.
+
+```json
+{
+  "id": "photo-<SHA-256 of the recipe id>",
+  "userId": "<user id>",
+  "docType": "photo",
+  "recipeId": "<recipe id>",
+  "hash": "0123456789abcdef",
+  "data": "<the JPEG in base64>"
+}
+```
+
+- `hash` is the start of the SHA-256 of the stored JPEG, and the same as the recipe's `photo`. The recipe
+  decides: a picture whose `hash` it does not name is never shown.
+- A picture and its recipe are written in one transactional batch, with `If-Match` on the recipe, so one
+  never changes without the other. The local file store keeps the pictures in `<recipe file>.photos.json`;
+  if it is stopped between the two files, the recipe names a picture that is missing, which reads as none.
+- The JPEG is a cleaned copy, not the file that was sent
+  ([Pictures](ARCHITECTURE.md#pictures-of-a-recipe)).
+- Pictures do not count towards the 20 MB of recipes. They have a limit of their own, at most 100 of
+  100,000 bytes each: about 13 MB in base64.
+- Like the other document kinds, it is only deleted by the app: with its recipe, by a samples reset, and
+  by "delete my data".
+
 ### Share record
 
 One per shared recipe, in the owner's partition. It decides which link works: the one whose hash
@@ -227,7 +266,7 @@ until the link is turned off or replaced, the recipe is deleted, or a samples re
 
 ### Reserved ids
 
-`samples-marker` and anything starting with `idem-`, `userdoc-` or `share-` are refused on every
+`samples-marker` and anything starting with `idem-`, `userdoc-`, `share-` or `photo-` are refused on every
 recipe route, so a user cannot read, overwrite or delete them as recipes.
 
 ## Versions and conflicts
@@ -284,6 +323,9 @@ did before. A path being removed stops being used at once, and a query on it doe
 | One batch (import or restore) | 1,800,000 bytes serialised, under Cosmos DB's 2 MB batch limit | 413 | `RecipeBatchLimit.cs` |
 | One updated recipe | 1,800,000 bytes serialised, under Cosmos DB's 2 MB item limit | 413 | `RecipeBatchLimit.cs` |
 | Request body | 64 KiB to create, 1 MiB to update (so a large imported recipe can still be edited), 1 MiB per import, 1 KiB per restore | 413 | `RecipeEndpoints.cs` |
+| Own picture of a recipe | 100,000 bytes | 413 | `JpegPhoto.cs` |
+| Side of a picture | 960 pixels | 400 | `JpegPhoto.cs` |
+| Own pictures per user | 100; replacing one is always allowed | 422 | `RecipePhotoService.cs` |
 | Recipe lists running at once, per user | 4 (`RateLimiting:UserConcurrentLists`) | 429 | `RateLimitingSetup.cs` |
 | Recipe updates, and meal plan and shopping list saves, running at once, per user | 16 in all (`RateLimiting:UserConcurrentUpdates`) | 429 | `RateLimitingSetup.cs` |
 | Bytes sent per UTC day | per user, per address and for the whole app ([the budgets](ARCHITECTURE.md#daily-byte-budgets)) | 429, `Retry-After` until midnight UTC | `DailyByteBudget.cs` |
@@ -294,8 +336,8 @@ did before. A path being removed stops being used at once, and a query on it doe
 | Meal plan or shopping list request body | 256 KiB | 413 | `KitchenEndpoints.cs` |
 | Request body to open a shared link | 1 KiB | 404, as for a link that does not work | `SharingEndpoints.cs` |
 
-The per-user cap is checked by counting and then writing, without a transaction, so two writes
-racing at the cap can both pass. It bounds storage; it is not an exact quota. The size limit is soft
+The per-user caps (recipes and pictures) are checked by counting and then writing, without a transaction, so two writes
+racing at a cap can both pass. It bounds storage; it is not an exact quota. The size limit is soft
 too, and small recipes can take an account to about twice its value
 ([why](ARCHITECTURE.md#concurrency-and-race-conditions)).
 
@@ -394,7 +436,7 @@ First push:
 
 1. `Recipe.cs`: add `string? Cuisine` as the last parameter, without a C# default, so that nothing compiles
    until `StoredDefaults.cs` has one too: null, which is not stored. `StoredShapeContract` must then list
-   it as optional, like `ImageUrl`.
+   it as optional, like `ImageUrl`. (`Photo` is the one field with a C# default: no request sets it.)
 2. `RecipeRules.cs`: add `MaxCuisineLength`. Add the same number to `RECIPE_LIMITS` in
    `src/utils/pastedLimits.ts`, or `parsePastedRecipe.test.mjs` fails.
 3. `RecipeInput.cs` and `RecipeInputMapper.cs`: read it from the request. `RecipeBuilder.cs`: not sent
