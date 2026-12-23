@@ -169,7 +169,7 @@
   width: 100%;
   min-height: 44px;
   padding: 8px 12px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius-sm);
   background: var(--bg);
   text-align: left;

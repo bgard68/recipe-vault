@@ -1,13 +1,14 @@
 import { ClipboardPaste } from 'lucide-react';
 import { useEffect, useId, useRef } from 'react';
-import { usePasteRecipe, type PasteRecipeOptions } from '../hooks/usePasteRecipe';
+import type { PasteRecipeBox } from '../hooks/usePasteRecipe';
 
 /**
  * The new-recipe form's "Paste a recipe" button and the box it opens. The pasted text and the
- * parser's messages are only ever shown as text. What happens to them is in usePasteRecipe.
+ * parser's messages are only ever shown as text. What happens to them is in usePasteRecipe, which
+ * the form calls, because closing the form asks about text left in the box.
  */
-export function PasteRecipe(props: PasteRecipeOptions) {
-  const { isOpen, open, close, text, changeText, error, filledNotes, fill } = usePasteRecipe(props);
+export function PasteRecipe({ box }: { box: PasteRecipeBox }) {
+  const { isOpen, open, close, text, changeText, error, filledNotes, fill } = box;
   const openButtonRef = useRef<HTMLButtonElement>(null);
   const textRef = useRef<HTMLTextAreaElement>(null);
   const errorRef = useRef<HTMLDivElement>(null);

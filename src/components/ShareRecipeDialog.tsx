@@ -1,10 +1,12 @@
 import { Copy, Link, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useBackdropClose } from '../hooks/useBackdropClose';
 import { useDialogFocus } from '../hooks/useDialogFocus';
 import { useShareLink } from '../hooks/useShareLink';
 import '../share.css';
 import type { Recipe } from '../types/recipe';
 import { reportError } from '../utils/errors';
+import { isFocusLost } from '../utils/focus';
 
 interface ShareRecipeDialogProps {
   recipe: Recipe;
@@ -36,6 +38,10 @@ function ShareDialogPanel({ recipe, onClose }: ShareRecipeDialogProps) {
   const panelRef = useRef<HTMLDivElement>(null);
   useDialogFocus(panelRef);
   const busy = doing !== null;
+  const backdrop = useBackdropClose(() => {
+    // A stray click must not lose a link that cannot be shown again.
+    if (!busy && !link) onClose();
+  });
 
   useEffect(() => {
     if (ended) onClose();
@@ -56,9 +62,7 @@ function ShareDialogPanel({ recipe, onClose }: ShareRecipeDialogProps) {
   // The button just pressed may be gone or disabled now. Without this, focus would be on the page
   // behind the dialog.
   useEffect(() => {
-    const active = document.activeElement;
-    const lost = !active || active === document.body || (active instanceof HTMLButtonElement && active.disabled);
-    if (lost) panelRef.current?.focus();
+    if (isFocusLost()) panelRef.current?.focus();
   }, [busy, status, link, confirming]);
 
   if (ended) return null;
@@ -75,12 +79,9 @@ function ShareDialogPanel({ recipe, onClose }: ShareRecipeDialogProps) {
       aria-modal="true"
       aria-labelledby="share-title"
       aria-describedby="share-facts"
-      onClick={() => {
-        // A stray click must not lose a link that cannot be shown again.
-        if (!busy && !link) onClose();
-      }}
+      {...backdrop}
     >
-      <div ref={panelRef} className="modal-panel modal-small" tabIndex={-1} onClick={(e) => e.stopPropagation()}>
+      <div ref={panelRef} className="modal-panel modal-small" tabIndex={-1}>
         <div className="modal-header">
           <div className="header-badges">
             <Link size={20} className="accent-icon" aria-hidden="true" />

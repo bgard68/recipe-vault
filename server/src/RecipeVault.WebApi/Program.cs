@@ -58,7 +58,10 @@ if (app.Services.GetRequiredService<LocalDevAuthGate>().IsEnabled)
         "Local development sign-in bypass is ON: every request without a bearer token is signed in as the local dev user.");
 }
 
-// First, so it wraps everything below: anything that throws becomes a logged, generic 500.
+// Outside everything, so every response carries the header, the generic 500 below included.
+app.UseRecipeVaultSecurityHeaders();
+
+// Before the rest, so it wraps everything below: anything that throws becomes a logged, generic 500.
 app.UseRecipeVaultExceptionHandler();
 
 // JSON responses compressed when the caller asks (see CompressionSetup, including why BREACH

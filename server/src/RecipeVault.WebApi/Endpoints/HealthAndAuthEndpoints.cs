@@ -12,7 +12,7 @@ namespace RecipeVault.WebApi.Endpoints;
 internal static class HealthAndAuthEndpoints
 {
     /// <summary>
-    /// On <c>/api/health</c>: whether the recipe store has answered since this process started
+    /// On <c>/api/health</c>: whether the recipe store answered when it was last asked
     /// (<see cref="StoreCheckResult"/>): <c>ok</c>, <c>pending</c> or <c>failed</c>, nothing more.
     /// </summary>
     public const string StoreCheckHeader = "X-Store-Check";
@@ -22,15 +22,19 @@ internal static class HealthAndAuthEndpoints
 
     public static IEndpointRouteBuilder MapHealthAndAuthEndpoints(this IEndpointRouteBuilder app)
     {
-        // "ok" and 200 mean the API is up, whatever the store check found: the store check is a
-        // header for the deployment to read, so clients and monitors see what they always did.
-        app.MapGet("/api/health", (HttpContext context, RecipeService recipes, StoreCheckResult storeCheck) =>
+        // Always 200 with the storage while the API is up: the web app takes any other status for
+        // "no API" and would not start signed in, and the availability test (alerts.bicep) checks
+        // the API alone. "ok" is what uptime monitors look for, so it goes while the store check
+        // fails, whether the store stopped answering or was never reached since start-up.
+        app.MapMethods("/api/health", [HttpMethods.Get, HttpMethods.Head], (HttpContext context, RecipeService recipes, StoreCheckResult storeCheck) =>
         {
-            context.Response.Headers[StoreCheckHeader] = storeCheck.Value;
+            // Read once, so that the header and the body of one response cannot disagree.
+            var storeState = storeCheck.Value;
+            context.Response.Headers[StoreCheckHeader] = storeState;
             context.Response.Headers[BuildHeader] = BuildInfo.Commit;
             return Results.Json(new
             {
-                status = "ok",
+                status = storeState == StoreCheckResult.Failed ? "unavailable" : "ok",
                 storage = recipes.StorageBackend,
                 authMode = AuthenticationSetup.EntraIdentityProvider,
                 authenticated = ClientUser.From(context.User).IsAuthenticated,

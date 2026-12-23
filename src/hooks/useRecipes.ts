@@ -15,6 +15,9 @@ interface UseRecipesOptions {
   load?: typeof loadRecipes;
 }
 
+/** What came of refreshRecipes. 'dropped': something else took its place, so nothing is known. */
+export type RefreshOutcome = 'done' | 'failed' | 'dropped';
+
 /**
  * The signed-in user's recipe list: loading it whenever the session changes, and its state.
  * Also owns `versions`, each recipe's entity tag as last read, which the mutation hooks send
@@ -87,6 +90,50 @@ export function useRecipes({
     [abortLoad, captureSession, expireSession, setStorageMode, load, versions]
   );
 
+  const listed = useRef(recipes);
+  /** The ids that were on the list at any time since the last refresh started. */
+  const seenByRefresh = useRef(new Set<string>());
+  useEffect(() => {
+    listed.current = recipes;
+    for (const { id } of recipes) seenByRefresh.current.add(id);
+  }, [recipes]);
+
+  /**
+   * Reads the list again without anything on screen changing meanwhile, and adds the recipes that
+   * another tab or device has added. It only adds: a recipe already listed, or taken off the list
+   * while this ran, stays as this tab has it, so no write in flight is undone. A load that starts,
+   * a delete of all recipes and the end of the session stop it, as they stop any load.
+   */
+  const refreshRecipes = async (): Promise<RefreshOutcome> => {
+    if (!session || inFlight.current) return 'dropped';
+    const controller = new AbortController();
+    inFlight.current = controller;
+    const seen = new Set(listed.current.map(({ id }) => id));
+    seenByRefresh.current = seen;
+    const isSessionCurrent = captureSession();
+    const isCurrent = () => isSessionCurrent() && !controller.signal.aborted;
+    try {
+      const res = await load(session.storage, controller.signal);
+      if (!isCurrent()) return 'dropped';
+      const added = res.recipes.filter(({ id }) => !seen.has(id));
+      versions.recordEach(added, res.etags);
+      setRecipes((prev) => {
+        const ids = new Set(prev.map(({ id }) => id));
+        return [...prev, ...added.filter(({ id }) => !ids.has(id))];
+      });
+      return 'done';
+    } catch (err) {
+      // Stopped, as above: nobody waits for this result, so it is not an error to report.
+      if (controller.signal.aborted && isDomException(err, 'AbortError')) return 'dropped';
+      // A 401 does not end the session here: the user did not ask for this read, and may have
+      // something unsaved. The next request they do make gets the same answer.
+      reportError('Look for new recipes', err);
+      return isCurrent() ? 'failed' : 'dropped';
+    } finally {
+      if (inFlight.current === controller) inFlight.current = null;
+    }
+  };
+
   // Unmount: the list is gone, so is any load for it.
   useEffect(() => abortLoad, [abortLoad]);
 
@@ -122,5 +169,15 @@ export function useRecipes({
     setLoadError(null);
   };
 
-  return { recipes, setRecipes, versions, loading, loadError, fetchUserRecipes, clearRecipes, cancelLoad };
+  return {
+    recipes,
+    setRecipes,
+    versions,
+    loading,
+    loadError,
+    fetchUserRecipes,
+    refreshRecipes,
+    clearRecipes,
+    cancelLoad,
+  };
 }

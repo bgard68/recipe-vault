@@ -17,8 +17,14 @@ const KEY_TARGETS = new Map<string, (index: number, count: number) => number>([
   ['End', (_index, count) => count - 1],
 ]);
 
+interface MoreActionsMenuProps {
+  actions: MenuAction[];
+  /** Shown on the button beside the icon, and then its name too. */
+  text?: string;
+}
+
 /** The "More actions" button and its menu. */
-export function MoreActionsMenu({ actions }: { actions: MenuAction[] }) {
+export function MoreActionsMenu({ actions, text }: MoreActionsMenuProps) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -85,15 +91,16 @@ export function MoreActionsMenu({ actions }: { actions: MenuAction[] }) {
     <div className="more-menu" ref={rootRef} onKeyDown={onKeyDown}>
       <button
         type="button"
-        className="icon-btn"
+        className={text ? 'btn btn-secondary' : 'icon-btn'}
         ref={buttonRef}
-        aria-label="More actions"
-        title="More actions"
+        aria-label={text ? undefined : 'More actions'}
+        title={text ? undefined : 'More actions'}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
       >
         <MoreHorizontal size={18} />
+        {text}
       </button>
       {open && (
         // Focusable, so that a click on its padding or a disabled item leaves focus in the menu,

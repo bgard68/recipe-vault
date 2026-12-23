@@ -39,6 +39,7 @@ export function DirectionsList({ recipeId, recipeServings, steps, notes }: Direc
                 <button
                   type="button"
                   className={`step-row ${isChecked ? 'is-checked' : ''}`}
+                  aria-pressed={isChecked}
                   onClick={() => toggle(index)}
                 >
                   <span className="step-num">

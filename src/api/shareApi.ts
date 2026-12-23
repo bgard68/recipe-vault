@@ -52,21 +52,38 @@ export async function createShare(
   return body.token;
 }
 
-/** Turns sharing off. Resolves only when the server answered 204, which is what says it is off. */
-export async function stopShare(
+/** Turns sharing of one recipe off. */
+export function stopShare(
   recipeId: string,
   options: OwnerOptions,
   deps: AuthenticatedFetchDependencies
 ): Promise<void> {
-  const send = deps.retry?.fetch ?? ((url: string, init: RequestInit) => fetch(url, init));
+  return deleteShares(shareUrl(recipeId), options, deps);
+}
+
+/**
+ * Turns sharing of every recipe off. Safe to repeat. A failure may come after some links have
+ * already stopped: the server ends them one at a time.
+ */
+export function stopAllShares(options: OwnerOptions, deps: AuthenticatedFetchDependencies): Promise<void> {
+  return deleteShares(`${API_BASE_URL}/api/shares`, options, deps);
+}
+
+/** Resolves only when the server answered 204, which is what says that sharing is off. */
+async function deleteShares(
+  url: string,
+  options: OwnerOptions,
+  deps: AuthenticatedFetchDependencies
+): Promise<void> {
+  const send = deps.retry?.fetch ?? ((address: string, init: RequestInit) => fetch(address, init));
   let confirmed = false;
-  await authenticatedFetchJson<unknown>(shareUrl(recipeId), { method: 'DELETE' }, options, {
+  await authenticatedFetchJson<unknown>(url, { method: 'DELETE' }, options, {
     ...deps,
     retry: {
       ...deps.retry,
       // authenticatedFetch reads a JSON body from every success, and a 204 has none.
-      fetch: async (url, init) => {
-        const response = await send(url, init);
+      fetch: async (address, init) => {
+        const response = await send(address, init);
         if (response.status !== 204) return response;
         confirmed = true;
         return new Response('null', { status: 200 });
@@ -206,9 +223,15 @@ export function toSharedRecipe(value: unknown): SharedRecipe | null {
   };
 }
 
-/** The API refused the request before doing anything, so what was true before still is. */
+/**
+ * The API refused the request before doing anything, so what was true before still is. Not when the
+ * retry policy had sent it before: that attempt may have done some of its work, even one answered
+ * 429, because the store can throttle these requests after a link has ended (see shouldRetry). That
+ * is why this asks `retried` and not `earlierAttemptMayHaveApplied`, which leaves a 429 out. The
+ * resend after a 401 does not count as `retried`: a 401 did nothing.
+ */
 export function wasRefused(err: unknown): boolean {
-  return err instanceof ApiError && [400, 401, 403].includes(err.status);
+  return err instanceof ApiError && [400, 401, 403].includes(err.status) && !err.retried;
 }
 
 /**

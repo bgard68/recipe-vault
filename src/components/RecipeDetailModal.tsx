@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useBackdropClose } from '../hooks/useBackdropClose';
 import { useDialogFocus } from '../hooks/useDialogFocus';
 import type { Recipe } from '../types/recipe';
 import { DirectionsList } from './DirectionsList';
@@ -52,6 +53,7 @@ export function RecipeDetailModal({
   const [servings, setServings] = useState(recipe.servings);
   const panelRef = useRef<HTMLDivElement | null>(null);
   useDialogFocus(panelRef);
+  const backdrop = useBackdropClose(onClose);
 
   useEffect(() => {
     setServings(recipe.servings);
@@ -71,14 +73,9 @@ export function RecipeDetailModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="detail-modal-title"
-      onClick={onClose}
+      {...backdrop}
     >
-      <div
-        className="modal-panel modal-large printable-recipe"
-        ref={panelRef}
-        tabIndex={-1}
-        onClick={(e) => e.stopPropagation()}
-      >
+      <div className="modal-panel modal-large printable-recipe" ref={panelRef} tabIndex={-1}>
         <RecipeDetailHeader
           recipe={recipe}
           editDisabled={editDisabled}

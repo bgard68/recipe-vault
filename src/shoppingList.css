@@ -102,11 +102,6 @@
   flex: 1;
 }
 
-.shopping-add input::placeholder {
-  color: var(--text-muted);
-  opacity: 1;
-}
-
 .shopping-add-row .btn {
   flex-shrink: 0;
 }

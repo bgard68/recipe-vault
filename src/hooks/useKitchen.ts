@@ -6,6 +6,7 @@ import { addedMessage, hasIngredients, LIST_NOT_LOADED_MESSAGE, type AddedCount 
 import type { ShoppingAddition } from '../utils/mealPlan';
 import { addRecipesToList } from '../utils/shoppingList';
 import type { AppView } from './useAppView';
+import { EXPIRED_WHILE_EDITING_MESSAGE, useExpiryWhileEditing } from './useExpiryWhileEditing';
 import { useMealPlan } from './useMealPlan';
 import { useShoppingList } from './useShoppingList';
 import { useSignOutWhenSaved } from './useSignOutWhenSaved';
@@ -16,6 +17,8 @@ interface UseKitchenOptions {
   view: AppView;
   /** Null while they are loading or failed to load: a recipe not among them may then still exist. */
   recipes: Recipe[] | null;
+  /** The recipe form is on screen: what is typed in it must outlive a 401 on a document. */
+  formOpen: boolean;
   notify: (message: string) => void;
 }
 
@@ -43,17 +46,24 @@ function useProblemToast(problem: string | null, shownElsewhere: boolean, toast:
  * The meal plan, the shopping list and what the recipe window does with them. Each document is
  * loaded when its view or dialog opens, or something is added to it, and not before.
  */
-export function useKitchen({ auth, view, recipes, notify }: UseKitchenOptions) {
+export function useKitchen({ auth, view, recipes, formOpen, notify }: UseKitchenOptions) {
   const [dialog, setDialog] = useState<KitchenDialog | null>(null);
   const [unreported, setUnreported] = useState<Unreported[]>([]);
   const planShown = view === 'meal-plan' || dialog?.kind === 'plan';
   const listShown = view === 'shopping-list';
-  // A 401 on one document must not end the session while the other one has an unsaved change.
+  // A 401 on one document must not end the session while the other one has an unsaved change, nor
+  // while the recipe form is open.
   const unsaved = useRef(false);
-  const expireSession = () => {
-    if (!unsaved.current) auth.expireSession();
+  const unlessUnsaved = (expire: () => void) => () => {
+    if (!unsaved.current) expire();
   };
-  const documentAuth = { ...auth, expireSession };
+  const expiry = useExpiryWhileEditing({
+    auth: { ...auth, expireSession: unlessUnsaved(auth.expireSession) },
+    formOpen,
+  });
+  // Asked here too: with a change unsaved the 401 is not held at all, because once that change is
+  // saved the sign-in is known to work, and closing the form must not end the session then.
+  const documentAuth = { ...auth, expireSession: unlessUnsaved(expiry.expireSession) };
   const plan = useMealPlan(documentAuth, planShown);
   const list = useShoppingList(documentAuth, listShown);
   useEffect(() => {
@@ -62,11 +72,16 @@ export function useKitchen({ auth, view, recipes, notify }: UseKitchenOptions) {
 
   // The plan dialog shows a load that failed, but not a save.
   const planProblemShown = view === 'meal-plan' || (planShown && plan.status === 'failed');
-  useProblemToast(plan.problem, planProblemShown, () => notify(plan.problem ?? ''));
-  useProblemToast(list.problem, listShown, () =>
+  // Nor the second document that the same expiry stopped: its message would replace the one below.
+  useProblemToast(plan.problem, planProblemShown || expiry.isHeld, () => notify(plan.problem ?? ''));
+  useProblemToast(list.problem, listShown || expiry.isHeld, () =>
     notify(list.status === 'failed' ? LIST_NOT_LOADED_MESSAGE : (list.problem ?? ''))
   );
-  // After the two above, so that its message is the one that stays when both have something to say.
+  // After the two above, so that these messages are the ones that stay when several have something
+  // to say.
+  useEffect(() => {
+    if (expiry.isHeld) notify(EXPIRED_WHILE_EDITING_MESSAGE);
+  }, [expiry.isHeld, notify]);
   const { signOutWhenSaved, noteChange } = useSignOutWhenSaved({ auth, mealPlan: plan, shoppingList: list, notify });
 
   const mealPlan: OwnedDocument<MealPlan> = {
@@ -160,10 +175,13 @@ export function useKitchen({ auth, view, recipes, notify }: UseKitchenOptions) {
     /** An addition is waiting for the list to load. */
     listLoading: unreported.length > 0 && list.status === 'loading',
     signOutWhenSaved,
+    /** Call when the recipe form was saved: the sign-in works, so the session need not end. */
+    forgetExpiry: expiry.forgetExpiry,
     /** For the end of a session. The documents empty themselves. */
     reset: () => {
       setDialog(null);
       setUnreported([]);
+      expiry.forgetExpiry();
     },
   };
 }

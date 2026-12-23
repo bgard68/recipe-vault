@@ -26,7 +26,7 @@ export {
   signInWithEntra,
 } from './authEntra';
 export { enterLocalPreview } from './authLocalPreview';
-export { getCurrentSession } from './authSessionStore';
+export { getCurrentSession, subscribeToSessionUpdates } from './authSessionStore';
 
 /**
  * Starts waking a sleeping API while the user signs in. Its answer is not used: signInWithEntra

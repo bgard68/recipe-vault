@@ -16,9 +16,9 @@ using Xunit;
 namespace RecipeVault.ApiTests;
 
 /// <summary>
-/// The store check at process start and how /api/health reports it: in the X-Store-Check header
-/// only, with the body, the 200 and "ok" as they always were, and with no request ever reading
-/// the store itself. X-Build names the running commit.
+/// The store check at process start and how /api/health reports it: in the X-Store-Check header,
+/// and as "unavailable" instead of "ok" in the body once the check has failed. The 200 and the rest
+/// of the body never change, and no request ever reads the store itself. X-Build names the running commit.
 /// </summary>
 public sealed class StartupStoreCheckTests
 {
@@ -38,15 +38,16 @@ public sealed class StartupStoreCheckTests
             services.AddSingleton(schedule);
         });
 
-    /// <summary>The health response, checked to be the unchanged 200, and its X-Store-Check value.</summary>
+    /// <summary>The X-Store-Check value of the health response, checked to be a 200 whose status agrees with it.</summary>
     private static async Task<string> StoreCheckAsync(TestApi api)
     {
         var response = await api.Client.GetAsync("/api/health");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var body = await response.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal(["status", "storage", "authMode", "authenticated"], body.EnumerateObject().Select(p => p.Name));
-        Assert.Equal("ok", body.GetProperty("status").GetString());
-        return Assert.Single(response.Headers.GetValues("X-Store-Check"));
+        var storeCheck = Assert.Single(response.Headers.GetValues("X-Store-Check"));
+        Assert.Equal(storeCheck == "failed" ? "unavailable" : "ok", body.GetProperty("status").GetString());
+        return storeCheck;
     }
 
     private static async Task<string> FinishedCheckAsync(TestApi api)

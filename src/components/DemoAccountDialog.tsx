@@ -1,5 +1,6 @@
 import { HardDrive, LogIn, Trash2, X } from 'lucide-react';
 import { useEffect, useRef } from 'react';
+import { useBackdropClose } from '../hooks/useBackdropClose';
 import { useDialogFocus } from '../hooks/useDialogFocus';
 
 interface DemoAccountDialogProps {
@@ -14,6 +15,7 @@ interface DemoAccountDialogProps {
 export function DemoAccountDialog({ onClose, onSignIn, onDeleteAllData }: DemoAccountDialogProps) {
   const panelRef = useRef<HTMLDivElement>(null);
   useDialogFocus(panelRef);
+  const backdrop = useBackdropClose(onClose);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -29,14 +31,9 @@ export function DemoAccountDialog({ onClose, onSignIn, onDeleteAllData }: DemoAc
       role="dialog"
       aria-modal="true"
       aria-labelledby="demo-account-title"
-      onClick={onClose}
+      {...backdrop}
     >
-      <div
-        ref={panelRef}
-        className="modal-panel modal-large"
-        tabIndex={-1}
-        onClick={(e) => e.stopPropagation()}
-      >
+      <div ref={panelRef} className="modal-panel modal-large" tabIndex={-1}>
         <div className="modal-header">
           <div className="header-badges">
             <HardDrive size={20} className="accent-icon" />
@@ -64,8 +61,8 @@ export function DemoAccountDialog({ onClose, onSignIn, onDeleteAllData }: DemoAc
             </p>
             <p className="muted-copy">
               A real account starts with its own recipes. To take your demo recipes with you, close
-              this window, press the Export button (the down arrow at the top of the page), then
-              import that file after you sign in.
+              this window, press the Export button at the top of the page (on a phone, it is under
+              More), then import that file after you sign in.
             </p>
             <div>
               <button type="button" className="btn btn-primary" onClick={onSignIn}>

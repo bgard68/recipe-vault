@@ -114,8 +114,8 @@ async function getMsal(): Promise<MsalClient> {
     system: {
       // How long MSAL waits for the pop-up to finish. Its 60-second default covers the whole
       // pop-up, so a first sign-up that waits for an emailed code ran out (timed_out). MSAL 5
-      // cannot see a pop-up being closed, so this is also how long the button stays busy
-      // after the user closes it.
+      // cannot see a pop-up being closed, so this is also how long it waits after the user closes
+      // it. The sign-in screen offers "Start again" meanwhile (see useEntraSignIn.ts).
       popupBridgeTimeout: SIGN_IN_POPUP_TIMEOUT_MS,
     },
   };
@@ -201,20 +201,44 @@ export async function resumeEntraSession(account: AccountInfo, probe: BackendPro
   }
 }
 
+/** Bumped by every sign-in the user starts: only the latest may sign anybody in. */
+let latestSignIn = 0;
+
 /**
  * Signs in with a Microsoft pop-up and returns the session. The page stays loaded, so the
  * tokens MSAL keeps in memory survive. `onWaiting` is called if the API is still waking up
- * after sign-in, so the page can say so.
+ * after sign-in, so the page can say so. `onWindowDone` is called once Microsoft has answered.
+ *
+ * Calling it again replaces the sign-in still waiting for its pop-up, which then rejects. That is
+ * the only way out of a pop-up the user closed, which MSAL cannot see (see getMsal).
  */
-export async function signInWithEntra(onWaiting?: () => void): Promise<AuthSessionState> {
+export async function signInWithEntra(onWaiting?: () => void, onWindowDone?: () => void): Promise<AuthSessionState> {
+  latestSignIn += 1;
+  const thisSignIn = latestSignIn;
+  // Checked after every wait. MSAL's override is not enough: it cancels the wait for the earlier
+  // pop-up, but the end of that wait then clears MSAL's "in progress" mark, which by now is the
+  // newer sign-in's. A third sign-in finds no mark and cancels nothing, so the second pop-up can
+  // still answer, and that account may not be the one the user signs in with last.
+  const assertNotReplaced = () => {
+    if (thisSignIn !== latestSignIn) throw new Error('This sign-in was replaced by a newer one.');
+  };
+
   const pca = await getMsal();
+  assertNotReplaced();
   const result = await pca.loginPopup({
     scopes: getRequestScopes(),
+    // Also takes over from a sign-out whose pop-up was closed, which MSAL would otherwise answer
+    // with "interaction_in_progress" for as long as popupBridgeTimeout. The mark is in this page's
+    // memory, so no other tab is affected.
+    overrideInteractionInProgress: true,
   });
+  assertNotReplaced();
+  onWindowDone?.();
 
   // The recipes live behind the API; as in initializeAuth, wait for it to wake up rather
   // than sign the user in to browser-only storage where their changes would not be saved.
   const probe = await probeUntilAvailable(onWaiting);
+  assertNotReplaced();
   if (!probe.apiAvailable) {
     throw new Error('The recipe service is not responding. Wait a minute, then try again.');
   }
@@ -301,7 +325,7 @@ export async function refreshEntraSession(): Promise<AuthSessionState | null> {
   // getApiBearerToken returns null when MSAL could not get a token. Say so, rather than
   // returning the old session and letting the caller report a refresh that did not happen.
   const token = await getApiBearerToken(true);
-  if (!token) throw new Error('Could not refresh the sign-in token. Try signing in again.');
+  if (!token) throw new Error('Could not renew your sign-in. Try signing in again.');
   return getCurrentSession();
 }
 

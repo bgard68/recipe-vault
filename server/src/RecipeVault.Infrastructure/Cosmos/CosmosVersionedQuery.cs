@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Microsoft.Azure.Cosmos;
 using RecipeVault.Application.Recipes;
@@ -21,8 +22,23 @@ internal static class CosmosVersionedQuery
         string userId,
         CancellationToken cancellationToken)
     {
-        var options = new QueryRequestOptions { PartitionKey = new PartitionKey(userId) };
         var recipes = new List<VersionedRecipe>();
+        await foreach (var recipe in StreamAsync(container, query, userId, cancellationToken))
+        {
+            recipes.Add(recipe);
+        }
+
+        return recipes;
+    }
+
+    /// <summary>As <see cref="RunAsync"/>, reading the next page only when the caller gets to it.</summary>
+    public static async IAsyncEnumerable<VersionedRecipe> StreamAsync(
+        Container container,
+        QueryDefinition query,
+        string userId,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        var options = new QueryRequestOptions { PartitionKey = new PartitionKey(userId) };
         using var iterator = container.GetItemQueryStreamIterator(query, requestOptions: options);
         while (iterator.HasMoreResults)
         {
@@ -34,11 +50,9 @@ internal static class CosmosVersionedQuery
             using var page = await JsonDocument.ParseAsync(response.Content, cancellationToken: cancellationToken);
             foreach (var document in page.RootElement.GetProperty("Documents").EnumerateArray())
             {
-                recipes.Add(Read(document));
+                yield return Read(document);
             }
         }
-
-        return recipes;
     }
 
     /// <summary>One recipe document of a stream query's page, with its <c>_etag</c> as the version.</summary>

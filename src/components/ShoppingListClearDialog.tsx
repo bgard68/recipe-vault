@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { useBackdropClose } from '../hooks/useBackdropClose';
 import { INITIAL_FOCUS_ATTRIBUTE, useDialogFocus } from '../hooks/useDialogFocus';
 
 interface ShoppingListClearDialogProps {
@@ -11,6 +12,7 @@ interface ShoppingListClearDialogProps {
 export function ShoppingListClearDialog({ count, onConfirm, onClose }: ShoppingListClearDialogProps) {
   const panelRef = useRef<HTMLDivElement>(null);
   useDialogFocus(panelRef);
+  const backdrop = useBackdropClose(onClose);
 
   useEffect(() => {
     // On document, as in SaveConflictDialog, so a window listener underneath does not get it too.
@@ -30,9 +32,9 @@ export function ShoppingListClearDialog({ count, onConfirm, onClose }: ShoppingL
       aria-modal="true"
       aria-labelledby="shopping-clear-title"
       aria-describedby="shopping-clear-description"
-      onClick={onClose}
+      {...backdrop}
     >
-      <div ref={panelRef} className="modal-panel modal-small" tabIndex={-1} onClick={(e) => e.stopPropagation()}>
+      <div ref={panelRef} className="modal-panel modal-small" tabIndex={-1}>
         <div className="modal-header">
           <h2 id="shopping-clear-title" className="modal-heading">
             Clear the shopping list?

@@ -8,7 +8,8 @@ name: Deploy API
 # (server/** except the tests and docs, or this file - see scripts/deploy-targets.py). A manual
 # deploy is Actions > CI > Run workflow with deploy = api (or both), which runs the checks first.
 # Right before it deploys, the job fails if a newer commit has already passed CI on main (a
-# re-run of an older run), so older code never replaces newer code (scripts/deploy-guard.py).
+# re-run of an older run), so older code never replaces newer code (scripts/deploy-guard.py), or
+# if the web app runs another .NET version than the build needs (scripts/runtime-guard.py).
 on:
   workflow_call:
     secrets:
@@ -117,6 +118,20 @@ jobs:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      # The web app starts the API with the .NET version in its linuxFxVersion setting, and a build
+      # made for another version cannot start there: the deploy would swap a working API for one
+      # that is down. So compare the two first, and fail with nothing deployed if they differ.
+      # Reading the setting needs Microsoft.Web/sites/config/read, which the deploy identity's
+      # Website Contributor role on this app includes (Microsoft.Web/sites/*). Rule and cases:
+      # scripts/runtime-guard.py, tested by scripts/test_runtime_guard.py in CI's changes job.
+      - name: Refuse a build the web app cannot start
+        run: |
+          set -euo pipefail
+          rg=$(az webapp list --query "[?name=='${APP_NAME}'].resourceGroup | [0]" -o tsv)
+          test -n "$rg" || { echo "::error::Web app '${APP_NAME}' not found for this identity"; exit 1; }
+          linux_fx=$(az webapp config show --name "$APP_NAME" --resource-group "$rg" --query linuxFxVersion -o tsv)
+          python3 -I scripts/runtime-guard.py "$RUNNER_TEMP/publish/RecipeVault.WebApi.runtimeconfig.json" "$linux_fx"
 
       # Uses the azure/login session (no publish profile); works with basic-auth publishing
       # disabled on the app.

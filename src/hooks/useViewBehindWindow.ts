@@ -6,6 +6,8 @@ interface UseViewBehindWindowOptions {
   view: AppView;
   /** The recipe window, the form or a dialog opened from them is on screen. */
   windowOpen: boolean;
+  /** How many recipes the user has: fewer than before means that one was deleted. */
+  recipeCount: number;
   mainRef: RefObject<HTMLElement | null>;
   /** Goes to the recipes without moving focus, which is in the window. */
   resetView: () => void;
@@ -20,27 +22,41 @@ interface UseViewBehindWindowOptions {
  *
  * Returns the `onCreated` of useRecipeMutations.
  */
-export function useViewBehindWindow({ view, windowOpen, mainRef, resetView, showRecipe }: UseViewBehindWindowOptions) {
-  // A save ends long after the render its click came from, so it needs what is on screen then.
-  const latest = useRef({ view, windowOpen });
+export function useViewBehindWindow({
+  view,
+  windowOpen,
+  recipeCount,
+  mainRef,
+  resetView,
+  showRecipe,
+}: UseViewBehindWindowOptions) {
+  // A save ends long after the render its click came from, so it needs the view on screen then.
+  const latestView = useRef(view);
   useEffect(() => {
-    latest.current = { view, windowOpen };
+    latestView.current = view;
   });
 
   const wasOpen = useRef(false);
+  const lastCount = useRef(recipeCount);
   useEffect(() => {
     const closed = wasOpen.current && !windowOpen;
+    // A delete can end after its window was closed: the card that got focus back is then gone too.
+    const removed = !windowOpen && recipeCount < lastCount.current;
     wasOpen.current = windowOpen;
+    lastCount.current = recipeCount;
     // By now the window has returned focus to its opener, if that is still on the page.
-    if (closed && document.activeElement === document.body) mainRef.current?.focus({ preventScroll: true });
-  }, [windowOpen, mainRef]);
+    if ((closed || removed) && document.activeElement === document.body) {
+      mainRef.current?.focus({ preventScroll: true });
+    }
+  }, [windowOpen, recipeCount, mainRef]);
 
   return (recipe: Recipe, isCopy = false): boolean => {
     const filtersCleared = showRecipe(recipe);
-    if (!filtersCleared || latest.current.view === 'recipes') return filtersCleared;
-    // The user copied a recipe opened from another view, or closed the window and went on in one,
-    // perhaps typing: they stay there, and are not told that the recipe is shown.
-    if (isCopy || !latest.current.windowOpen) return false;
+    if (!filtersCleared || latestView.current === 'recipes') return filtersCleared;
+    // The user copied a recipe opened from another view. By now they may have closed its window and
+    // gone on in a view, perhaps typing: they stay there, and are not told that the copy is shown.
+    // Only a copy can end like that: the form cannot be closed while it saves a new recipe.
+    if (isCopy) return false;
     resetView();
     return true;
   };

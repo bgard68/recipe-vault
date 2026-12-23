@@ -81,7 +81,7 @@ export function RecipeDetailIntro({
                 >
                   <Minus size={12} />
                 </button>
-                <strong>{servings}</strong>
+                <strong aria-live="polite">{servings}</strong>
                 <button
                   type="button"
                   className="scaler-btn no-print"

@@ -1,6 +1,7 @@
 import { RotateCcw, X } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import type { SampleRestoreMode } from '../api/sampleRestore';
+import { useBackdropClose } from '../hooks/useBackdropClose';
 import { useDialogFocus } from '../hooks/useDialogFocus';
 import type { RestoreSamplesState } from '../hooks/useRestoreSamples';
 
@@ -39,6 +40,9 @@ export function RestoreSamplesModal({
 }: RestoreSamplesModalProps) {
   const panelRef = useRef<HTMLDivElement>(null);
   useDialogFocus(panelRef);
+  const backdrop = useBackdropClose(() => {
+    if (!busy) onClose();
+  });
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -55,16 +59,9 @@ export function RestoreSamplesModal({
       aria-modal="true"
       aria-labelledby="restore-samples-title"
       aria-describedby="restore-samples-description"
-      onClick={() => {
-        if (!busy) onClose();
-      }}
+      {...backdrop}
     >
-      <div
-        ref={panelRef}
-        className="modal-panel modal-small"
-        tabIndex={-1}
-        onClick={(e) => e.stopPropagation()}
-      >
+      <div ref={panelRef} className="modal-panel modal-small" tabIndex={-1}>
         <div className="modal-header">
           <div className="header-badges">
             <RotateCcw size={20} className="accent-icon" />

@@ -278,6 +278,8 @@ did before. A path being removed stops being used at once, and a query on it doe
 | Limit | Value | Response | Where |
 | --- | --- | --- | --- |
 | Recipes per user | 1,000 | 422 | `RecipeLimit.cs` |
+| Size of a user's recipes together | 20,000,000 bytes (20 MB), counted as the JSON sent to the store, where a letter outside ASCII takes six; checked only when a save holds a recipe over 20,000 bytes, and for an update only if it makes the recipe larger | 422 | `RecipeStorageLimit.cs` |
+| Size checks running at once | 1 per user, 2 for all users together; the rest wait up to 10 seconds | 429, `Retry-After: 5` | `SizeCheckQueue.cs` |
 | Recipes per import request | 100; extra entries are ignored (the web app splits a bigger backup into several requests) | — | `RecipeDrafts.cs` |
 | One batch (import or restore) | 1,800,000 bytes serialised, under Cosmos DB's 2 MB batch limit | 413 | `RecipeBatchLimit.cs` |
 | One updated recipe | 1,800,000 bytes serialised, under Cosmos DB's 2 MB item limit | 413 | `RecipeBatchLimit.cs` |
@@ -292,7 +294,9 @@ did before. A path being removed stops being used at once, and a query on it doe
 | Request body to open a shared link | 1 KiB | 404, as for a link that does not work | `SharingEndpoints.cs` |
 
 The per-user cap is checked by counting and then writing, without a transaction, so two writes
-racing at the cap can both pass. It bounds storage; it is not an exact quota.
+racing at the cap can both pass. It bounds storage; it is not an exact quota. The size limit is soft
+too, and small recipes can take an account to about twice its value
+([why](ARCHITECTURE.md#concurrency-and-race-conditions)).
 
 ## Throttling and failures
 

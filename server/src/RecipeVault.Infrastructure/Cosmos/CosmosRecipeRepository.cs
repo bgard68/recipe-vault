@@ -22,6 +22,7 @@ namespace RecipeVault.Infrastructure.Cosmos;
 /// </summary>
 public sealed class CosmosRecipeRepository(Container container, TimeProvider clock) : IRecipeRepository
 {
+    private readonly SizeCheckQueue _sizeChecks = new(clock);
     private readonly CosmosSampleStore _samples = new(container, clock);
 
     public string Backend => StorageBackends.Cosmos;
@@ -49,6 +50,29 @@ public sealed class CosmosRecipeRepository(Container container, TimeProvider clo
         }
 
         return count;
+    }
+
+    public Task<bool> HoldsMoreThanAsync(string userId, long bytes, IReadOnlySet<string> exceptIds, CancellationToken cancellationToken) =>
+        _sizeChecks.RunAsync(userId, () => AddUpAsync(userId, bytes, exceptIds, cancellationToken), cancellationToken);
+
+    private async Task<bool> AddUpAsync(string userId, long bytes, IReadOnlySet<string> exceptIds, CancellationToken cancellationToken)
+    {
+        // The same documents as the list, one page in memory at a time and in no set order, and no
+        // further than the answer needs. Not a SUM in the database: it would need a stored size on
+        // every document and an index on it.
+        var query = new QueryDefinition("SELECT * FROM c WHERE c.userId = @userId AND NOT IS_DEFINED(c.docType)")
+            .WithParameter("@userId", userId);
+        long held = 0;
+        await foreach (var stored in CosmosVersionedQuery.StreamAsync(container, query, userId, cancellationToken))
+        {
+            held += exceptIds.Contains(stored.Recipe.Id) ? 0 : RecipeStorageLimit.SizeOf(stored.Recipe);
+            if (held > bytes)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public async Task<VersionedRecipe?> GetForUpdateAsync(string userId, string id, CancellationToken cancellationToken)

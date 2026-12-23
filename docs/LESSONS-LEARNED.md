@@ -4,7 +4,8 @@
 
 What went wrong while building RecipeVault (December 2026), how each problem was found, what
 caused it, how it was fixed, and what stops it coming back. Every entry names the commit that
-fixed it and the code, test or gate that now guards it, so each claim can be checked.
+fixed it and the code, test or gate that now guards it, so each claim can be checked. Where an entry
+says "the 22 December sweep", that is the commit that added entries 35 to 51 to this page.
 
 Where the history does not record how a problem was found, the entry says so rather than
 guessing.
@@ -27,6 +28,11 @@ guessing.
 | Deploy failed with `AADSTS700213` | [27](#27-the-deploy-identity-never-matched-githubs-token) |
 | CI ran for a change to a README | [30](#30-ci-ran-for-documentation-changes) |
 | One user's request could run in the next user's account | [34](#34-one-users-request-could-run-as-the-next-user) |
+| A sign-in window the user had given up could still sign somebody in | [35](#35-msals-override-does-not-cancel-every-earlier-sign-in) |
+| Text in the recipe form was lost on Save, reload or an expired sign-in | [36](#36-text-in-the-recipe-form-could-be-lost) |
+| The database was down and the health check said "ok" | [45](#45-a-database-outage-after-start-up-did-not-show) |
+| A test passed while the thing it checks was broken | [49](#49-tests-that-passed-with-the-fault-still-there) |
+| "Nothing has changed" was shown when something had | [51](#51-a-message-said-nothing-had-changed-without-knowing-it) |
 
 ## Security
 
@@ -96,11 +102,11 @@ guessing.
   waking up (`d4803d3`; `src/api/apiWakeup.ts`). Later, the sign-in screen stopped waiting for the
   API: it shows at once, a background health check starts waking the API, and any long wait comes
   after the Microsoft pop-up (`src/api/authApi.ts`).
-- **Prevention:** the `apiWakeup`, `useSession` and `authEntra` tests. `keep-warm.yml` is scheduled to ping the API every 15
-  minutes (re-enabled 21 December 2026, mainly as an outage alert), but GitHub's best-effort
-  schedule has run it hours apart, longer than F1's idle unload, so it does not prevent cold
-  starts (see
-  [setup](setup.md#the-workflows)).
+- **Prevention:** the `apiWakeup`, `useSession` and `authEntra` tests. Since 22 December 2026 an
+  uptime monitor asks for `/api/health` every 5 minutes, well inside F1's idle unload of about 20
+  minutes, so the app stays awake (see [setup](setup.md#8-set-up-the-uptime-monitor)).
+- **What did not work:** `keep-warm.yml`, scheduled every 15 minutes, was meant to do that, but
+  GitHub's best-effort schedule has run it hours apart. It stays on as the backup outage alert.
 
 ### 7. Hosting moved from Functions to App Service F1
 
@@ -145,6 +151,11 @@ guessing.
   412 with the current ETag when the recipe changed (`4bcef3e`, `71912d1`). The web app shows
   a "changed elsewhere" dialog that lets the user reload or overwrite (`affcbc4`).
 - **Prevention:** API tests for 412; `concurrency` and `saveConflictDialog` web tests.
+- **It was still there in the browser-only mode:** the senior reviews of `ed49e2f` (2026-12-22) found
+  that recipes kept in the browser, as in the demo, have no version, and a save wrote back the whole
+  recipe as that tab had read it. Now only the fields the user changed are written, over the recipe as
+  it is stored at that moment, and a recipe deleted in the other tab does not come back
+  (`src/api/recipesLocal.ts`, the 22 December sweep). The `recipesLocalTabs` web test covers it.
 
 ### 11. Duplicate recipes from a retried save
 
@@ -174,6 +185,18 @@ guessing.
   refused with 413, and non-finite numbers treated as missing (`6d1a5ff`). See
   [DATABASE.md](DATABASE.md#limits).
 - **Prevention:** `RecipeLimitTests`, `RecipeLimitEndpointTests`, `RecipeBatchLimitTests`.
+- **The number was limited, the total size was not:** the senior reviews of `ed49e2f` (2026-12-22)
+  worked out that 1,000 recipes of the largest size a request can save are over 1 GB of the free
+  database's 25 GB. A user's recipes together are now limited to 20 MB (`RecipeStorageLimit.cs`, the 22
+  December sweep). Only a save that holds a large recipe adds up the sizes, and at most two such checks
+  run at once, because each holds pages of recipes in memory.
+  `RecipeStorageLimitTests`, `RecipeStorageStoreTests`, `StorageLimitEndpointTests` and
+  `CosmosStorageLimitTests` cover it.
+- **The first queue for those checks let one user block the rest:** it was one line for everybody with
+  no time limit, so one person's large saves could hold up everybody else's. A two-user test in the
+  review of the change found it, before release. Now each user has one check at a time, and a check that
+  has waited 10 seconds is answered 429 with `Retry-After: 5` (`SizeCheckQueue.cs`). A shared queue needs
+  a share per user and a longest wait. `SizeCheckQueueTests` and `SizeCheckQueueEndpointTests` cover it.
 
 ### 13. Photo and source links could not be cleared
 
@@ -421,6 +444,214 @@ guessing.
   worked.
 - **Prevention:** the `sessionOwnership` and `sessionChangeInHooks` web tests.
 
+### 35. MSAL's override does not cancel every earlier sign-in
+
+- **Symptom:** MSAL 5 cannot see that the user closed the sign-in pop-up, so the Sign In button stayed
+  busy for up to five minutes. "Start again" was added for that with MSAL's
+  `overrideInteractionInProgress`, but that alone does not make the last pop-up the only one that
+  counts: after starting again twice, the second one can still sign somebody in.
+- **Found by:** the busy button by the senior reviews of `ed49e2f` (2026-12-22); how the gap in the
+  override was found is not recorded.
+- **Root cause:** the override cancels the wait for the earlier pop-up, but the end of that wait then
+  clears MSAL's "in progress" mark, which by then belongs to the newer sign-in. A third sign-in finds
+  no mark and cancels nothing.
+- **Fix:** `signInWithEntra` (`src/api/authEntra.ts`, the 22 December sweep) numbers each sign-in and
+  refuses every one but the latest, after each wait.
+- **Prevention:** the `signInAgainMsal` web test runs this against the installed MSAL, not a fake client,
+  so an MSAL update that changes it fails there; `signInAgain` covers the screen.
+
+## The 22 December sweep
+
+Entries 36 to 48 were found by the senior reviews of `ed49e2f` on 2026-12-22, and entries 49 to 51 by
+the reviews and the combined test run of the sweep's own changes, before release. All were fixed in the
+22 December sweep.
+
+### 36. Text in the recipe form could be lost
+
+- **Symptom:** lines left in the quick-paste box were dropped by Save; a reload or a closed tab dropped
+  the whole form without asking; and a 401 on something the app read by itself, such as the meal plan,
+  ended the session and closed the form with everything typed in it.
+- **Root cause:** the box kept its text to itself, so the form did not know of it; nothing told the
+  browser about unsaved text; and every 401 ended the session at once, whatever was on screen.
+- **Fix:** the form holds the box's text, so Save includes it and closing asks about it
+  (`useQuickPaste.ts`); the browser asks before leaving while something is unsaved
+  (`useLeaveWarning.ts`); and such a 401 ends the session only when the form closes, unless a save has
+  worked meanwhile (`useExpiryWhileEditing.ts`).
+- **Prevention:** the `recipeFormUnsaved` and `expiryWhileEditing` web tests.
+
+### 37. Keyboard and screen reader users lost their place
+
+- **Symptom:** removing an ingredient or a step left the focus nowhere; a refused link was explained far
+  from its field; the recipe window did not say whether a recipe was a favorite or a step ticked, nor
+  that the servings had changed.
+- **Root cause:** a button that disappears takes the focus with it, and those states were only drawn.
+- **Fix:** focus moves to the next row's remove button, or to Add (`useRemoveRowFocus.ts`); the message is
+  at its field, which gets the focus (`useLinkErrors.ts`, `RecipeLinkField.tsx`); the states are in the
+  buttons' semantics, and new servings are announced.
+- **The first fix had its own fault:** a held Enter key went on to press the Add button that had just got
+  the focus, and added blank rows. The review of the change found it. Buttons that hand the focus on now
+  ignore a held Enter (`ignoreHeldEnter.ts`).
+- **Prevention:** the `recipeFormFocus` and `recipeWindowStates` web tests.
+
+### 38. Things on screen were cut off, faint or untrue
+
+- **Symptom:** on a phone the delete question was cut off and the header was crowded; some text, control
+  outlines and the focus on a checkbox were too faint or invisible; card text was clipped mid-line; and
+  the page said "0 saved recipes" while the recipes were still loading.
+- **Root cause:** one accent colour served as text, fill and outline, although each needs its own
+  contrast; layouts were not checked at 320 pixels; and the count was shown before it was known.
+- **Fix:** separate colours for fills, outlines and text (`src/styles.css`); a question that wraps; a More
+  menu in the phone header (`AppHeader.tsx`); and counts only once they are known (`RecipeToolbar.tsx`).
+- **The first fix had its own fault:** the header spread its buttons over the row, so when New Recipe
+  wrapped at 320 pixels the More button went to the right edge, and its menu, which opens to the right,
+  ran off the screen. The designer's review of the combined app found it. The buttons now stay together
+  at the left (`src/styles.css`), and `narrowScreen.spec.ts` opens the menu.
+- **Prevention:** `colorContrast` computes the ratios from the stylesheets in both themes;
+  `recipeCollectionControls` and `appHeader`; and `e2e/narrowScreen.spec.ts` in a real browser.
+
+### 39. Selecting text closed the window
+
+- **Symptom:** dragging a text selection out of a window and letting go beside it closed the window.
+- **Root cause:** the browser reports that as a click on the backdrop, and any click there closed it.
+- **Fix:** a click whose press began inside the window does not close it (`useBackdropClose.ts`).
+- **Prevention:** the `backdropClose` web test.
+
+### 40. Scaled amounts that nobody can measure
+
+- **Symptom:** half a cup for 16 servings became "0.156 cup" for 5.
+- **Root cause:** the exact number was shown in the unit the recipe was written in.
+- **Fix:** the recipe window shows measures a cook has, says "about" when that is noticeably off, and
+  never shows zero (`cookingAmounts.ts`). The shopping list still adds up the exact amounts.
+- **The first fix had its own fault:** 1 tablespoon scaled to 1 teaspoon was labelled "not scaled",
+  because only the number was compared. The review of the change found it. The unit is compared too
+  (`IngredientChecklist.tsx`).
+- **Prevention:** the `cookingAmounts` web test covers both.
+
+### 41. A recipe from another device was called deleted
+
+- **Symptom:** a recipe added and planned on one device showed as "This recipe was deleted" in the meal
+  plan on another.
+- **Root cause:** a planned recipe that was not on the list counted as deleted, but the list was only as
+  new as the last time it was loaded.
+- **Fix:** the list is read once more before the plan says so (`useMissingRecipes.ts`), without undoing a
+  save or delete made meanwhile (`refreshRecipes` in `useRecipes.ts`).
+- **Prevention:** the `missingRecipes` and `refreshRecipes` web tests.
+
+### 42. The account window was out of date and written for developers
+
+- **Symptom:** the time left on the sign-in did not follow a renewal made by an ordinary request; the text
+  spoke of tokens, partition keys and Microsoft Graph; and a user who wanted all shared links to end had
+  to do it recipe by recipe.
+- **Root cause:** only a renewal made with the window's own button updated the time it shows, and its text
+  described how the app is built.
+- **Fix:** renewals reach the window (`subscribeToSessionUpdates`, `SignInTimeLeft.tsx`); plain words, with
+  "Renew Sign-In" as the button; and Stop All Sharing (`StopAllSharing.tsx`, `DELETE /api/shares`).
+- **Prevention:** the `signInAgain` and `stopAllSharing` web tests; `StopAllSharingEndpointTests` and
+  `TurnOffAllSharingTests`.
+
+### 43. Pasted and imported recipes were misread or badly explained
+
+- **Symptom:** a greeting became the title, a sign-off became a step, and a recipe card's unit and scale
+  buttons became ingredients; a wrong file was answered with "Invalid JSON backup format".
+- **Root cause:** the reader judged each line by itself, and the messages named the format, not what to do.
+- **Fix:** such lines are judged with the lines beside them (`pastedSurroundings.ts`,
+  `pastedCardButtons.ts`), and the import says what is wrong and which file to choose
+  (`importMessage.ts`).
+- **The first fix had its own fault:** the greeting rule also removed real titles, such as "Hello
+  Sunshine". The review of the change found it. A possible greeting is now dropped only when another line
+  can be the title.
+- **Prevention:** `parsePastedRecipeSurroundings` tests each rule both ways: what goes, and the real text
+  most like it, which stays. `importEnds` covers the messages.
+
+### 44. Delete-all did not wait for an import
+
+- **Symptom:** a user who signed out during an import, signed in again and deleted everything could find
+  imported recipes back.
+- **Root cause:** signing out aborts the import in the browser, but the server may already have the
+  request. The abort was taken for the end of the write.
+- **Fix:** such a write keeps counting for as long as a request may take, and delete-all waits for it
+  (`trackAbortableWrite` in `writesInFlight.ts`). That is an estimate: a slower server can still save it.
+- **Prevention:** the `importEnds` web test.
+
+### 45. A database outage after start-up did not show
+
+- **Symptom:** once the API had reached its database, `/api/health` went on saying `ok` whatever happened
+  to it. `HEAD` requests, which some monitors send, were answered 401.
+- **Root cause:** the database was checked only at start-up, the status was a fixed text, and the route
+  took only `GET`, so a `HEAD` fell through to the sign-in rule.
+- **Fix:** the database is asked every 5 minutes, and after four failures in a row the status is
+  `unavailable` until it answers (`StoreOutageWatch.cs`). The route takes `HEAD`.
+- **The first fix had its own gap:** the status stayed `ok` when the database had not been reached since
+  start-up, so a restart in the middle of an outage would have looked like a recovery. With the owner's
+  approval it says `unavailable` then too (`HealthAndAuthEndpoints.cs`).
+- **Prevention:** `StoreOutageWatchTests`, `StartupStoreCheckTests` and `HealthHeadTests`; the
+  [uptime monitor](setup.md#8-set-up-the-uptime-monitor) looks for the word, not only for a 200.
+
+### 46. Two small gaps in the API's defences
+
+- **Symptom:** none seen. The id of the samples marker was refused only when it matched exactly, so one
+  with `#` or `?` after it could have reached the marker through the store's URL; and responses did not
+  carry `X-Content-Type-Options: nosniff`.
+- **Root cause:** the other reserved ids were matched by their start, this one was not; the header had
+  never been set.
+- **Fix:** the marker is matched by its start (`SamplesMarker.cs`), and every response carries the header,
+  errors included (`SecurityHeaders.cs`).
+- **Prevention:** `SamplesMarkerIdTests` and `SecurityHeadersTests`.
+
+### 47. Two faults that no deploy or dependency check would have seen
+
+- **Symptom:** none yet. An API built for another .NET version than the web app runs would have replaced a
+  working API with one that cannot start, and a security advisory in an indirect NuGet package would have
+  gone unnoticed.
+- **Root cause:** the deploy did not compare the versions, and Dependabot does not cover indirect NuGet
+  packages here. `dotnet list package --vulnerable` succeeds whether or not it finds anything.
+- **Fix:** `scripts/runtime-guard.py` refuses such a deploy before anything is replaced
+  (`deploy-api.yml`), and `nuget-audit.yml` checks every package once a week
+  (`scripts/nuget-vulnerabilities.py`). Neither had run on GitHub when this was written.
+- **Prevention:** `scripts/test_runtime_guard.py` and `scripts/test_nuget_vulnerabilities.py`, run by CI.
+  To move to another .NET version, see [setup](setup.md#move-the-api-to-another-net-version).
+
+### 48. Azure set cookies that the privacy page said were not there
+
+- **Symptom:** the live API's responses set two `ARRAffinity` cookies, while `privacy.html` says that
+  RecipeVault keeps no cookies.
+- **Root cause:** App Service turns session affinity on unless the template says otherwise.
+- **Fix:** `clientAffinityEnabled: false` in `infra/main.bicep`. **The live setting is not changed yet:**
+  it changes with the next infrastructure deploy, or by hand.
+- **Prevention:** the template states the setting. No test looks at the live responses.
+
+### 49. Tests that passed with the fault still there
+
+- **Symptom:** a test of the phone layout repeated the stylesheet's own lines, and passed with the layout
+  broken. The DOM used in the web tests gives focus to elements that a browser would not.
+- **Root cause:** that DOM computes no layout and is less strict than a browser, so such a test shows what
+  was written, not what the user gets.
+- **Fix:** the layout is checked in a browser at 320 pixels (`e2e/narrowScreen.spec.ts`), and tests that
+  expect focus on a heading, a question or a list also check its `tabindex`.
+- **Prevention:** each fix is shown to fail its test before it is applied, and anything about layout is
+  tested in a browser.
+
+### 50. Two people fixed the same fault in two places
+
+- **Symptom:** after Clear Filters, one change put the focus on the main area and another on the list of
+  recipes. Each passed its own tests.
+- **Found by:** the first test run with all the changes together, where one of the two tests failed.
+- **Root cause:** the work was divided by file, and this fault showed in two of them.
+- **Fix:** the focus goes to the list that takes the button's place (`RecipeGrid.tsx`).
+- **Prevention:** when work is divided, all the web and API tests run on the combined change before it is
+  committed, as in entry 33.
+
+### 51. A message said nothing had changed without knowing it
+
+- **Symptom:** Stop All Sharing could say "Your links have not changed" after some links had ended.
+- **Root cause:** the message looked only at the last answer. The app sends a request again after a 429 or
+  a 503, and the earlier attempt may have ended some links before it failed. The first correction left out
+  the 429, although the database can be too busy after a link has already ended.
+- **Fix:** Stop All Sharing always says that some links may still work, and the Share dialog treats a
+  refusal as "nothing changed" only if the request was not sent before (`wasRefused` in `shareApi.ts`).
+- **Prevention:** the `stopAllSharing` web test answers a first try with 429 and 503, and the next with 401
+  and 403.
+
 ## What caught what
 
 | Gate | Caught |
@@ -433,9 +664,12 @@ guessing.
 | Azure deployment and sign-in errors | 24, 25, 27 |
 | Infrastructure what-if | 14 |
 | The owner | 30 |
+| Senior reviews of the released code | 35-48, and the later parts of 10 and 12 |
+| Reviews of a change before release | 49, 51, and the faults in the first fixes of 12, 37, 38, 40, 43 and 45 |
+| A test run on the combined change | 33, 50 |
 
 The commits for entries 1-3, 5, 6, 8-13, 15, 26, 28, 29, 31, 32 and 34 do not record how each
-problem was found.
+problem was first found.
 
 ## Rules we follow now
 
@@ -451,6 +685,10 @@ problem was found.
 - Per-user storage, text, batch size and numbers are bounded at the API boundary.
 - Tests are the specification. Only the owner can approve weakening a test or moving it out of
   the blocking checks, and flakiness is measured with a soak before anyone asks.
+- A new test is seen to fail without its fix. Layout is tested in a browser, not by repeating the CSS.
+- A message says that nothing changed only when the app knows it: an earlier attempt may have worked.
+- A rule that leaves text out is tested with the real text most like it, which must stay.
+- Work done in parts is tested together before it is committed.
 - Test logs are kept until they are no longer needed.
 - Every workflow started by a push or pull request has path filters, except the secret scan:
   documentation deploys nothing and runs no build.

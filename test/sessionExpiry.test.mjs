@@ -284,7 +284,7 @@ test('a token refresh still running when the session expires does not sign the p
     let renewed;
     msal.script({ acquireTokenSilent: () => new Promise((resolve) => (renewed = resolve)) });
     click('Account');
-    click('Refresh Token');
+    click('Renew Sign-In');
     await waitFor(() => assert.ok(renewed));
     msal.script({ acquireTokenSilent: answerSilently });
     return renewed;
@@ -337,10 +337,10 @@ test('renewing the token closes nothing and keeps the list and the search', asyn
   // by mistake would otherwise come only after the checks below.
   let renewed;
   msal.script({ acquireTokenSilent: () => new Promise((resolve) => (renewed = resolve)) });
-  click('Refresh Token');
+  click('Renew Sign-In');
   await waitFor(() => assert.ok(renewed));
   await act(async () => renewed(tokenResult(ALICE, 'renewed')));
-  assert.ok(screen.getByText(/Fresh signed token acquired/));
+  assert.ok(screen.getByText('Your sign-in was renewed.'));
   assert.equal(msal.callsTo('acquireTokenSilent').at(-1).request.forceRefresh, true);
   assert.deepEqual(openDialogs(), before);
   assert.ok(button('Soup'));

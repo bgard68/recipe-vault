@@ -150,11 +150,12 @@ export function useDeleteAllData({
   // the delete and bring its recipe back, so the delete is not sent while the app is still
   // waiting on any such write (writesInFlight): the button is disabled with a note, and this
   // returns early as well, so no other caller can skip the wait. The write is waited for, never
-  // aborted: an aborted fetch can still land on the server. A save or duplicate whose session
-  // ended before the same user signed in again is waited for too (trackWrite). This narrows the
-  // race but cannot close it: a write the app gave up on (a timeout, a 409 "still saving", an
-  // import stopped by the end of its session) is not waited for and can still land after the
-  // delete; the recipe then shows up on the next load. Favorite and
+  // aborted: an aborted fetch can still land on the server. A write whose session ended before
+  // the same user signed in again is waited for too (trackWrite); an import is aborted then, so it
+  // is waited for as long as an attempt may take (trackAbortableWrite). This narrows the race but
+  // cannot close it: a write the app gave up on (a timeout, a 409 "still saving") is not waited
+  // for, nor is an aborted import the server takes longer over, and either can still land after
+  // the delete; the recipe then shows up on the next load. Favorite and
   // rating changes are not waited for: they only change a recipe, and one that is gone gets a
   // 404, which removes it from the list and says it was deleted elsewhere.
   //

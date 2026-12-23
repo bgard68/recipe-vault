@@ -138,7 +138,7 @@ test('a load started while delete-all runs is dropped when it succeeds, and so a
   const load = await nextRequest('GET');
   await answer(deletion, json(200, { deletedCount: 1, deletedParts: ['recipes'] }));
   assert.equal(load.signal.aborted, true);
-  assert.ok(screen.getByText('No recipes found'), 'no longer loading');
+  assert.ok(screen.getByText('No recipes yet'), 'no longer loading');
 
   pickBackup();
   assert.notEqual((await nextRequest('POST')).key, failed.key);
@@ -185,7 +185,7 @@ test('delete-all waits for the list to load', async () => {
   await answer(await nextRequest('DELETE'), json(200, { deletedCount: 1, deletedParts: ['recipes'] }));
   // A boolean, not the element: a failing assert on a happy-dom element inspects its whole graph.
   assert.equal(screen.queryByRole('dialog') === null, true);
-  assert.ok(screen.getByText('No recipes found'));
+  assert.ok(screen.getByText('No recipes yet'));
   assert.deepEqual(disabled(), NONE);
 });
 

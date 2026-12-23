@@ -16,6 +16,14 @@ export interface ImportOutcome {
   failure: { error: unknown; chunk: ImportChunk } | null;
 }
 
+const PICK_EXPORTED = 'Choose a file you saved with the Export button.';
+
+/** When the file is not JSON (or was cut off), or is JSON without a list of recipes. */
+export const NOT_A_BACKUP = `Nothing was imported: that file isn't a Recipe Vault backup, or it is damaged. ${PICK_EXPORTED}`;
+
+/** When the file's list is empty, or none of its entries has a title. */
+export const NO_RECIPES_IN_FILE = `Nothing was imported: that file has no recipes with a title. ${PICK_EXPORTED}`;
+
 /** Why an import stopped while its last chunk may still be saved on the server (a 409). */
 export const IMPORT_STILL_SAVING = 'The service is still saving some of them.';
 
@@ -122,6 +130,7 @@ function nextStep({ imported, tooLarge, failure }: ImportOutcome): string | null
 /** The message shown when an import ends, however it ended. */
 export function importMessage(outcome: ImportOutcome): string {
   const { total, imported, tooLarge, failure } = outcome;
+  if (total === 0) return NO_RECIPES_IN_FILE;
   const links = droppedLinksNote(outcome.droppedLinks);
   const left = total - imported;
   if (!failure && left <= 0) return `Imported ${imported} ${plural(imported)}${links}`;

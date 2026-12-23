@@ -82,28 +82,45 @@ export function localCreateRecipe(input: RecipeInput): VersionedRecipe {
   return { recipe, etag: null };
 }
 
-export function localUpdateRecipe(id: string, input: Partial<RecipeInput>, current: Recipe): VersionedRecipe {
+/** The fields of `input` that differ from `seen`. A link left out and an empty one are the same. */
+function changedFields(input: Partial<RecipeInput>, seen: Recipe): Partial<RecipeInput> {
+  const before = new Map<string, unknown>(Object.entries(seen));
+  const text = (value: unknown) => JSON.stringify(value ?? '');
+  return Object.fromEntries(Object.entries(input).filter(([field, value]) => text(value) !== text(before.get(field))));
+}
+
+/**
+ * Changes the recipe as it is stored now, which another tab may have changed since this one read
+ * it. `seen` is this tab's copy: the form sends every field, and only those the user changed are
+ * written, so the other tab's changes to the rest stay. A recipe deleted there throws a 404
+ * ApiError, as the API would.
+ */
+export function localUpdateRecipe(id: string, input: Partial<RecipeInput>, seen: Recipe): VersionedRecipe {
   const userId = currentLocalUserId();
+  const recipes = readLocalRecipes(userId);
+  const stored = recipes.find((r) => r.id === id);
+  if (!stored) throw new ApiError('Recipe not found.', 404);
   const updated: Recipe = {
-    ...current,
-    ...input,
-    id: current.id,
-    userId: current.userId,
+    ...stored,
+    ...changedFields(input, seen),
+    id: stored.id,
+    userId: stored.userId,
     updatedAt: new Date().toISOString(),
   };
   writeLocalRecipes(
     userId,
-    readLocalRecipes(userId).map((r) => (r.id === id ? updated : r))
+    recipes.map((r) => (r.id === id ? updated : r))
   );
   return { recipe: updated, etag: null };
 }
 
+/** A recipe another tab already deleted throws a 404 ApiError, as the API would. */
 export function localDeleteRecipe(id: string): void {
   const userId = currentLocalUserId();
-  writeLocalRecipes(
-    userId,
-    readLocalRecipes(userId).filter((r) => r.id !== id)
-  );
+  const recipes = readLocalRecipes(userId);
+  const kept = recipes.filter((r) => r.id !== id);
+  if (kept.length === recipes.length) throw new ApiError('Recipe not found.', 404);
+  writeLocalRecipes(userId, kept);
 }
 
 export function localImportRecipes(inputs: RecipeInput[]): VersionedRecipes {

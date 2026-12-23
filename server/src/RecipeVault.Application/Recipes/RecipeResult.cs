@@ -22,8 +22,9 @@ public enum RecipeResultStatus
     KeyReused,
 
     /// <summary>
-    /// The write would take the user past <see cref="RecipeService.MaxRecipesPerUser"/> recipes
-    /// (HTTP 422). Nothing was written.
+    /// The write would take the user past <see cref="RecipeService.MaxRecipesPerUser"/> recipes, or
+    /// past <see cref="RecipeStorageLimit.MaxBytesPerUser"/> for all of them together (HTTP 422).
+    /// Nothing was written.
     /// </summary>
     LimitReached,
 }

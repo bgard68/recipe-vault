@@ -19,6 +19,10 @@ public sealed class CosmosFailureTranslatingRecipeRepository(IRecipeRepository i
     public Task<int> CountByUserAsync(string userId, CancellationToken cancellationToken) =>
         CosmosStoreFailures.GuardAsync(() => inner.CountByUserAsync(userId, cancellationToken));
 
+    // Has a default in the interface, which would skip the inner store's own way of doing it.
+    public Task<bool> HoldsMoreThanAsync(string userId, long bytes, IReadOnlySet<string> exceptIds, CancellationToken cancellationToken) =>
+        CosmosStoreFailures.GuardAsync(() => inner.HoldsMoreThanAsync(userId, bytes, exceptIds, cancellationToken));
+
     public Task<VersionedRecipe?> GetForUpdateAsync(string userId, string id, CancellationToken cancellationToken) =>
         CosmosStoreFailures.GuardAsync(() => inner.GetForUpdateAsync(userId, id, cancellationToken));
 

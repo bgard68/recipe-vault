@@ -1,4 +1,5 @@
 import { ChefHat, Plus, RotateCcw } from 'lucide-react';
+import { useEffect, useRef } from 'react';
 import { RecipeCard } from './RecipeCard';
 import type { Recipe } from '../types/recipe';
 
@@ -34,6 +35,19 @@ export function RecipeGrid({
   onOpen,
   onToggleFavorite,
 }: RecipeGridProps) {
+  // The recipes take the place of the Clear Filters button, so they get the focus it had.
+  const listRef = useRef<HTMLElement>(null);
+  const filtersCleared = useRef(false);
+  useEffect(() => {
+    if (!filtersCleared.current) return;
+    filtersCleared.current = false;
+    listRef.current?.focus({ preventScroll: true });
+  }, [recipes]);
+  const clearFilters = () => {
+    filtersCleared.current = true;
+    onClearFilters();
+  };
+
   if (loading) {
     return (
       <div className="recipe-grid">
@@ -61,10 +75,10 @@ export function RecipeGrid({
     return (
       <div className="empty-state">
         <ChefHat size={40} />
-        <h3>No recipes found</h3>
+        <h3>{totalCount === 0 ? 'No recipes yet' : 'No recipes found'}</h3>
         <p>
           {totalCount === 0
-            ? 'Start your collection by adding your first favorite dish.'
+            ? 'Your notebook is empty. Type in your first recipe, or paste one from a website or a note. You can also import a backup or restore the sample recipes from the top of the page (on a phone, under More).'
             : 'Try adjusting your search or clearing your active filters.'}
         </p>
         {totalCount === 0 ? (
@@ -72,7 +86,7 @@ export function RecipeGrid({
             <Plus size={16} /> Add First Recipe
           </button>
         ) : (
-          <button type="button" className="btn btn-secondary" onClick={onClearFilters}>
+          <button type="button" className="btn btn-secondary" onClick={clearFilters}>
             Clear Filters
           </button>
         )}
@@ -81,7 +95,7 @@ export function RecipeGrid({
   }
 
   return (
-    <section className="recipe-grid" aria-label="Recipes">
+    <section ref={listRef} className="recipe-grid" aria-label="Recipes" tabIndex={-1}>
       {recipes.map((recipe) => (
         <RecipeCard
           key={recipe.id}

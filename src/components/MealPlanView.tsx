@@ -1,5 +1,6 @@
 import { CalendarDays, ChevronLeft, ChevronRight, RotateCcw, ShoppingCart } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
+import type { MissingRecipes } from '../hooks/useMissingRecipes';
 import '../mealPlan.css';
 import type { MealPlan, MealPlanEntry, UserDocument } from '../types/kitchen';
 import type { Recipe } from '../types/recipe';
@@ -29,6 +30,8 @@ interface MealPlanViewProps {
    * deleted, nor the user said to have no recipes, only because the list is not here yet.
    */
   recipesReady: boolean;
+  /** Looks for planned recipes that are not in `recipes`. Without it, those are called deleted. */
+  missing?: MissingRecipes;
   onOpenRecipe: (recipe: Recipe) => void;
   /** What came of it is for the caller to say: only the shopping list knows. */
   onAddToShoppingList: (additions: ShoppingAddition[]) => void;
@@ -38,6 +41,8 @@ interface MealPlanViewProps {
 type OpenDialog = { kind: 'add'; date: string } | { kind: 'change'; entry: MealPlanEntry } | { kind: 'shopping' };
 
 type Announcement = { count: number; text: string; entryId?: string };
+
+const ALL_DELETED: MissingRecipes = { stateOf: () => 'deleted', look: () => undefined };
 
 const SHOPPING_BUTTON_ID = 'meal-plan-shopping';
 const THIS_WEEK_BUTTON_ID = 'meal-plan-this-week';
@@ -93,7 +98,14 @@ function useFocusAfterChange(): (ids: string[]) => void {
 }
 
 /** The meal plan, one week at a time. */
-export function MealPlanView({ plan, recipes, recipesReady, onOpenRecipe, onAddToShoppingList }: MealPlanViewProps) {
+export function MealPlanView({
+  plan,
+  recipes,
+  recipesReady,
+  missing = ALL_DELETED,
+  onOpenRecipe,
+  onAddToShoppingList,
+}: MealPlanViewProps) {
   const today = useToday();
   const locale = userLocale();
   const firstDay = firstDayOfWeek(locale);
@@ -159,6 +171,12 @@ export function MealPlanView({ plan, recipes, recipesReady, onOpenRecipe, onAddT
     announce(`"${titleOf(entry)}" was removed from ${dayName(entry.date)}.`);
     focusAfterChange([addButtonId(entry.date)]);
   };
+
+  const missingIds = weekEntries.map((e) => e.recipeId).filter((id) => !recipesById.has(id));
+  useEffect(() => {
+    // After every render, because `look` itself knows what was looked for already.
+    if (recipesReady && plan.status === 'ready') missing.look(missingIds);
+  });
 
   const additions = shoppingAdditions(weekEntries, recipesById);
   const handleShopping = () => {
@@ -255,6 +273,7 @@ export function MealPlanView({ plan, recipes, recipesReady, onOpenRecipe, onAddT
             entries={weekEntries.filter((e) => e.date === date)}
             recipes={recipesById}
             recipesReady={recipesReady}
+            missingState={missing.stateOf}
             onAdd={() => setDialog({ kind: 'add', date })}
             onOpen={onOpenRecipe}
             onChange={(entry) => setDialog({ kind: 'change', entry })}
@@ -290,6 +309,7 @@ export function MealPlanView({ plan, recipes, recipesReady, onOpenRecipe, onAddT
           entries={weekEntries}
           recipes={recipesById}
           recipesReady={recipesReady}
+          missingState={missing.stateOf}
           alreadySent={sentWeeks.has(week[0])}
           onConfirm={handleShopping}
           onClose={closeDialog}

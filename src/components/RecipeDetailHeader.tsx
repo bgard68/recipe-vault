@@ -62,6 +62,7 @@ export function RecipeDetailHeader({
           onClick={() => onToggleFavorite(recipe)}
           title={recipe.favorite ? 'Remove from favorites' : 'Favorite'}
           aria-label="Toggle favorite"
+          aria-pressed={recipe.favorite}
         >
           <Heart size={18} fill={recipe.favorite ? 'currentColor' : 'none'} />
         </button>

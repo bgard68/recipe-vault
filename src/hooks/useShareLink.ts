@@ -2,8 +2,9 @@ import { useEffect, useState } from 'react';
 import { getApiBearerToken } from '../api/authEntra';
 import { captureApiSession } from '../api/authSessionStore';
 import { createShare, getShareState, stopShare, wasOvertaken, wasRefused } from '../api/shareApi';
-import { ApiError, reportError, RequestTimeoutError } from '../utils/errors';
+import { reportError } from '../utils/errors';
 import { buildShareLink } from '../utils/shareLink';
+import { shareProblem } from '../utils/shareProblems';
 import { useSessionRuns } from './useSessionRuns';
 
 const API = { getToken: getApiBearerToken };
@@ -18,26 +19,7 @@ interface ShareState {
   problem: string | null;
 }
 
-/** The API's 403 while its owner has sharing switched off. */
-const SHARING_PAUSED = 'Sharing is turned off for now.';
-/** The same for somebody who has just pressed "Create a link" and would look for a setting. */
-const SHARING_PAUSED_EXPLAINED =
-  'Sharing is not available on this site right now. There is nothing you need to change. Links made earlier do not work either until it is back.';
-
-/** Why a request failed, in plain words. The full error goes to the console. */
-function reason(err: unknown): string {
-  if (err instanceof RequestTimeoutError) return err.message;
-  if (err instanceof TypeError) return 'The recipe service could not be reached. Check your connection.';
-  if (err instanceof ApiError) {
-    if (err.status === 401) return 'Your sign-in has expired. Sign in again.';
-    if (err.status === 403) return err.message === SHARING_PAUSED ? SHARING_PAUSED_EXPLAINED : err.message;
-    if (err.status === 404) return 'The recipe was not found. It may have been deleted.';
-    // The API's own words: another request changed this recipe's sharing at the same time.
-    if (err.status === 409) return err.message;
-    if (err.status === 429) return 'There were too many requests. Wait a minute, then try again.';
-  }
-  return 'Please try again.';
-}
+const reason = (err: unknown) => shareProblem(err, 'The recipe was not found. It may have been deleted.');
 
 /**
  * Sharing one recipe: whether it is on, the link just made, and the actions. Everything belongs to

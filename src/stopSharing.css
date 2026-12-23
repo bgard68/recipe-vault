@@ -1,0 +1,22 @@
+/* "Stop all sharing" in the account window (StopAllSharing). */
+.stop-sharing-question {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* Only a programmatic focus target while its buttons are disabled; they have their own focus styles. */
+.stop-sharing-question:focus {
+  outline: none;
+}
+
+.stop-sharing-facts,
+.stop-sharing-status {
+  margin: 0;
+  font-size: 0.87rem;
+}
+
+/* The status line stays in the page to be announced; while empty it takes no room in the card. */
+.stop-sharing-status:empty {
+  margin-top: -12px;
+}

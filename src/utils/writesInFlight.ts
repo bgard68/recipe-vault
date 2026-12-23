@@ -1,3 +1,6 @@
+import { API_ATTEMPT_TIMEOUT_MS } from '../api/retryPolicy';
+import { isDomException } from './errors';
+
 /** How many writes each user has sent that are still unanswered, whichever session sent them. */
 const unanswered = new Map<string, number>();
 const listeners = new Set<() => void>();
@@ -25,6 +28,32 @@ export async function trackWrite<T>(userId: string | undefined, write: () => Pro
   }
 }
 
+/**
+ * As trackWrite, for a write that is aborted when its session ends (an import). The abort reaches
+ * the caller at once and hides the answer, but the server may already have the request and save it,
+ * so the write keeps counting for the time any attempt is given to answer. That is an estimate: a
+ * server that takes longer can still save it afterwards. An abort while the session is current
+ * means that the app itself is closing, and nobody is left to wait.
+ */
+export async function trackAbortableWrite<T>(
+  userId: string | undefined,
+  isSessionCurrent: () => boolean,
+  write: () => Promise<T>
+): Promise<T> {
+  return await trackWrite(userId, async () => {
+    try {
+      return await write();
+    } catch (err) {
+      if (userId !== undefined && !isSessionCurrent() && isDomException(err, 'AbortError')) {
+        // Counted before trackWrite stops counting it, so there is no moment between the two.
+        countWrite(userId, 1);
+        setTimeout(() => countWrite(userId, -1), API_ATTEMPT_TIMEOUT_MS);
+      }
+      throw err;
+    }
+  });
+}
+
 /** True while a write this user sent, in this session or an earlier one, is unanswered. */
 export const hasUnansweredWrite = (userId: string | undefined): boolean =>
   userId !== undefined && unanswered.has(userId);
@@ -37,9 +66,8 @@ export function subscribeToWrites(listener: () => void): () => void {
 
 /**
  * Every write of the current session that can land a recipe while it runs; delete-all waits until
- * all are false. A write left running by an ended session is not counted here. trackWrite counts a
- * save, a duplicate or a samples restore, but not an import: that is stopped when its session ends,
- * and a request already sent can still land.
+ * all are false. A write left running by an ended session is not counted here: trackWrite counts a
+ * save, a duplicate or a samples restore, and trackAbortableWrite an import.
  */
 export interface WritesInFlight {
   /** A recipe form save (useRecipeMutations). */

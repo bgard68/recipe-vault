@@ -21,6 +21,17 @@ public interface IRecipeRepository
     Task<int> CountByUserAsync(string userId, CancellationToken cancellationToken);
 
     /// <summary>
+    /// True when the user's recipes, leaving out those with an id in <paramref name="exceptIds"/>,
+    /// take more than <paramref name="bytes"/> together (<see cref="RecipeStorageLimit.SizeOf"/>).
+    /// Reads the recipes themselves, so it is for the rare save that needs it. This one lists them
+    /// all at once; a store that can read them in parts should do that instead.
+    /// </summary>
+    async Task<bool> HoldsMoreThanAsync(string userId, long bytes, IReadOnlySet<string> exceptIds, CancellationToken cancellationToken) =>
+        (await ListVersionedByUserAsync(userId, cancellationToken))
+            .Where(stored => !exceptIds.Contains(stored.Recipe.Id))
+            .Sum(stored => RecipeStorageLimit.SizeOf(stored.Recipe)) > bytes;
+
+    /// <summary>
     /// The recipe with its current version, for <see cref="ReplaceAsync"/> and for the ETag of a
     /// read; null when the user has no recipe with that id.
     /// </summary>

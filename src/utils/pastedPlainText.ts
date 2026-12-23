@@ -1,8 +1,9 @@
 import { parsePastedIngredient } from './pastedAmount';
-import { fitsWaiting, isClearInSteps, mayWait, named, nameOf, readLabelled, setValue } from './pastedLabels';
+import { withoutCardButtons } from './pastedCardButtons';
+import { fitsWaiting, isClearInSteps, mayWait, named, nameOf, readLabelled, setValue, type Labelled, type Outcome } from './pastedLabels';
 import { PASTE_LIMITS, RECIPE_LIMITS } from './pastedLimits';
 import { emptyParts, isGroupHeading, isIngredientGroup, type PastedParts } from './pastedParts';
-import { endWithoutSignOff, isCardButtons, isExclaimedTitle, isGreeting } from './pastedSurroundings';
+import { endWithoutSignOff, isExclaimedTitle, isGreeting, isShortTitle, mayBeGreeting } from './pastedSurroundings';
 import { cleanLines } from './pastedText';
 
 // Reads a recipe from text copied off a page, one line at a time, by its headings and labels.
@@ -72,15 +73,17 @@ class PlainTextReader {
   private afterSmallPrint = false;
   /** The paste began as an email does: 'Hi Sam,'. */
   private greeted = false;
+  /** A first line such as 'Hello Sam', which is the title unless another one follows. */
+  private titleOrGreeting = '';
   private readonly introLines: string[] = [];
 
   readLine(line: string): void {
-    if (PAGE_LINES.has(nameOf(line)) || isCardButtons(line)) return;
+    if (PAGE_LINES.has(nameOf(line))) return;
     if (this.pending) {
       const label = this.pending;
       this.pending = undefined;
       const labelled = readHeading(line) ? null : readLabelled(`${label}: ${line}`);
-      if (labelled && fitsWaiting(labelled, this.section) && setValue(this.parts, labelled) === 'used') return;
+      if (labelled && fitsWaiting(labelled, this.section) && this.take(labelled) === 'used') return;
       this.addUnread(label);
     }
     if (COPYRIGHT.test(line)) {
@@ -117,6 +120,7 @@ class PlainTextReader {
     // line, because the title comes after the chat: 'Merry Christmas!', then 'Plum Pie!'.
     const exclaimed = this.parts.title ? -1 : this.introLines.map(isExclaimedTitle).lastIndexOf(true);
     if (exclaimed >= 0) [this.parts.title] = this.introLines.splice(exclaimed, 1);
+    this.parts.title ||= this.titleOrGreeting;
     const sentences = this.introLines.filter((line) => line.length >= 25);
     if (sentences.length === 1) this.parts.description = sentences[0];
     else if (sentences.length > 1) this.parts.storyLeftOut = true;
@@ -143,6 +147,13 @@ class PlainTextReader {
     this.parts.linesSkipped = this.afterSmallPrint || this.ignoredFrom === 'ingredients' || looksLikeRecipe(line);
   }
 
+  /** Keeps a label's value. A title stands above a recipe's labels, so 'Hello Sunshine' there was one. */
+  private take(labelled: Labelled): Outcome {
+    const outcome = setValue(this.parts, labelled);
+    if (outcome === 'used') this.parts.title ||= this.titleOrGreeting;
+    return outcome;
+  }
+
   /**
    * Label lines, such as 'Prep: 10 min | Cook: 20 min | Serves 4'. True when the line is done with.
    * Among the steps that is only when a clear label's value was used, so that no step is lost.
@@ -154,7 +165,7 @@ class PlainTextReader {
     const [first] = labelled;
     if (first) {
       if (inSteps && !labelled.every((one) => one && isClearInSteps(one))) return false;
-      const outcomes = labelled.map((one) => (one ? setValue(this.parts, one) : 'unread'));
+      const outcomes = labelled.map((one) => (one ? this.take(one) : 'unread'));
       if (inSteps) return outcomes.includes('used');
       // 'Total: 500 g' may be an ingredient; 'Cook time: overnight' and 'Yield: 1 loaf' are not.
       return outcomes[0] !== 'unread' || first.label === 'servings' || / time$|^ready in$/.test(first.name);
@@ -230,8 +241,15 @@ class PlainTextReader {
       this.greeted = true;
       return;
     }
+    if (!this.parts.title && !this.titleOrGreeting && mayBeGreeting(text)) {
+      this.titleOrGreeting = text;
+      this.greeted = true;
+      return;
+    }
     // After a greeting, 'Here is the pie you asked about.' is the email's chat, not the title.
     const isChat = this.greeted && /[.!?:,]$/.test(text);
+    // A longer line is the description of the recipe that 'Hello Sunshine' named.
+    if (!this.parts.title && !isChat && !isShortTitle(text)) this.parts.title = this.titleOrGreeting;
     if (this.parts.title || isChat) this.introLines.push(text);
     else this.parts.title = text;
   }
@@ -241,7 +259,7 @@ export function readPlainText(input: string): PastedParts {
   const lines = cleanLines(input);
   const end = endWithoutSignOff(lines, (line) => STEP_WORDS.test(line));
   const reader = new PlainTextReader();
-  for (const line of lines.slice(0, Math.min(end, PASTE_LIMITS.textLines))) reader.readLine(line);
+  for (const line of withoutCardButtons(lines.slice(0, Math.min(end, PASTE_LIMITS.textLines)))) reader.readLine(line);
   const parts = reader.finish();
   parts.cutShort = end > PASTE_LIMITS.textLines;
   return parts;

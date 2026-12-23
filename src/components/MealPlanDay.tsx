@@ -1,5 +1,6 @@
 import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { useId } from 'react';
+import type { MissingState } from '../hooks/useMissingRecipes';
 import type { MealPlanEntry } from '../types/kitchen';
 import type { Recipe } from '../types/recipe';
 import { formatDay } from '../utils/calendarDays';
@@ -17,10 +18,22 @@ interface MealPlanDayProps {
   recipes: Map<string, Recipe>;
   /** False while the recipes are still loading: one that is missing may not be deleted. */
   recipesReady: boolean;
+  /** What is known of a planned recipe that is not in `recipes`. */
+  missingState: (recipeId: string) => MissingState;
   onAdd: () => void;
   onOpen: (recipe: Recipe) => void;
   onChange: (entry: MealPlanEntry) => void;
   onRemove: (entry: MealPlanEntry) => void;
+}
+
+/** Nothing while the recipe is still being looked for, which is mostly over in a moment. */
+function MissingNote({ state }: { state: MissingState }) {
+  if (state === 'looking') return null;
+  return (
+    <span className="meal-entry-deleted">
+      {state === 'deleted' ? 'This recipe was deleted.' : 'This recipe could not be loaded.'}
+    </span>
+  );
 }
 
 /** One day of the week and what is planned for it. */
@@ -31,6 +44,7 @@ export function MealPlanDay({
   entries,
   recipes,
   recipesReady,
+  missingState,
   onAdd,
   onOpen,
   onChange,
@@ -62,7 +76,7 @@ export function MealPlanDay({
                   <span className="meal-entry-title">{title}</span>
                 )}
                 <span className="muted-small">{servingsText(entry.servings)}</span>
-                {!recipe && recipesReady && <span className="meal-entry-deleted">This recipe was deleted.</span>}
+                {!recipe && recipesReady && <MissingNote state={missingState(entry.recipeId)} />}
                 <span className="meal-entry-actions">
                   <button
                     type="button"

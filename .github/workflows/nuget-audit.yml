@@ -1,0 +1,64 @@
+name: NuGet audit
+
+# Looks once a week for known security advisories in every NuGet package the .NET projects use,
+# the indirect ones included, and fails with a list of them. Without it a new advisory on an
+# indirect package goes unnoticed until a build fails on it (restore reports it as NU190x, and
+# warnings are errors): Dependabot watches only the packages the projects name themselves.
+#
+# Schedule and manual only (Actions > NuGet audit > Run workflow): advisories appear without any
+# change here, and a push or pull request already runs the same check in CI's restore. It deploys
+# nothing and signs in to nothing. GitHub emails a failed scheduled run to whoever last changed
+# the cron line, and turns the schedule off after 60 days without repository activity (see
+# docs/setup.md, "The workflows").
+on:
+  schedule:
+    - cron: '23 6 * * 4'   # Thursdays 06:23 UTC; Dependabot and CodeQL run on Mondays
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nuget-audit
+  cancel-in-progress: true
+
+jobs:
+  audit:
+    name: Vulnerable NuGet packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Nothing here pushes; the job token has no use after the clone.
+          persist-credentials: false
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: server/global.json
+
+      # Every project file in git, not the solution: the Cosmos DB tests are not in it, and a new
+      # project is covered without a change here. NuGetAudit is off for the restore only, because
+      # it would stop at the first project with an advisory; the list is the check.
+      - name: List the vulnerable packages of every project
+        run: |
+          set -euo pipefail
+          reports="$RUNNER_TEMP/nuget-audit"
+          mkdir -p "$reports"
+          mapfile -t projects < <(git ls-files 'server/*.csproj')
+          [ "${#projects[@]}" -gt 0 ] || { echo "::error::No .csproj found under server/"; exit 1; }
+          for project in "${projects[@]}"; do
+            echo "$project"
+            report="$reports/$(basename "$project" .csproj).json"
+            dotnet restore "$project" -p:NuGetAudit=false --verbosity quiet
+            # Its errors go into the report, so print that when it fails.
+            dotnet list "$project" package --vulnerable --include-transitive --no-restore \
+              --format json --output-version 1 > "$report" || { cat "$report"; exit 1; }
+          done
+
+      # The command above exits 0 even when it finds something, so this decides. Tested by
+      # scripts/test_nuget_vulnerabilities.py in CI's api job.
+      - name: Fail on any known advisory
+        run: python3 -I scripts/nuget-vulnerabilities.py "$RUNNER_TEMP"/nuget-audit/*.json

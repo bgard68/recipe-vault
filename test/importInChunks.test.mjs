@@ -441,5 +441,7 @@ test('a file that is not JSON, or not a backup, says so', async () => {
     result.current.hook.handleImportFile({ target: { value: 'x', files: [{ text: async () => 'not json' }] } })
   );
   await act(() => pick({ other: 1 }));
-  assert.deepEqual(notes, ['Could not read JSON file', 'Invalid JSON backup format']);
+  const NOT_A_BACKUP =
+    "Nothing was imported: that file isn't a Recipe Vault backup, or it is damaged. Choose a file you saved with the Export button.";
+  assert.deepEqual(notes, [NOT_A_BACKUP, NOT_A_BACKUP]);
 });

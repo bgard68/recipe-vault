@@ -20,6 +20,7 @@ import { useAppView } from './hooks/useAppView';
 import { useDeleteAllData } from './hooks/useDeleteAllData';
 import { useImportExport } from './hooks/useImportExport';
 import { useKitchen } from './hooks/useKitchen';
+import { useMissingRecipes } from './hooks/useMissingRecipes';
 import { useRecipeFilters } from './hooks/useRecipeFilters';
 import { useRecipeForm } from './hooks/useRecipeForm';
 import { useRecipeMutations } from './hooks/useRecipeMutations';
@@ -38,19 +39,37 @@ export function App() {
   const { theme, toggleTheme } = useTheme();
   const auth = useSession({ notify: showToast });
   const { authReady, session, storageMode, captureSession } = auth;
-  const { recipes, setRecipes, versions, loading, loadError, fetchUserRecipes, clearRecipes, cancelLoad } =
-    useRecipes(auth);
+  const recipeList = useRecipes(auth);
+  const { recipes, setRecipes, versions, loading, loadError, fetchUserRecipes, clearRecipes, cancelLoad } = recipeList;
   const filters = useRecipeFilters(recipes);
   const { view, viewName, mainRef, changeView, resetView } = useAppView();
   const recipesReady = !loading && loadError === null;
-  const kitchen = useKitchen({ auth, view, recipes: recipesReady ? recipes : null, notify: showToast });
+  const { showForm, editingRecipe, openForm, closeForm } = useRecipeForm((recipe) => mutations.startEditing(recipe));
+  const kitchen = useKitchen({
+    auth,
+    view,
+    recipes: recipesReady ? recipes : null,
+    formOpen: showForm,
+    notify: showToast,
+  });
+  const missingRecipes = useMissingRecipes({
+    entries: kitchen.mealPlan.value.entries,
+    recipes,
+    shown: view === 'meal-plan',
+    refresh: recipeList.refreshRecipes,
+  });
 
   const [showSecurity, setShowSecurity] = useState(false);
   const [selectedRecipe, setSelectedRecipe] = useState<Recipe | null>(null);
 
-  const { showForm, editingRecipe, openForm, closeForm } = useRecipeForm((recipe) => mutations.startEditing(recipe));
-  const windowOpen = selectedRecipe !== null || showForm || kitchen.dialog !== null;
-  const showCreated = useViewBehindWindow({ view, windowOpen, mainRef, resetView, showRecipe: filters.showRecipe });
+  const showCreated = useViewBehindWindow({
+    view,
+    windowOpen: selectedRecipe !== null || showForm || kitchen.dialog !== null,
+    recipeCount: recipes.length,
+    mainRef,
+    resetView,
+    showRecipe: filters.showRecipe,
+  });
 
   const recipeContext = { storageMode, captureSession, notify: showToast, setRecipes, setSelectedRecipe, versions };
   const mutations = useRecipeMutations({ ...recipeContext, recipes, selectedRecipe, onCreated: showCreated });
@@ -101,8 +120,14 @@ export function App() {
     deleteAll.closeDeleteAll();
     clearRecipes();
     kitchen.reset();
+    missingRecipes.reset();
     resetView();
   });
+
+  const closeSavedForm = () => {
+    kitchen.forgetExpiry();
+    closeForm();
+  };
 
   /** Also leaves the demo: both end on the sign-in screen. useSessionEnd above cleans up. */
   const handleSignOut = () => kitchen.signOutWhenSaved(auth.endSession);
@@ -162,6 +187,7 @@ export function App() {
             <RecipeToolbar
               displayName={session.displayName}
               recipeCount={recipes.length}
+              countsKnown={recipesReady}
               favoriteCount={filters.favoriteCount}
               search={filters.search}
               onSearchChange={filters.setSearch}
@@ -192,6 +218,7 @@ export function App() {
             plan={kitchen.mealPlan}
             recipes={recipes}
             recipesReady={recipesReady}
+            missing={missingRecipes}
             onOpenRecipe={setSelectedRecipe}
             onAddToShoppingList={kitchen.addToShoppingList}
           />
@@ -199,7 +226,7 @@ export function App() {
         {view === 'shopping-list' && <ShoppingListView list={kitchen.shoppingList} notify={showToast} />}
       </main>
 
-      <AppFooter isDemo={auth.isDemo} />
+      <AppFooter isDemo={auth.isDemo} storageMode={storageMode} />
 
       {selectedRecipe && (
         <RecipeDetailModal
@@ -241,7 +268,7 @@ export function App() {
           initial={editingRecipe}
           saving={mutations.saving}
           onCancel={closeForm}
-          onSubmit={(input) => mutations.handleSave(input, editingRecipe, closeForm)}
+          onSubmit={(input) => mutations.handleSave(input, editingRecipe, closeSavedForm)}
         />
       )}
 

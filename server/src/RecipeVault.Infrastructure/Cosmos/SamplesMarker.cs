@@ -15,6 +15,9 @@ internal sealed record SamplesMarker(string Id, string UserId, string DocType, s
 
     public static SamplesMarker For(string userId, string seededAt) => new(MarkerId, userId, MarkerDocType, seededAt);
 
-    /// <summary>True for the marker's id, which no recipe operation may touch.</summary>
-    public static bool IsReserved(string id) => string.Equals(id, MarkerId, StringComparison.Ordinal);
+    /// <summary>
+    /// True for the marker's id, which no recipe operation may touch, whatever follows it: matched by
+    /// its start, as the other reserved ids are (<see cref="ReservedIds"/>).
+    /// </summary>
+    public static bool IsReserved(string id) => id.StartsWith(MarkerId, StringComparison.Ordinal);
 }

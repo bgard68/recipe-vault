@@ -10,6 +10,7 @@ import {
   refreshEntraSession,
   signInWithEntra,
   signOut,
+  subscribeToSessionUpdates,
 } from '../api/authApi';
 import { errorMessage, reportError } from '../utils/errors';
 import type { AuthSessionState, StorageMode } from '../types/recipe';
@@ -25,8 +26,11 @@ interface UseSessionOptions {
 export interface SignInActions {
   /** True when Microsoft Entra sign-in is configured; otherwise only local preview is offered. */
   entraConfigured: boolean;
-  /** Signs in with a Microsoft pop-up; onWaiting is called while the API is still waking up. */
-  signInWithEntra: (onWaiting?: () => void) => Promise<AuthSessionState>;
+  /**
+   * Signs in with a Microsoft pop-up; onWaiting is called while the API is still waking up, and
+   * onWindowDone once Microsoft has answered. A second call replaces the first, which then rejects.
+   */
+  signInWithEntra: (onWaiting?: () => void, onWindowDone?: () => void) => Promise<AuthSessionState>;
   enterLocalPreview: (displayName: string, storage: StorageMode) => AuthSessionState;
   /** True when sign-in failed because its pop-up did not finish in time or was closed. */
   isSignInTimedOut: (err: unknown) => boolean;
@@ -102,6 +106,19 @@ export function useSession({ notify }: UseSessionOptions) {
       active = false;
     };
   }, [changeSession]);
+
+  // MSAL renews the token by itself during a request, and only the API layer knows. Every request
+  // reports the token it used, so an expiry that did not change keeps the same object and renders
+  // nothing. A session that has ended here stays ended.
+  useEffect(
+    () =>
+      subscribeToSessionUpdates(({ userId, tokenExpiresAt }) =>
+        setSession((shown) =>
+          shown?.userId === userId && shown.tokenExpiresAt !== tokenExpiresAt ? { ...shown, tokenExpiresAt } : shown
+        )
+      ),
+    []
+  );
 
   const handleAuthenticated = (nextSession: AuthSessionState) => {
     setAlertMessage(null);

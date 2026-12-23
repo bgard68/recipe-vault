@@ -1,3 +1,5 @@
+using RecipeVault.Domain.Recipes;
+
 namespace RecipeVault.Application.Recipes;
 
 /// <summary>
@@ -17,8 +19,30 @@ public static class RecipeLimit
     public const string LimitReachedMessage =
         "You can keep up to 1,000 recipes. Delete some before adding more.";
 
+    /// <summary>
+    /// Why saving <paramref name="saving"/>, of which <paramref name="adding"/> are new to the user,
+    /// is refused: past this cap, or past the one on their total size
+    /// (<see cref="RecipeStorageLimit"/>). Null when it is not.
+    /// </summary>
+    public static async Task<string?> RefusalAsync(
+        IRecipeRepository repository,
+        string userId,
+        IReadOnlyList<Recipe> saving,
+        int adding,
+        CancellationToken cancellationToken)
+    {
+        if (await WouldExceedAsync(repository, userId, adding, cancellationToken))
+        {
+            return LimitReachedMessage;
+        }
+
+        return await RecipeStorageLimit.WouldExceedAsync(repository, userId, saving, cancellationToken)
+            ? RecipeStorageLimit.LimitReachedMessage
+            : null;
+    }
+
     /// <summary>True when adding <paramref name="adding"/> new recipes would take the user past the cap.</summary>
-    public static async Task<bool> WouldExceedAsync(
+    private static async Task<bool> WouldExceedAsync(
         IRecipeRepository repository,
         string userId,
         int adding,

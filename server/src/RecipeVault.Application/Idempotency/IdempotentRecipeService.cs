@@ -107,9 +107,9 @@ public sealed class IdempotentRecipeService(IRecipeRepository repository, IIdemp
 
         var ids = toSave.Select(r => r.Id).ToList();
         var write = await WriteAsync(claim, toSave, cancellationToken);
-        if (write.LimitReached)
+        if (write.Refusal is { } refusal)
         {
-            return new(RecipeResult<T>.LimitReached(RecipeLimit.LimitReachedMessage), Replayed: false);
+            return new(RecipeResult<T>.LimitReached(refusal), Replayed: false);
         }
 
         // The recipes are saved from here on, so a store too busy to complete the record does not
@@ -132,9 +132,9 @@ public sealed class IdempotentRecipeService(IRecipeRepository repository, IIdemp
     /// waiting out the in-progress window; the failure itself propagates unchanged. If the save did
     /// commit before failing, the retry's create-only write finds the ids and replays.
     /// <para>
-    /// The per-user cap is checked here, after the key is claimed, so a replay of a completed
-    /// request (answered before this) is never refused by it. A request whose recipes an earlier
-    /// attempt already saved is not refused either: those recipes are what the count is full of,
+    /// The per-user limits are checked here, after the key is claimed, so a replay of a completed
+    /// request (answered before this) is never refused by them. A request whose recipes an earlier
+    /// attempt already saved is not refused either: those recipes are what the account is full of,
     /// and the write below finds them and replays. Refused, nothing is written and the key is
     /// released, so the same key can be sent again once the user has made room.
     /// </para>
@@ -148,17 +148,17 @@ public sealed class IdempotentRecipeService(IRecipeRepository repository, IIdemp
         try
         {
             var userId = claim.Record.UserId;
-            if (await RecipeLimit.WouldExceedAsync(repository, userId, recipes.Count, cancellationToken)
+            if (await RecipeLimit.RefusalAsync(repository, userId, recipes, recipes.Count, cancellationToken) is { } refusal
                 && !await AnyAlreadySavedAsync(userId, recipes, cancellationToken))
             {
-                return Write.OverLimit;
+                return new Write(Saved: null, refusal);
             }
 
             var written = recipes.Count == 0
                 ? []
                 : await repository.AddRangeIfAbsentAsync(userId, recipes, cancellationToken);
             keepClaim = true;
-            return new Write(written, LimitReached: false);
+            return new Write(written, Refusal: null);
         }
         finally
         {
@@ -180,12 +180,10 @@ public sealed class IdempotentRecipeService(IRecipeRepository repository, IIdemp
 
     /// <summary>
     /// What <see cref="WriteAsync"/> did: saved (<see cref="Saved"/>), found the recipes already
-    /// saved (<see cref="Saved"/> null), or refused for the per-user cap (<see cref="LimitReached"/>).
+    /// saved (<see cref="Saved"/> null), or refused for a per-user limit (<see cref="Refusal"/>, the
+    /// message to answer with).
     /// </summary>
-    private sealed record Write(IReadOnlyList<VersionedRecipe>? Saved, bool LimitReached)
-    {
-        public static Write OverLimit { get; } = new(null, LimitReached: true);
-    }
+    private sealed record Write(IReadOnlyList<VersionedRecipe>? Saved, string? Refusal);
 
     private async Task<IdempotentOutcome<Recipe>> ReplayCreateAsync(
         string userId,

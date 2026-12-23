@@ -19,9 +19,21 @@ export function setCurrentSession(session: AuthSessionState | null): void {
   sessionNumber += 1;
 }
 
+const updateListeners = new Set<(session: AuthSessionState) => void>();
+
 /** New details, such as a renewed token's expiry, for the session there already is. */
 export function updateCurrentSession(session: AuthSessionState): void {
   currentSession = session;
+  for (const listener of updateListeners) listener(session);
+}
+
+/**
+ * Calls `listener` with the new details of the same session, never for a sign-in or a sign-out:
+ * whoever starts or ends a session already knows. Returns the way to stop.
+ */
+export function subscribeToSessionUpdates(listener: (session: AuthSessionState) => void): () => void {
+  updateListeners.add(listener);
+  return () => updateListeners.delete(listener);
 }
 
 /**

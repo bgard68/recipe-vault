@@ -86,7 +86,7 @@ test('a failed token refresh is announced', async () => {
     throw new Error('No refresh today.');
   };
   render(h(SecurityModal, { session, onClose: noop, onRefreshToken, onSessionUpdated: noop, onSignOut: noop, onDeleteAllData: noop }));
-  fireEvent.click(screen.getByRole('button', { name: 'Refresh Token' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Renew Sign-In' }));
   assert.equal((await screen.findByRole('alert')).textContent, 'No refresh today.');
 });
 

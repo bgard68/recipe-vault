@@ -1,8 +1,8 @@
 import { Check } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Ingredient } from '../types/recipe';
+import { ingredientForCooking } from '../utils/cookingAmounts';
 import { occurrenceKeys } from '../utils/listKeys';
-import { scaleIngredient } from '../utils/scaleIngredient';
 
 interface IngredientChecklistProps {
   recipeId: string;
@@ -41,12 +41,21 @@ export function IngredientChecklist({
     });
   };
 
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const reset = () => {
+    onResetServings();
+    // The button goes away, and focus with it.
+    headingRef.current?.focus();
+  };
+
   return (
     <section className="detail-section">
       <div className="section-heading">
-        <h3>Ingredients</h3>
+        <h3 ref={headingRef} tabIndex={-1}>
+          Ingredients
+        </h3>
         {scaleFactor !== 1 && (
-          <button type="button" className="text-link no-print" onClick={onResetServings}>
+          <button type="button" className="text-link no-print" onClick={reset}>
             Reset ({recipeServings} srv)
           </button>
         )}
@@ -58,8 +67,9 @@ export function IngredientChecklist({
           {ingredients.map((ing, index) => {
             const rowKey = rowKeys[index];
             const isChecked = checked.has(rowKey);
-            const { amount, item, unscaled } = scaleIngredient(ing, scaleFactor);
-            const scaledPart = amount !== ing.amount.trim();
+            const { amount, unit, item, unscaled } = ingredientForCooking(ing, scaleFactor);
+            // The unit too: a third of 1 tbsp is 1 tsp.
+            const scaledPart = amount !== ing.amount.trim() || unit !== ing.unit.trim();
             return (
               <li key={rowKey}>
                 <label className={`check-item ${isChecked ? 'is-checked' : ''}`}>
@@ -71,9 +81,9 @@ export function IngredientChecklist({
                   />
                   <span className="custom-checkbox">{isChecked && <Check size={12} />}</span>
                   <span>
-                    {(amount || ing.unit) && (
+                    {(amount || unit) && (
                       <strong className="ing-measure">
-                        {[amount, ing.unit].filter(Boolean).join(' ')}{' '}
+                        {[amount, unit].filter(Boolean).join(' ')}{' '}
                       </strong>
                     )}
                     {item}

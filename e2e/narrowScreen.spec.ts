@@ -1,7 +1,7 @@
 // The views, dialogs and shared page on the narrowest phone, end to end (see playwright.config.ts).
 // Written from the agreed rules, not from the components, so a failure here means the app and the
 // agreement differ, or that a name in words.ts is not the one on screen.
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { expect, recipeCardTitle, signIn } from './fixtures';
 import { createRecipe, listItem, planEntry, saveList, savePlan } from './kitchenApi';
 import { test, WEDNESDAY } from './kitchenFixtures';
@@ -32,6 +32,27 @@ function tooWide(page: Page): Promise<string[]> {
 
 const expectFits = (page: Page, what: string) => expect.poll(() => tooWide(page), { message: what }).toEqual([]);
 
+/**
+ * A window cuts off what is wider than it, which can still be on the screen: tooWide does not see
+ * that. Nor does it see a text squeezed to a word a line by the buttons beside it.
+ */
+function questionProblems(question: Locator): Promise<string[]> {
+  return question.evaluate((group) => {
+    const panel = group.closest('.modal-panel')?.getBoundingClientRect();
+    const text = document.getElementById(group.getAttribute('aria-labelledby') ?? '')?.getBoundingClientRect();
+    if (!panel || !text) return ['the question or its window was not found'];
+    const problems: string[] = [];
+    for (const el of [group, ...group.querySelectorAll('*')]) {
+      const box = el.getBoundingClientRect();
+      if (box.left < panel.left - 1 || box.right > panel.right + 1) {
+        problems.push(`${el.tagName.toLowerCase()}.${el.getAttribute('class') ?? ''} is cut off by the window`);
+      }
+    }
+    if (text.width < panel.width / 2) problems.push(`the question is only ${Math.round(text.width)}px wide`);
+    return problems;
+  });
+}
+
 // Each is a whole journey with several reloads, so it gets longer than the configured 30 seconds.
 test.describe.configure({ timeout: 60_000 });
 
@@ -61,8 +82,18 @@ test('nothing scrolls sideways on a 320 px wide screen', async ({ page, api, ope
   await expectFits(page, 'Shopping list');
 
   await openView(page, 'Recipes');
+  await page.getByRole('button', { name: 'More', exact: true }).click();
+  await expect(page.getByRole('menuitem', { name: 'Export recipes' })).toBeVisible();
+  await expectFits(page, 'header menu');
+  await page.keyboard.press('Escape');
   const opened = await openRecipe(page, recipe.title);
   await expectFits(page, 'recipe window');
+  await opened.getByRole('button', { name: 'Delete Recipe' }).click();
+  const question = opened.getByRole('group', { name: /^Delete/ });
+  await expect(question).toBeVisible();
+  await expectFits(page, 'delete question');
+  await expect.poll(() => questionProblems(question), { message: 'delete question in its window' }).toEqual([]);
+  await question.getByRole('button', { name: 'Cancel' }).click();
   await opened.getByRole('button', { name: 'Plan this recipe' }).click();
   const planForm = page.getByRole('dialog', { name: WORDS.planDialog });
   await expect(planForm).toBeVisible();

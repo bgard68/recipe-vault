@@ -155,8 +155,9 @@ Faster, but the app then runs on a billed account with no delete lock, outside w
    `--help` before running*).
 2. Set `Cosmos__Endpoint` on the web app to the restored account's document endpoint, for
    example with `az webapp config appsettings set`. Changing an app setting restarts the app.
-3. Check that `/api/health` answers with the header `X-Store-Check: ok` (the API has reached the
-   restored database since it restarted), and sign in.
+3. Check that `/api/health` answers with the header `X-Store-Check: ok` (since it restarted, the API
+   has reached the restored database), and sign in. `pending` means it is still trying; `failed` that
+   it cannot reach the database, for example because of step 1.
 
 **Re-running provisioning switches it back.** `infra/main.bicep` sets `Cosmos__Endpoint` to
 the account it deploys (the original one), so the next `provision-azure.ps1` or `setup-all.ps1`
@@ -205,11 +206,11 @@ The rest of this page (pointing the API back, free tier, per-user restore) appli
 
 Any signed-in user can keep their own backup, with no Azure access:
 
-- **Export** (the download button in the header, "Export recipes as JSON") saves the recipes
-  loaded in the app to `recipe-vault-backup-<YYYY-MM-DD>.json`, a JSON array of recipes
+- **Export** (the download button in the header, "Export recipes as JSON"; on a phone, **More > Export
+  recipes**) saves the recipes loaded in the app to `recipe-vault-backup-<YYYY-MM-DD>.json`, a JSON array of recipes
   (`src/hooks/useImportExport.ts`). Sample recipes are included. The button works only once the
   list has loaded.
-- **Import** ("Import recipes from JSON") reads a JSON array of recipes, or an object with a
+- **Import** ("Import recipes from JSON"; on a phone, **More > Import recipes**) reads a JSON array of recipes, or an object with a
   `recipes` array, and adds them to the signed-in user's account. Import **adds**: it does not
   replace or merge, and every recipe gets a new id, so importing a file whose recipes are still
   there makes duplicates. The one exception is an import that stopped part-way: importing the same
@@ -222,7 +223,8 @@ Limits that apply to an import (`docs/DATABASE.md`, [Limits](DATABASE.md#limits)
 - At most **100 recipes** and **1 MiB** per import request, and about 1.8 MB per batch. The web app
   splits a larger backup into several requests, so the file itself does not need splitting. A
   recipe too large to import even alone is left out and named.
-- At most **1,000 recipes per user** in total.
+- At most **1,000 recipes** and **20 MB of recipes per user** in total. A request that would pass
+  either is refused, and the import stops there.
 - Entries with no title are skipped. Any other invalid entry stops the import: its whole request
   (up to 100 recipes) is refused and later ones are not sent, but earlier ones stay saved. The
   message names the entry by its place in the file, for example
@@ -267,8 +269,8 @@ What to do depends on whether the file has to change (`src/utils/importMessage.t
    app sends a large file in several requests.
 3. **Clear what it replaces, if needed.** Import adds, so if the broken recipes are still in the
    account, the user deletes them first (or keeps both and tidies up afterwards). Mind the
-   1,000-recipe cap.
-4. **The user signs in and imports.** Header > Import > pick the file. The app shows
+   limits of 1,000 recipes and 20 MB.
+4. **The user signs in and imports.** Header > Import (on a phone, More > Import recipes) > pick the file. The app shows
    "Imported N recipes", or how many were not imported, why, and
    [what to do next](#when-an-import-stops-part-way). A large file can pause for up to a
    minute at a time for the rate limit; keep the page open. An import has to be done by the user

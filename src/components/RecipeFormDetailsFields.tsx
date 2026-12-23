@@ -5,11 +5,16 @@ import {
   type RecipeCategory,
   type RecipeDifficulty,
 } from '../types/recipe';
+import type { LinkErrors, LinkField } from '../hooks/useLinkErrors';
 import type { RecipeFormDetails, SetRecipeFormField } from '../hooks/useRecipeFormState';
+import { RecipeLinkField } from './RecipeLinkField';
 
 interface RecipeFormDetailsFieldsProps {
   details: RecipeFormDetails;
   setField: SetRecipeFormField;
+  linkErrors: LinkErrors;
+  /** Called when a link is changed, so its message goes away. */
+  clearLinkError: (field: LinkField) => void;
 }
 
 /**
@@ -17,8 +22,17 @@ interface RecipeFormDetailsFieldsProps {
  * servings, rating, tags, links and the favorite box. The ingredient and step lists and the
  * notes are separate.
  */
-export function RecipeFormDetailsFields({ details, setField }: RecipeFormDetailsFieldsProps) {
+export function RecipeFormDetailsFields({
+  details,
+  setField,
+  linkErrors,
+  clearLinkError,
+}: RecipeFormDetailsFieldsProps) {
   const { rating } = details;
+  const setLink = (field: LinkField, value: string) => {
+    setField(field, value);
+    clearLinkError(field);
+  };
   return (
     <>
       <div className="form-grid">
@@ -138,27 +152,23 @@ export function RecipeFormDetailsFields({ details, setField }: RecipeFormDetails
           />
         </label>
 
-        <label className="field">
-          <span>Photo URL (optional)</span>
-          <input
-            name="imageUrl"
-            type="url"
-            value={details.imageUrl}
-            onChange={(e) => setField('imageUrl', e.target.value)}
-            placeholder="https://example.com/photo.jpg"
-          />
-        </label>
+        <RecipeLinkField
+          name="imageUrl"
+          label="Photo URL (optional)"
+          placeholder="https://example.com/photo.jpg"
+          value={details.imageUrl}
+          onChange={(value) => setLink('imageUrl', value)}
+          error={linkErrors.imageUrl}
+        />
 
-        <label className="field">
-          <span>Source URL (optional)</span>
-          <input
-            name="sourceUrl"
-            type="url"
-            value={details.sourceUrl}
-            onChange={(e) => setField('sourceUrl', e.target.value)}
-            placeholder="https://example.com/original-recipe"
-          />
-        </label>
+        <RecipeLinkField
+          name="sourceUrl"
+          label="Source URL (optional)"
+          placeholder="https://example.com/original-recipe"
+          value={details.sourceUrl}
+          onChange={(value) => setLink('sourceUrl', value)}
+          error={linkErrors.sourceUrl}
+        />
       </div>
 
       <label className="checkbox-inline">

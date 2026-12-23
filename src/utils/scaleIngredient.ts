@@ -3,6 +3,29 @@ import { formatQuantity, parseQuantity } from './format';
 // Scales a recipe's ingredients to other servings. A wrong number is worse than none, so only what
 // is certainly the row's amount is scaled, and the user is told about any other.
 
+/** A scaled quantity as text. */
+export interface WrittenMeasure {
+  amount: string;
+  unit: string;
+  /** What goes before the amount when it is not the exact one. */
+  remark: '' | 'about ' | 'less than ';
+}
+
+/** How a scaled quantity is written: exactly and in its own unit, or as a cook measures it (cookingAmounts.ts). */
+export interface MeasureWriter {
+  one: (value: number, unit: string) => WrittenMeasure;
+  range: (low: number, high: number, separator: string, unit: string) => WrittenMeasure;
+}
+
+const exactly: MeasureWriter = {
+  one: (value, unit) => ({ amount: formatQuantity(value), unit, remark: '' }),
+  range(low, high, separator, unit) {
+    const from = formatQuantity(low);
+    const to = formatQuantity(high);
+    return { amount: from === to ? from : `${from}${separator}${to}`, unit, remark: '' };
+  },
+};
+
 /**
  * Scales an ingredient's quantity (supports integers, decimals, simple fractions like "1/2",
  * mixed fractions like "1 1/2", and ranges like "2-3"). Any other text stays as it is.
@@ -10,18 +33,18 @@ import { formatQuantity, parseQuantity } from './format';
 export function scaleAmount(rawAmount: string, factor: number): string {
   const trimmed = rawAmount.trim();
   if (!trimmed || factor === 1) return trimmed;
-  return scaledQuantity(trimmed, factor) ?? trimmed;
+  return scaledQuantity(trimmed, '', factor, exactly)?.amount ?? trimmed;
 }
 
 /** The scaled amount or range, or null when it is not a quantity that can be read or shown. */
-function scaledQuantity(amount: string, factor: number): string | null {
+function scaledQuantity(amount: string, unit: string, factor: number, write: MeasureWriter): WrittenMeasure | null {
   const value = parseQuantity(amount);
-  if (value === null) return scaledRange(amount, factor);
-  return Number.isFinite(value * factor) ? formatQuantity(value * factor) : null;
+  if (value === null) return scaledRange(amount, unit, factor, write);
+  return Number.isFinite(value * factor) ? write.one(value * factor, unit) : null;
 }
 
 /** '2-3', '1 to 2' or '1 or 2' with both ends scaled, or null when it is not certainly a range. */
-function scaledRange(amount: string, factor: number): string | null {
+function scaledRange(amount: string, unit: string, factor: number, write: MeasureWriter): WrittenMeasure | null {
   const parts = /^(\d[\d./ ]{0,20}?)( ?[-\u2013\u2014] ?| (?:to|or) )(\d[\d./ ]{0,20})$/i.exec(amount);
   if (!parts) return null;
   const [, first, separator, second] = parts;
@@ -29,12 +52,10 @@ function scaledRange(amount: string, factor: number): string | null {
   const high = parseQuantity(second);
   if (low === null || high === null || low <= 0) return null;
   // '1-1/2' would run backwards as a range: it is how some write 1 1/2, as the paste reader knows.
-  if (high < 1 && separator === '-' && /^\d+$/.test(first)) return scaledQuantity(`${first} ${second}`, factor);
+  if (high < 1 && separator === '-' && /^\d+$/.test(first)) return scaledQuantity(`${first} ${second}`, unit, factor, write);
   // Ends this far apart are two numbers, not a range: '1 - 14 oz can' (as in pastedAmount.ts).
   if (high <= low || high > low * 4) return null;
-  const from = formatQuantity(low * factor);
-  const to = formatQuantity(high * factor);
-  return from === to ? from : `${from}${separator}${to}`;
+  return write.range(low * factor, high * factor, separator, unit);
 }
 
 /** Units of volume in ml and of weight in g, to tell whether two measures are the same amount. */
@@ -178,17 +199,27 @@ export function scaleIngredient(
   ingredient: { amount: string; unit: string; item: string },
   factor: number
 ): ScaledIngredient {
+  const { amount, item, unscaled } = scaleIngredientWith(ingredient, factor, exactly);
+  return { amount, item, unscaled };
+}
+
+/** The same with the amounts written by `write`, which may put them in another unit. */
+export function scaleIngredientWith(
+  ingredient: { amount: string; unit: string; item: string },
+  factor: number,
+  write: MeasureWriter
+): ScaledIngredient & { unit: string } {
   const { item } = ingredient;
   const amount = ingredient.amount.trim();
   const unit = ingredient.unit.trim();
-  if (factor === 1) return { amount, item, unscaled: false };
+  if (factor === 1) return { amount, unit, item, unscaled: false };
 
   const unitRest = unitWithoutSize(unit, item);
-  if (amount && isSplit(unit, unitRest, item)) return { amount, item, unscaled: true };
+  if (amount && isSplit(unit, unitRest, item)) return { amount, unit, item, unscaled: true };
 
   const value = parseQuantity(amount);
-  const scaled = scaledQuantity(amount, factor);
-  if (scaled === null) return { amount, item, unscaled: namesAmount(amount, unit, item) };
+  const scaled = scaledQuantity(amount, unit, factor, write);
+  if (scaled === null) return { amount, unit, item, unscaled: namesAmount(amount, unit, item) };
 
   let unread = '';
   let position = 0;
@@ -196,12 +227,13 @@ export function scaleIngredient(
     BRACKETED_MEASURE,
     (whole, about: string | undefined, quantity: string, space: string, secondUnit: string, at: number) => {
       const second = parseQuantity(quantity);
-      const shown = scaledQuantity(quantity, factor);
+      const shown = scaledQuantity(quantity, secondUnit, factor, write);
       // A range (no single value) may not match its second measure at both ends: that one stays.
       if (value === null || second === null || shown === null || !isSameAmount(value, unit, second, secondUnit, item.slice(0, at))) return whole;
       unread += `${item.slice(position, at)} `;
       position = at + whole.length;
-      return `(${about ?? ''}${shown}${space}${secondUnit})`;
+      const remark = shown.remark === 'less than ' ? shown.remark : (about ?? shown.remark);
+      return `(${remark}${[shown.amount, shown.unit].filter(Boolean).join(space)})`;
     }
   );
   unread = (unread + item.slice(position)).replace(KIND_NUMBER, '');
@@ -210,5 +242,5 @@ export function scaleIngredient(
   if (!unit) unread = unread.replace(PACKAGE_SIZE, '');
   // The unit is not scaled either: 'cup plus 2 tbsp', 'cup (120 g)'.
   const unscaled = [unread.replace(NOT_AN_AMOUNT, ''), unitRest].some((text) => hasNumber(text) || OTHER_WORDED_AMOUNT.test(text));
-  return { amount: scaled, item: scaledItem, unscaled };
+  return { amount: `${scaled.remark}${scaled.amount}`, unit: scaled.unit, item: scaledItem, unscaled };
 }

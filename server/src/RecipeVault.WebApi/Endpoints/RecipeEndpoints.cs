@@ -218,7 +218,7 @@ internal static class RecipeEndpoints
 
     /// <summary>
     /// The status for a refused import or samples restore: 422 for an Idempotency-Key reused with another
-    /// request (the IETF draft's code) or for the per-user recipe cap, and 409 while the key's
+    /// request (the IETF draft's code) or for a per-user limit (recipes, or their size), and 409 while the key's
     /// first request is still running; anything else is the caller's input, 400.
     /// </summary>
     private static int RefusalStatus(RecipeResultStatus status) => status switch

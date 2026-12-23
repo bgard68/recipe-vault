@@ -12,15 +12,18 @@ import {
   Upload,
 } from 'lucide-react';
 import type { ChangeEvent, RefObject } from 'react';
+import '../appHeaderMenu.css';
 import type { AppView } from '../hooks/useAppView';
 import type { StorageMode } from '../types/recipe';
 import { DemoBar } from './DemoBar';
+import { MoreActionsMenu, type MenuAction } from './MoreActionsMenu';
 import { ViewNav } from './ViewNav';
 
 const STORAGE_LABELS: Record<StorageMode, string> = {
-  cosmos: 'Azure Cosmos DB (Free Tier)',
+  cosmos: 'Saved to your account',
+  // Only on a developer's own computer.
   'local-file': 'Local API',
-  'browser-local': 'Local Browser Mode',
+  'browser-local': 'Saved in this browser',
 };
 
 interface AppHeaderProps {
@@ -48,6 +51,7 @@ interface AppHeaderProps {
   onViewChange: (view: AppView) => void;
 }
 
+/** On a phone the less used actions are in the More menu, by name; the stylesheet shows one form. */
 export function AppHeader({
   isDemo,
   storageMode,
@@ -66,6 +70,20 @@ export function AppHeader({
   view,
   onViewChange,
 }: AppHeaderProps) {
+  // Only a list that has loaded is a backup: exporting before that, or after a failed load, saved
+  // an empty or outdated file that looked like a good one.
+  const cannotExport = listLoading || listFailed;
+  const cannotImport = importing || listLoading;
+  const chooseImportFile = () => fileInputRef.current?.click();
+  const leaveLabel = isDemo ? 'Leave demo' : 'Sign out';
+  const menuActions: MenuAction[] = [
+    { label: 'Export recipes', icon: Download, onSelect: onExport, disabled: cannotExport },
+    { label: 'Import recipes', icon: Upload, onSelect: chooseImportFile, disabled: cannotImport },
+    { label: 'Restore sample recipes', icon: RotateCcw, onSelect: onRestoreSamples, disabled: listLoading },
+    { label: 'Account', icon: ShieldCheck, onSelect: onAccount },
+    { label: leaveLabel, icon: LogOut, onSelect: onSignOut },
+  ];
+
   return (
     <header className="top-nav no-print">
       <div className="nav-inner">
@@ -76,7 +94,7 @@ export function AppHeader({
           <div>
             <h1 className="brand-name">RecipeVault</h1>
             <span className={`storage-badge mode-${storageMode}`}>
-              {isDemo ? <HardDrive size={12} /> : <Cloud size={12} />}
+              {storageMode === 'browser-local' ? <HardDrive size={12} /> : <Cloud size={12} />}
               {isDemo ? 'Demo' : STORAGE_LABELS[storageMode]}
             </span>
           </div>
@@ -85,21 +103,19 @@ export function AppHeader({
         <div className="nav-actions">
           <button
             type="button"
-            className="icon-btn"
+            className="icon-btn wide-only"
             onClick={onExport}
-            // Only a list that has loaded is a backup: exporting before that, or after a failed
-            // load, saved an empty or outdated file that looked like a good one.
-            disabled={listLoading || listFailed}
-            title={listLoading || listFailed ? 'Export is available once your recipes have loaded' : 'Export recipes as JSON'}
+            disabled={cannotExport}
+            title={cannotExport ? 'Export is available once your recipes have loaded' : 'Export recipes as JSON'}
             aria-label="Export recipes"
           >
             <Download size={18} />
           </button>
           <button
             type="button"
-            className="icon-btn"
-            onClick={() => fileInputRef.current?.click()}
-            disabled={importing || listLoading}
+            className="icon-btn wide-only"
+            onClick={chooseImportFile}
+            disabled={cannotImport}
             title={importing ? 'Importing recipes…' : 'Import recipes from JSON'}
             aria-label="Import recipes"
           >
@@ -107,7 +123,7 @@ export function AppHeader({
           </button>
           <button
             type="button"
-            className="icon-btn"
+            className="icon-btn wide-only"
             onClick={onRestoreSamples}
             disabled={listLoading}
             title="Restore sample recipes"
@@ -122,8 +138,10 @@ export function AppHeader({
             type="file"
             accept="application/json"
             className="sr-only"
-            // Hidden from sight only: the keyboard still reaches it, so it follows the button.
-            disabled={importing || listLoading}
+            // The Import button opens it, for the keyboard too. As a Tab stop of its own it would
+            // take focus where nobody can see it.
+            tabIndex={-1}
+            disabled={cannotImport}
             onChange={onImportFile}
           />
           <button
@@ -138,23 +156,27 @@ export function AppHeader({
 
           <button
             type="button"
-            className="btn btn-ghost small"
+            className="btn btn-ghost small wide-only"
             onClick={onAccount}
-            title={isDemo ? 'About this demo' : 'Account identity & token status'}
+            title={isDemo ? 'About this demo' : 'Your account and sign-in'}
           >
             <ShieldCheck size={15} />
-            <span className="btn-label">Account</span>
+            <span>Account</span>
           </button>
 
           <button
             type="button"
-            className="icon-btn"
+            className="icon-btn wide-only"
             onClick={onSignOut}
-            title={isDemo ? 'Leave demo' : 'Sign out'}
-            aria-label={isDemo ? 'Leave demo' : 'Sign out'}
+            title={leaveLabel}
+            aria-label={leaveLabel}
           >
             <LogOut size={18} />
           </button>
+
+          <div className="narrow-only">
+            <MoreActionsMenu text="More" actions={menuActions} />
+          </div>
 
           <button type="button" className="btn btn-primary" onClick={onNewRecipe} disabled={listLoading}>
             <Plus size={18} />

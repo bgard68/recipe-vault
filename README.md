@@ -18,8 +18,8 @@ Bicep templates, app settings or browser storage.
 - Meal plan: plan recipes for a day, each with its own number of servings.
 - Shopping list: add the ingredients of a recipe or of planned recipes, add your own items, and
   tick them off.
-- Share one recipe by a link that works without an account, and turn the link off again. Sharing is
-  off until the site's owner [sets an address for reports](docs/setup.md#shared-links-settings-and-takedown).
+- Share one recipe by a link that works without an account, and turn the link off again, or all your
+  links at once with Stop All Sharing in Account. Sharing is off until the site's owner [sets an address for reports](docs/setup.md#shared-links-settings-and-takedown).
 - Try it without an account: the demo keeps recipes only in your browser.
 - Import and export recipes as JSON; every account starts with sample recipes, which can be
   restored or reset.
@@ -70,10 +70,12 @@ compromised account: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 > **Cost:** Static Web Apps Free, Entra External ID (up to 50k MAU), Cosmos DB free tier (1,000
 > RU/s and 25 GB) and App Service F1 are **\$0/month**. Monitoring is off by default to keep it
-> that way, which means no Azure alerts: the only outage alert is the free, best-effort
-> `keep-warm.yml` check, which can be hours late. Turned on, it costs roughly **\$3-4/month**
-> (*approximate, from memory: check current Azure pricing*). Set a **\$1.00 budget alert** in
-> Azure Cost Management. Details: [docs/setup.md](docs/setup.md#cost).
+> that way, which means no Azure alerts. Instead a free uptime monitor asks for `/api/health`
+> every 5 minutes: it is the main outage alert and keeps the free API awake
+> ([how to set one up](docs/setup.md#8-set-up-the-uptime-monitor)). The GitHub check
+> `keep-warm.yml` is the backup alert and can be hours late. Azure monitoring, turned on, costs
+> roughly **\$3-4/month** (*approximate, from memory: check current Azure pricing*). Set a
+> **\$1.00 budget alert** in Azure Cost Management. Details: [docs/setup.md](docs/setup.md#cost).
 
 ### Zero plaintext secrets checklist
 
@@ -141,13 +143,13 @@ recipe-vault/
 ├── infra/                   Bicep: Azure resources and the External ID tenant
 ├── scripts/                 Setup and provisioning scripts, the Cosmos DB test batch runner
 ├── docs/                    Documentation
-└── .github/workflows/       CI, deploys, CodeQL, secret scan, dependency review, actionlint, Bicep lint, soak, keep-warm
+└── .github/workflows/       CI, deploys, CodeQL, secret scan, dependency review, NuGet audit, actionlint, Bicep lint, soak, keep-warm
 ```
 
 ## Testing
 
-Nine suites: API unit tests, API tests over HTTP, Cosmos DB emulator tests, web tests,
-Playwright end-to-end tests and four for the CI scripts. Architecture tests enforce the server's layers, the web app's layers, no silent
+Eleven suites: API unit tests, API tests over HTTP, Cosmos DB emulator tests, web tests,
+Playwright end-to-end tests and six for the CI scripts. Architecture tests enforce the server's layers, the web app's layers, no silent
 `catch`, and no HTML-injection sinks. Counts, commands and CI gates:
 [docs/TESTING.md](docs/TESTING.md).
 

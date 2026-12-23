@@ -3,8 +3,9 @@ using RecipeVault.Application.Recipes;
 namespace RecipeVault.WebApi.Hosting;
 
 /// <summary>
-/// What the start-up store check found, for the health endpoint to report. Held in memory, so
-/// reading it (as every anonymous health request does) never touches the store.
+/// What the background store checks found (<see cref="StartupStoreCheck"/>, then
+/// <see cref="StoreOutageWatch"/>), for the health endpoint to report. Held in memory, so reading it
+/// (as every anonymous health request does) never touches the store.
 /// </summary>
 internal sealed class StoreCheckResult
 {
@@ -15,8 +16,9 @@ internal sealed class StoreCheckResult
     public const string Ok = "ok";
 
     /// <summary>
-    /// None of the first attempts got an answer, and none since. The check keeps asking slowly, so
-    /// this turns into <see cref="Ok"/> once the store answers.
+    /// Every one of several attempts in a row failed, at start-up or later, and none has got an
+    /// answer since. The checks keep asking slowly, so this turns into <see cref="Ok"/> once the
+    /// store answers.
     /// </summary>
     public const string Failed = "failed";
 
@@ -50,13 +52,20 @@ internal sealed record StoreCheckSchedule(
         TimeSpan.FromSeconds(15),
         [TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(10)],
         TimeSpan.FromSeconds(60));
+
+    /// <summary>
+    /// How often <see cref="StoreOutageWatch"/> asks a store that is answering: at most 288 count
+    /// queries a day. With the quick attempts, an outage shows at <c>/api/health</c> within about 6
+    /// and a half minutes.
+    /// </summary>
+    public TimeSpan RecheckInterval { get; init; } = TimeSpan.FromMinutes(5);
 }
 
 /// <summary>
 /// Asks the store for one answer in the background when the process starts (<see cref="StoreProbe"/>),
 /// so a deployment that cannot reach its database is visible at <c>/api/health</c> before a user
 /// finds out. It never delays or fails start-up: the API keeps running whatever this finds. It
-/// stops at the first answer, so it does not notice an outage that begins later.
+/// stops at the first answer; from then on <see cref="StoreOutageWatch"/> looks for a later outage.
 /// </summary>
 internal sealed class StartupStoreCheck(
     StoreProbe probe,
@@ -69,7 +78,7 @@ internal sealed class StartupStoreCheck(
         var quickAttempts = schedule.RetryDelays.Count + 1;
         for (var attempt = 1; ; attempt++)
         {
-            if (await TryReadAsync(stoppingToken) is not { } error)
+            if (await StoreAttempt.TryAsync(probe, schedule.AttemptTimeout, stoppingToken) is not { } error)
             {
                 result.Set(StoreCheckResult.Ok);
                 logger.LogInformation("Start-up store check: the recipe store answered (attempt {Attempt})", attempt);
@@ -102,34 +111,6 @@ internal sealed class StartupStoreCheck(
                 stoppingToken);
         }
     }
-
-    /// <summary>One attempt: null when the store answered, otherwise why it did not.</summary>
-    private async Task<Exception?> TryReadAsync(CancellationToken stoppingToken)
-    {
-        try
-        {
-            await ReadOnceAsync(stoppingToken);
-            return null;
-        }
-        catch (Exception error) when (!stoppingToken.IsCancellationRequested)
-        {
-            // Any failure at all (throttled, unreachable, refused, no such container, this
-            // attempt's timeout) means the same here: the store did not answer. Letting it out
-            // would stop the whole API. The caller logs it, and the health endpoint reports it. When
-            // the app is shutting down it is not caught, and the host ends this service quietly.
-            return error;
-        }
-    }
-
-    private async Task ReadOnceAsync(CancellationToken stoppingToken)
-    {
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
-        timeout.CancelAfter(schedule.AttemptTimeout);
-
-        // WaitAsync as well as the token, so the attempt ends on time even if some step of the
-        // store client (its first connection, getting a token) does not watch for cancellation.
-        await probe.ReadAsync(timeout.Token).WaitAsync(timeout.Token);
-    }
 }
 
 internal static class StoreCheckSetup
@@ -139,5 +120,6 @@ internal static class StoreCheckSetup
             .AddSingleton<StoreProbe>()
             .AddSingleton<StoreCheckResult>()
             .AddSingleton(StoreCheckSchedule.Default)
-            .AddHostedService<StartupStoreCheck>();
+            .AddHostedService<StartupStoreCheck>()
+            .AddHostedService<StoreOutageWatch>();
 }

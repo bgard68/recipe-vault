@@ -1,18 +1,24 @@
+import type { StorageMode } from '../types/recipe';
 import { LegalLinks } from './LegalLinks';
 
+const WHERE_SAVED: Record<StorageMode, string> = {
+  cosmos: 'Recipes are saved to your account',
+  'local-file': 'Recipes are saved on the computer that runs the recipe service',
+  'browser-local': 'Recipes are saved only in this browser',
+};
+
+interface AppFooterProps {
+  isDemo: boolean;
+  storageMode: StorageMode;
+}
+
 /** The footer: where recipes are kept (in the demo, only this browser) and the legal pages. */
-export function AppFooter({ isDemo }: { isDemo: boolean }) {
+export function AppFooter({ isDemo, storageMode }: AppFooterProps) {
   return (
     <footer className="app-footer no-print">
-      {isDemo ? (
-        <p>RecipeVault demo · Recipes are saved only in this browser</p>
-      ) : (
-        <p>
-          RecipeVault · <strong>Microsoft Entra External ID</strong> +{' '}
-          <strong>Azure Static Web Apps (Free)</strong> +{' '}
-          <strong>Cosmos DB (Free Tier)</strong>
-        </p>
-      )}
+      <p>
+        {isDemo ? 'RecipeVault demo' : 'RecipeVault'} · {WHERE_SAVED[isDemo ? 'browser-local' : storageMode]}
+      </p>
       <p>
         <LegalLinks />
       </p>

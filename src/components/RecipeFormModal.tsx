@@ -1,16 +1,17 @@
 import { X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import type { Recipe, RecipeInput } from '../types/recipe';
+import { useBackdropClose } from '../hooks/useBackdropClose';
 import { useDialogFocus } from '../hooks/useDialogFocus';
-import type { ParsePastedRecipe } from '../hooks/usePasteRecipe';
+import { useLeaveWarning } from '../hooks/useLeaveWarning';
+import { useLinkErrors } from '../hooks/useLinkErrors';
+import { usePasteRecipe, type ParsePastedRecipe } from '../hooks/usePasteRecipe';
 import { useRecipeFormState } from '../hooks/useRecipeFormState';
 import { useShowPasteResult } from '../hooks/useShowPasteResult';
 import { useUnsavedChanges } from '../hooks/useUnsavedChanges';
 import { buildRecipeInput } from '../utils/buildRecipeInput';
 import { formSaveErrorMessage, reportError } from '../utils/errors';
-import { httpLinkError } from '../utils/format';
 import { parsePastedRecipe } from '../utils/parsePastedRecipe';
-import type { DraftFields } from '../utils/pastedDraft';
 import { IngredientEditor } from './IngredientEditor';
 import { PasteRecipe } from './PasteRecipe';
 import { RecipeFormDetailsFields } from './RecipeFormDetailsFields';
@@ -27,8 +28,9 @@ interface RecipeFormModalProps {
 
 /**
  * The add/edit recipe dialog. It owns the dialog (focus, Escape, backdrop, closing with unsaved
- * changes) and the save (title and link checks, error message); the field values live in
- * useRecipeFormState and the inputs in RecipeFormDetailsFields, IngredientEditor and StepsEditor.
+ * changes) and the save (title check, error message; the links are checked in useLinkErrors); the
+ * field values live in useRecipeFormState and the inputs in RecipeFormDetailsFields,
+ * IngredientEditor and StepsEditor.
  * A new recipe can also be filled in from pasted text (PasteRecipe).
  */
 export function RecipeFormModal({
@@ -43,6 +45,7 @@ export function RecipeFormModal({
     setField,
     ingredients,
     setIngredients,
+    quickPaste,
     steps,
     setSteps,
     fields,
@@ -59,21 +62,37 @@ export function RecipeFormModal({
     if (error) errorRef.current?.scrollIntoView({ block: 'nearest' });
   }, [error]);
 
+  const panelRef = useRef<HTMLFormElement>(null);
+  const { linkErrors, checkLinks, clearLinkError, clearLinkErrors } = useLinkErrors(panelRef);
+  const { scrollRef, showPasteResult } = useShowPasteResult(panelRef);
+  const pasteRecipe = usePasteRecipe({
+    parse: parsePasted,
+    overwrittenBy,
+    notFrom,
+    onFill: (draft) => {
+      fillFields(draft);
+      setError(null);
+      clearLinkErrors();
+      showPasteResult();
+    },
+  });
+
+  // Text still in a paste box is not in `fields` yet, but would be lost all the same.
+  const fieldsChanged = useUnsavedChanges(fields);
+  const dirty = fieldsChanged || quickPaste.hasText || pasteRecipe.hasText;
+  useLeaveWarning(dirty);
+
   // Every way out of the form goes through here. While a save is in flight the form stays
   // open, so a failed save can still show its error and a late success cannot close a form
   // opened after it. Changes are only thrown away after the user confirms.
-  const dirty = useUnsavedChanges(fields);
   const requestClose = useCallback(() => {
     if (saving) return;
     if (dirty && !window.confirm('Discard your changes to this recipe?')) return;
     onCancel();
   }, [saving, dirty, onCancel]);
 
-  // A click only closes the form when it both starts and ends on the backdrop: dragging a text
-  // selection out of a field and releasing over the backdrop is not a request to close.
-  const pressStartedOnBackdrop = useRef(false);
+  const backdrop = useBackdropClose(requestClose);
 
-  const panelRef = useRef<HTMLFormElement>(null);
   useDialogFocus(panelRef);
 
   useEffect(() => {
@@ -84,30 +103,19 @@ export function RecipeFormModal({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [requestClose]);
 
-  const { scrollRef, showPasteResult } = useShowPasteResult(panelRef);
-  const handlePasteFill = (draft: DraftFields) => {
-    fillFields(draft);
-    setError(null);
-    showPasteResult();
-  };
-
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (!details.title.trim()) {
       setError({ message: 'Please enter a recipe title.' });
       return;
     }
-    const linkError =
-      httpLinkError('Photo URL', details.imageUrl, initial?.imageUrl) ??
-      httpLinkError('Source URL', details.sourceUrl, initial?.sourceUrl);
-    if (linkError) {
-      setError({ message: linkError });
-      return;
-    }
     setError(null);
+    if (!checkLinks(details, initial)) return;
 
     try {
-      await onSubmit(buildRecipeInput(fields));
+      // Lines left in the quick-paste box are saved too. They become rows first, so that a second
+      // try after a failed save sends the same recipe, ingredient ids included.
+      await onSubmit(buildRecipeInput({ ...fields, ingredients: quickPaste.append() }));
     } catch (err) {
       reportError('Save recipe', err);
       // A new recipe still being saved (409) keeps the form open with a "press Save again"
@@ -122,18 +130,12 @@ export function RecipeFormModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="form-modal-title"
-      onMouseDown={(e) => {
-        pressStartedOnBackdrop.current = e.target === e.currentTarget;
-      }}
-      onClick={(e) => {
-        if (pressStartedOnBackdrop.current && e.target === e.currentTarget) requestClose();
-      }}
+      {...backdrop}
     >
       <form
         ref={panelRef}
         className="modal-panel modal-large"
         tabIndex={-1}
-        onClick={(e) => e.stopPropagation()}
         onSubmit={(e) => void handleSubmit(e)}
       >
         <div className="modal-header">
@@ -157,18 +159,20 @@ export function RecipeFormModal({
             </div>
           )}
 
-          {!initial && (
-            <PasteRecipe
-              parse={parsePasted}
-              overwrittenBy={overwrittenBy}
-              notFrom={notFrom}
-              onFill={handlePasteFill}
-            />
-          )}
+          {!initial && <PasteRecipe box={pasteRecipe} />}
 
-          <RecipeFormDetailsFields details={details} setField={setField} />
+          <RecipeFormDetailsFields
+            details={details}
+            setField={setField}
+            linkErrors={linkErrors}
+            clearLinkError={clearLinkError}
+          />
 
-          <IngredientEditor ingredients={ingredients} setIngredients={setIngredients} />
+          <IngredientEditor
+            ingredients={ingredients}
+            setIngredients={setIngredients}
+            quickPaste={quickPaste}
+          />
 
           <StepsEditor steps={steps} setSteps={setSteps} />
 

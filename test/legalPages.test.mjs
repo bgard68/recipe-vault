@@ -28,11 +28,14 @@ for (const page of ['privacy.html', 'terms.html']) {
     assert.doesNotMatch(read(page), /javascript:/i);
   });
 
-  test(`${page} loads nothing but its own stylesheet`, () => {
+  test(`${page} loads nothing but its own icon and stylesheet`, () => {
     const doc = parse(page);
     assert.deepEqual(
       [...doc.querySelectorAll('link')].map((l) => [l.getAttribute('rel'), l.getAttribute('href')]),
-      [['stylesheet', '/src/legal.css']]
+      [
+        ['icon', '/favicon.svg'],
+        ['stylesheet', '/src/legal.css'],
+      ]
     );
     const loaders = 'img, picture, source, iframe, frame, object, embed, video, audio, form, base, svg, meta[http-equiv]';
     assert.equal(doc.querySelectorAll(loaders).length, 0);

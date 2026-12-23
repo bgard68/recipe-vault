@@ -2,21 +2,25 @@ name: Keep API warm
 
 # The SPA is on Static Web Apps (CDN-backed, always warm) but the API is on App Service F1,
 # which has no Always On and unloads the instance after roughly 20 minutes idle. A cold start
-# makes the first request after that slow. This ping is a free, best-effort outage alert that can
-# be hours late, and it tries to keep the app loaded; GitHub's schedule guarantees neither.
+# makes the first request after that slow. What keeps the app loaded, and is the main outage alert,
+# is an uptime monitor outside GitHub that asks for /api/health every 5 minutes (docs/setup.md,
+# "Set up the uptime monitor"). This ping is the backup alert, for when that monitor is paused,
+# removed or itself down. GitHub's schedule is best-effort, so it can be hours late, and it cannot
+# be relied on to keep the app loaded.
 #
-# It hits /api/health, the same route the deploy health check uses.
+# It hits /api/health, the same route the deploy health check uses, and also looks at the
+# X-Store-Check header, so that the alert can say when it is the database that does not answer.
 #
 # Notes:
 #   - Reads the repo Variable VITE_API_BASE_URL (Settings > Secrets and variables > Actions >
 #     Variables), the same API origin the SPA build uses (infra output apiUrl). Unset means
 #     nothing to ping, and the run exits cleanly.
 #   - GitHub delays or drops scheduled runs under load, so treat the interval as "roughly".
-#     Missing one ping costs a cold start, not correctness.
+#     A missed ping only makes this backup alert later; the uptime monitor keeps the app loaded.
 #   - Actions minutes are unlimited on public repos; on a private repo this bills against the
 #     monthly allowance - widen the interval there.
 #   - Each ping uses some of the F1 daily CPU quota; a health ping is cheap, but it is not free.
-#   - It doubles as a free outage alert: when the API stays down or unhealthy through every
+#   - How it alerts: when the API stays down or unhealthy through every
 #     retry (about 90 seconds when it answers fast, up to 5.5 minutes when every
 #     try runs into its 60 s limit), the run FAILS, and GitHub
 #     notifies (by email, per that person's notification settings) whoever created this
@@ -29,7 +33,7 @@ name: Keep API warm
 
 on:
   schedule:
-    - cron: '*/15 * * * *'   # roughly every 15 minutes, inside the ~20 min idle unload
+    - cron: '*/15 * * * *'   # every 15 minutes at best; GitHub can run it hours late
   workflow_dispatch:          # manual "wake it now"
 
 concurrency:
@@ -56,19 +60,21 @@ jobs:
           body="$(mktemp)"
           headers="$(mktemp)"
           # Healthy means 200 with "status":"ok" in the body (HealthAndAuthEndpoints.cs), and no
-          # X-Store-Check: failed header, which says the API has not reached its database since it
-          # started (it asks again every minute until it does). A missing header or "pending" (its
-          # first attempts still running) is not a failure. Up to 4 tries, 60 s each, 30 s apart: an
+          # X-Store-Check: failed header, which says the API cannot reach its database: not since it
+          # started, or not any more. The body then says "unavailable", so the header is looked at
+          # first, for the message that names the cause. The API asks again every minute until its
+          # database answers. A missing header or "pending" (its first attempts still running) is
+          # not a failure. Up to 4 tries, 60 s each, 30 s apart: an
           # F1 cold start answers within that grace. Only an API that stays down or unhealthy
           # through all of them fails the run, and the failed run is the alert.
           for i in 1 2 3 4; do
             code=$(curl -s -o "$body" -D "$headers" -w '%{http_code}' --max-time 60 "$url") || code="no response"
             if [ "$code" != "200" ]; then
               problem="HTTP $code - the API looks down"
-            elif ! grep -Eq '"status"[[:space:]]*:[[:space:]]*"ok"' "$body"; then
-              problem="HTTP 200 without status ok - the API looks unhealthy"
             elif grep -Eiq '^X-Store-Check:[[:space:]]*failed[[:space:]]*$' "$headers"; then
               problem="the API is up but cannot reach its database (X-Store-Check: failed)"
+            elif ! grep -Eq '"status"[[:space:]]*:[[:space:]]*"ok"' "$body"; then
+              problem="HTTP 200 without status ok - the API looks unhealthy"
             else
               echo "Warm and healthy (attempt $i)."
               exit 0

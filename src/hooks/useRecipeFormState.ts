@@ -9,6 +9,7 @@ import {
   withoutPasted,
   type DraftFields,
 } from '../utils/pastedDraft';
+import { useQuickPaste } from './useQuickPaste';
 
 /** The recipe form's single-value fields: everything but the ingredient and step lists. */
 export type RecipeFormDetails = Omit<RecipeFormFields, 'ingredients' | 'steps'>;
@@ -40,12 +41,14 @@ export function initialFormDetails(initial?: Recipe | null): RecipeFormDetails {
 
 /**
  * The recipe form's state, in three groups: the single-value fields as one object, the
- * ingredient rows and the step rows (each row with its form-only key, see formRows.ts).
+ * ingredient rows (with the quick-paste box that adds to them) and the step rows (each row with
+ * its form-only key, see formRows.ts).
  * `fields` is everything together in the shape buildRecipeInput and useUnsavedChanges take.
  */
 export function useRecipeFormState(initial?: Recipe | null) {
   const [details, setDetails] = useState(() => initialFormDetails(initial));
   const [ingredients, setIngredients] = useState(() => toIngredientRows(initial?.ingredients ?? []));
+  const quickPaste = useQuickPaste({ ingredients, setIngredients });
   const [steps, setSteps] = useState(() => toStepRows(initial?.steps ?? []));
 
   const setField: SetRecipeFormField = useCallback((key, value) => {
@@ -57,17 +60,22 @@ export function useRecipeFormState(initial?: Recipe | null) {
   // What the last paste put into the form; the next one replaces it as a whole.
   const [pasted, setPasted] = useState<DraftFields>({});
 
+  /** What the user entered: not the last paste, but with the lines still in the quick-paste box. */
+  const entered = (): RecipeFormFields => {
+    const own = withoutPasted(fields, pasted, opened);
+    return { ...own, ingredients: [...own.ingredients, ...quickPaste.rows()] };
+  };
+
   /** Which entered fields filling in this draft would replace, by name, to ask about first. */
-  const overwrittenBy = (draft: DraftFields) =>
-    overwrittenFieldNames(draft, withoutPasted(fields, pasted, opened), opened);
+  const overwrittenBy = (draft: DraftFields) => overwrittenFieldNames(draft, entered(), opened);
 
   /** What the form would show beside this draft without it coming from the recipe, by name. */
-  const notFrom = (draft: DraftFields) =>
-    notFromDraft(draft, withoutPasted(fields, pasted, opened), opened);
+  const notFrom = (draft: DraftFields) => notFromDraft(draft, entered(), opened);
 
   /**
    * Puts the draft into the form in place of the last paste, and leaves everything the user
-   * entered in other fields alone. A list that changes gets new rows.
+   * entered in other fields alone. A list that changes gets new rows. A draft with ingredients
+   * also replaces the lines in the quick-paste box, which Save would otherwise add to them.
    */
   const fillFields = (draft: DraftFields) => {
     const own = withoutPasted(fields, pasted, opened);
@@ -75,6 +83,7 @@ export function useRecipeFormState(initial?: Recipe | null) {
     setDetails(newDetails);
     if (newIngredients !== fields.ingredients) setIngredients(toIngredientRows(newIngredients));
     if (newSteps !== fields.steps) setSteps(toStepRows(newSteps));
+    if (draft.ingredients) quickPaste.close();
     setPasted(changedByDraft(draft, own));
   };
 
@@ -83,6 +92,7 @@ export function useRecipeFormState(initial?: Recipe | null) {
     setField,
     ingredients,
     setIngredients,
+    quickPaste,
     steps,
     setSteps,
     fields,

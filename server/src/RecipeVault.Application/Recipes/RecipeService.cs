@@ -49,8 +49,8 @@ public sealed class RecipeService(IRecipeRepository repository, ISampleRecipeSou
     /// versions. <see cref="SampleRestoreMode.Missing"/> re-adds only samples whose id the user no
     /// longer has; <see cref="SampleRestoreMode.Reset"/> writes every sample, overwriting the
     /// user's edits to them. Recipes that are not samples are never touched. Refused whole
-    /// (<see cref="RecipeResultStatus.LimitReached"/>) when the samples it would add back would
-    /// take the user past <see cref="MaxRecipesPerUser"/>.
+    /// (<see cref="RecipeResultStatus.LimitReached"/>) when the samples it would write would take the
+    /// user past <see cref="MaxRecipesPerUser"/> or <see cref="RecipeStorageLimit.MaxBytesPerUser"/>.
     /// </summary>
     public async Task<RecipeResult<IReadOnlyList<Recipe>>> RestoreSamplesAsync(
         string userId,
@@ -68,9 +68,9 @@ public sealed class RecipeService(IRecipeRepository repository, ISampleRecipeSou
         }
 
         var adding = toRestore.Count(r => !have.Contains(r.Id));
-        if (await RecipeLimit.WouldExceedAsync(repository, userId, adding, cancellationToken))
+        if (await RecipeLimit.RefusalAsync(repository, userId, toRestore, adding, cancellationToken) is { } refusal)
         {
-            return RecipeResult<IReadOnlyList<Recipe>>.LimitReached(RecipeLimit.LimitReachedMessage);
+            return RecipeResult<IReadOnlyList<Recipe>>.LimitReached(refusal);
         }
 
         var restored = await repository.RestoreSamplesAsync(userId, toRestore, cancellationToken);
@@ -108,13 +108,13 @@ public sealed class RecipeService(IRecipeRepository repository, ISampleRecipeSou
                 return RecipeResult<Recipe>.NotFound();
             }
 
-            var built = RecipeBuilder.Build(input, userId, current.Recipe, NewId, clock.GetUtcNow());
-            if (!built.IsValid)
+            var edited = await EditAsync(current.Recipe, input, cancellationToken);
+            if (edited.Status != RecipeResultStatus.Ok)
             {
-                return RecipeResult<Recipe>.Invalid(built.Error);
+                return edited;
             }
 
-            var outcome = await repository.ReplaceAsync(built.Recipe, current.Version, cancellationToken);
+            var outcome = await repository.ReplaceAsync(edited.Value!, current.Version, cancellationToken);
             switch (outcome.Status)
             {
                 case ReplaceStatus.Replaced:
@@ -154,21 +154,39 @@ public sealed class RecipeService(IRecipeRepository repository, ISampleRecipeSou
             return RecipeResult<Recipe>.PreconditionFailed(current.Version, PreconditionFailedMessage);
         }
 
-        var built = RecipeBuilder.Build(input, userId, current.Recipe, NewId, clock.GetUtcNow());
-        if (!built.IsValid)
+        var edited = await EditAsync(current.Recipe, input, cancellationToken);
+        if (edited.Status != RecipeResultStatus.Ok)
         {
-            return RecipeResult<Recipe>.Invalid(built.Error);
+            return edited;
         }
 
         // One conditional write with the caller's version; a change that landed between the read
         // and this write makes the store refuse it.
-        var outcome = await repository.ReplaceAsync(built.Recipe, expectedVersion, cancellationToken);
+        var outcome = await repository.ReplaceAsync(edited.Value!, expectedVersion, cancellationToken);
         return outcome.Status switch
         {
             ReplaceStatus.Replaced => RecipeResult<Recipe>.Ok(outcome.Recipe!, outcome.Version!),
             ReplaceStatus.NotFound => RecipeResult<Recipe>.NotFound(),
             _ => await PreconditionFailedAsync<Recipe>(userId, id, cancellationToken),
         };
+    }
+
+    /// <summary>
+    /// The recipe an update would write, not yet written: <paramref name="current"/> with the sent
+    /// fields applied. Or the refusal: input that is not valid, or growth past
+    /// <see cref="RecipeStorageLimit.MaxBytesPerUser"/>.
+    /// </summary>
+    private async Task<RecipeResult<Recipe>> EditAsync(Recipe current, RecipeInput input, CancellationToken cancellationToken)
+    {
+        var built = RecipeBuilder.Build(input, current.UserId, current, NewId, clock.GetUtcNow());
+        if (!built.IsValid)
+        {
+            return RecipeResult<Recipe>.Invalid(built.Error);
+        }
+
+        return await RecipeStorageLimit.WouldGrowPastAsync(repository, current, built.Recipe, cancellationToken)
+            ? RecipeResult<Recipe>.LimitReached(RecipeStorageLimit.LimitReachedMessage)
+            : RecipeResult<Recipe>.Ok(built.Recipe);
     }
 
     public Task<bool> DeleteAsync(string userId, string id, CancellationToken cancellationToken) =>
@@ -237,8 +255,9 @@ public sealed class RecipeService(IRecipeRepository repository, ISampleRecipeSou
 
     /// <summary>
     /// A create or an import without a key: validated whole before anything is written, nothing
-    /// to save is answered at once, and a save that would pass <see cref="MaxRecipesPerUser"/> is
-    /// refused whole. <paramref name="save"/> is how this operation writes its recipes.
+    /// to save is answered at once, and a save that would pass a per-user limit
+    /// (<see cref="RecipeLimit.RefusalAsync"/>) is refused whole. <paramref name="save"/> is how this
+    /// operation writes its recipes.
     /// </summary>
     private async Task<RecipeResult<T>> AddAsync<T>(
         string userId,
@@ -256,9 +275,9 @@ public sealed class RecipeService(IRecipeRepository repository, ISampleRecipeSou
             return addition.Answer([]);
         }
 
-        if (await RecipeLimit.WouldExceedAsync(repository, userId, toSave.Count, cancellationToken))
+        if (await RecipeLimit.RefusalAsync(repository, userId, toSave, toSave.Count, cancellationToken) is { } refusal)
         {
-            return RecipeResult<T>.LimitReached(RecipeLimit.LimitReachedMessage);
+            return RecipeResult<T>.LimitReached(refusal);
         }
 
         return addition.Answer(await save(toSave, cancellationToken));

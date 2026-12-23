@@ -1,0 +1,18 @@
+/* The app header's "More" menu on phones (AppHeader.tsx). .wide-only and .narrow-only in styles.css
+   show either the separate buttons or this menu; the menu itself is in moreActionsMenu.css. */
+@media (max-width: 720px) {
+  /* Still scrolls away with the page. Positioned, so that the open menu is above the recipe cards,
+     which come later in the page. */
+  header.top-nav {
+    position: relative;
+  }
+  /* The button is near the left edge here: a list lined up with its right side would be cut off. */
+  .nav-actions .more-menu-list {
+    right: auto;
+    left: 0;
+  }
+  /* Beside the two other buttons where it fits, else on a row of its own. */
+  .top-nav .nav-actions .btn-primary {
+    flex: 1 1 auto;
+  }
+}

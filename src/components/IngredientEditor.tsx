@@ -1,20 +1,26 @@
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
-import { useState, type Dispatch, type SetStateAction } from 'react';
+import { useRef, type Dispatch, type SetStateAction } from 'react';
 import { rowName, useMoveIngredient, type MoveDirection } from '../hooks/useMoveIngredient';
+import { useQuickPaste, type QuickPaste } from '../hooks/useQuickPaste';
+import { REMOVE_BUTTON, useRemoveRowFocus } from '../hooks/useRemoveRowFocus';
 import type { Ingredient } from '../types/recipe';
 import { ingredientRow, type IngredientRow } from '../utils/formRows';
-import { parsePastedIngredient } from '../utils/pastedAmount';
+import { ignoreHeldEnter } from '../utils/ignoreHeldEnter';
 
 interface IngredientEditorProps {
   ingredients: IngredientRow[];
   setIngredients: Dispatch<SetStateAction<IngredientRow[]>>;
+  /** The quick-paste box, from a form that must know what is in it; without it the editor has its own. */
+  quickPaste?: QuickPaste;
 }
 
 /** The recipe form's ingredient rows, with add, remove, move up or down and a quick-paste list. */
-export function IngredientEditor({ ingredients, setIngredients }: IngredientEditorProps) {
-  const [bulkMode, setBulkMode] = useState(false);
-  const [bulkText, setBulkText] = useState('');
+export function IngredientEditor({ ingredients, setIngredients, quickPaste }: IngredientEditorProps) {
+  const ownQuickPaste = useQuickPaste({ ingredients, setIngredients });
+  const paste = quickPaste ?? ownQuickPaste;
   const { lastMove, movedRowRef, move } = useMoveIngredient({ ingredients, setIngredients });
+  const { listRef, addRef, rowRemoved } = useRemoveRowFocus();
+  const pasteToggleRef = useRef<HTMLButtonElement>(null);
 
   // Alternates, so that moving the same row again restarts its highlight (styles.css).
   const movedMark = lastMove && (lastMove.count % 2 === 0 ? 'even' : 'odd');
@@ -26,11 +32,7 @@ export function IngredientEditor({ ingredients, setIngredients }: IngredientEdit
       data-move={direction}
       aria-label={`Move ${rowName(ingredients, index)} ${direction}`}
       disabled={direction === 'up' ? index === 0 : index === ingredients.length - 1}
-      onKeyDown={(e) => {
-        // A held Enter key would keep pressing after focus switches to the other button at the
-        // end of the list, and carry the row all the way back.
-        if (e.key === 'Enter' && e.repeat) e.preventDefault();
-      }}
+      onKeyDown={ignoreHeldEnter}
       onClick={() => move(index, direction)}
     >
       {direction === 'up' ? <ArrowUp size={16} /> : <ArrowDown size={16} />}
@@ -49,21 +51,18 @@ export function IngredientEditor({ ingredients, setIngredients }: IngredientEdit
     );
   };
 
-  const applyBulkIngredients = () => {
-    // A line copied from a table has tabs, which the reader does not expect.
-    const lines = bulkText
-      .split('\n')
-      .map((l) => l.replace(/\s+/g, ' ').trim())
-      .filter(Boolean);
-    if (lines.length === 0) return;
+  const removeIngredient = (rowKey: string, index: number) => {
+    setIngredients((prev) =>
+      prev.length > 1 ? prev.filter((i) => i.rowKey !== rowKey) : [ingredientRow()]
+    );
+    rowRemoved(index, ingredients.length);
+  };
 
-    const parsed = lines.map((line) => ingredientRow(parsePastedIngredient(line)));
-    setIngredients((prev) => {
-      const existing = prev.filter((i) => i.item.trim());
-      return [...existing, ...parsed];
-    });
-    setBulkText('');
-    setBulkMode(false);
+  const appendPasted = () => {
+    if (!paste.hasText) return;
+    paste.append();
+    // The pressed button closes with the box, which would leave the focus on the page body.
+    pasteToggleRef.current?.focus();
   };
 
   return (
@@ -71,35 +70,33 @@ export function IngredientEditor({ ingredients, setIngredients }: IngredientEdit
       <div className="section-heading">
         <h3>Ingredients</h3>
         <button
+          ref={pasteToggleRef}
           type="button"
           className="text-link"
-          onClick={() => setBulkMode((v) => !v)}
+          onKeyDown={ignoreHeldEnter}
+          onClick={paste.toggle}
         >
-          {bulkMode ? 'Cancel paste' : 'Quick paste list'}
+          {paste.isOpen ? 'Cancel paste' : 'Quick paste list'}
         </button>
       </div>
 
-      {bulkMode && (
+      {paste.isOpen && (
         <div className="bulk-paste-box">
           <textarea
             name="bulkIngredients"
             aria-label="Ingredients to paste, one per line"
             rows={4}
-            value={bulkText}
-            onChange={(e) => setBulkText(e.target.value)}
+            value={paste.text}
+            onChange={(e) => paste.setText(e.target.value)}
             placeholder={'Paste one ingredient per line:\n2 tbsp olive oil\n1/2 cup grated parmesan\n3 cloves garlic, minced'}
           />
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={applyBulkIngredients}
-          >
+          <button type="button" className="btn btn-secondary" onClick={appendPasted}>
             Parse &amp; Append
           </button>
         </div>
       )}
 
-      <div className="dynamic-list ingredient-list">
+      <div ref={listRef} className="dynamic-list ingredient-list">
         {ingredients.map((ing, index) => (
           <div
             key={ing.rowKey}
@@ -138,11 +135,9 @@ export function IngredientEditor({ ingredients, setIngredients }: IngredientEdit
                 type="button"
                 className="icon-btn"
                 aria-label="Remove ingredient"
-                onClick={() =>
-                  setIngredients((prev) =>
-                    prev.length > 1 ? prev.filter((i) => i.rowKey !== ing.rowKey) : [ingredientRow()]
-                  )
-                }
+                {...REMOVE_BUTTON}
+                onKeyDown={ignoreHeldEnter}
+                onClick={() => removeIngredient(ing.rowKey, index)}
               >
                 <Trash2 size={16} />
               </button>
@@ -155,8 +150,10 @@ export function IngredientEditor({ ingredients, setIngredients }: IngredientEdit
         </div>
       </div>
       <button
+        ref={addRef}
         type="button"
         className="btn btn-ghost small"
+        onKeyDown={ignoreHeldEnter}
         onClick={() => setIngredients((prev) => [...prev, ingredientRow()])}
       >
         <Plus size={15} /> Add ingredient

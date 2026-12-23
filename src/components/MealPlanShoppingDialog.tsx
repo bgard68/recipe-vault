@@ -1,4 +1,5 @@
 import { INITIAL_FOCUS_ATTRIBUTE } from '../hooks/useDialogFocus';
+import type { MissingState } from '../hooks/useMissingRecipes';
 import type { MealPlanEntry } from '../types/kitchen';
 import type { Recipe } from '../types/recipe';
 import { RECIPES_NOT_LOADED_MESSAGE, servingsText } from '../utils/mealPlan';
@@ -9,6 +10,8 @@ interface MealPlanShoppingDialogProps {
   recipes: Map<string, Recipe>;
   /** False while the recipes are loading or failed to load: a missing one may then not be deleted. */
   recipesReady: boolean;
+  /** What is known of a planned recipe that is not in `recipes`. */
+  missingState: (recipeId: string) => MissingState;
   /**
    * True when the user chose to add this week since the meal plan was opened. What came of it only
    * the shopping list knows: it can be full, or not loaded yet, and the week can have changed.
@@ -16,6 +19,22 @@ interface MealPlanShoppingDialogProps {
   alreadySent: boolean;
   onConfirm: () => void;
   onClose: () => void;
+}
+
+const LOOKING_MESSAGE = 'Checking for recipes added in another tab or on another device...';
+
+function LeftOut({ entries, reason }: { entries: MealPlanEntry[]; reason: string }) {
+  if (entries.length === 0) return null;
+  return (
+    <div>
+      <p className="meal-plan-list-label">Left out, because {reason}:</p>
+      <ul className="meal-plan-summary">
+        {entries.map((e) => (
+          <li key={e.id}>{e.title}</li>
+        ))}
+      </ul>
+    </div>
+  );
 }
 
 /**
@@ -26,12 +45,18 @@ export function MealPlanShoppingDialog({
   entries,
   recipes,
   recipesReady,
+  missingState,
   alreadySent,
   onConfirm,
   onClose,
 }: MealPlanShoppingDialogProps) {
   const usable = recipesReady ? entries.filter((e) => recipes.has(e.recipeId)) : [];
-  const deleted = recipesReady ? entries.filter((e) => !recipes.has(e.recipeId)) : [];
+  const missing = recipesReady ? entries.filter((e) => !recipes.has(e.recipeId)) : [];
+  const inState = (state: MissingState) => missing.filter((e) => missingState(e.recipeId) === state);
+  // Added now, the week would go without a recipe that is found a moment later.
+  const looking = inState('looking').length > 0;
+  const canAdd = usable.length > 0 && !looking;
+  const waitingFor = recipesReady ? looking && LOOKING_MESSAGE : RECIPES_NOT_LOADED_MESSAGE;
 
   return (
     <MealPlanDialog title="Add this week to the shopping list" onClose={onClose}>
@@ -48,7 +73,7 @@ export function MealPlanShoppingDialog({
       )}
       <div>
         {/* Always in the page, or a screen reader may miss its text. */}
-        <div role="status">{!recipesReady && <p className="muted-copy">{RECIPES_NOT_LOADED_MESSAGE}</p>}</div>
+        <div role="status">{waitingFor && <p className="muted-copy">{waitingFor}</p>}</div>
         {recipesReady && (
           <>
             <p className="meal-plan-list-label">The ingredients of:</p>
@@ -62,23 +87,16 @@ export function MealPlanShoppingDialog({
           </>
         )}
       </div>
-      {deleted.length > 0 && (
-        <div>
-          <p className="meal-plan-list-label">Left out, because the recipe was deleted:</p>
-          <ul className="meal-plan-summary">
-            {deleted.map((e) => (
-              <li key={e.id}>{e.title}</li>
-            ))}
-          </ul>
-        </div>
-      )}
+      <LeftOut entries={inState('deleted')} reason="the recipe was deleted" />
+      <LeftOut entries={inState('failed')} reason="the recipe could not be loaded" />
       <div className="meal-plan-actions">
         <button
           type="button"
           className="btn btn-primary"
           onClick={onConfirm}
-          disabled={usable.length === 0}
-          {...{ [INITIAL_FOCUS_ATTRIBUTE]: '' }}
+          disabled={!canAdd}
+          // A disabled button cannot take focus; the dialog itself then does.
+          {...(canAdd ? { [INITIAL_FOCUS_ATTRIBUTE]: '' } : {})}
         >
           {alreadySent ? 'Add again' : 'Add'}
         </button>

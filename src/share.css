@@ -86,11 +86,6 @@
   margin-top: 14px;
 }
 
-/* --accent is under 4.5:1 on its soft background at this size. */
-.shared-meta .category-pill.inline {
-  color: var(--accent-hover);
-}
-
 .shared-difficulty {
   margin-left: 0;
   background: var(--surface-muted);
@@ -105,16 +100,6 @@
 
 .shared-origin p {
   margin: 0;
-}
-
-/* The real checkbox is invisible, so its focus is shown on the drawn one. */
-.shared-page .check-item {
-  position: relative;
-}
-
-.shared-page .check-item input:focus-visible + .custom-checkbox {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
 }
 
 @media (max-width: 720px) {
@@ -142,18 +127,7 @@
   }
 }
 
-/* Paper is white whatever the screen's theme is. */
 @media print {
-  .shared-page {
-    --bg: #fff;
-    --surface: #fff;
-    --surface-muted: #fff;
-    --border: #bbb;
-    --text: #000;
-    --text-muted: #333;
-    color: #000;
-  }
-
   .shared-main,
   .shared-card {
     max-width: none;

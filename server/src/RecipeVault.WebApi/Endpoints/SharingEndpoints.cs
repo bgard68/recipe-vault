@@ -8,9 +8,9 @@ using RecipeVault.WebApi.Http;
 namespace RecipeVault.WebApi.Endpoints;
 
 /// <summary>
-/// /api/recipes/{id}/share, the signed-in owner's switch for a recipe's link, and /api/shared,
-/// which opens a link without a sign-in. The link's token travels only in bodies: never in a path or
-/// query, which reach logs and telemetry.
+/// /api/recipes/{id}/share, the signed-in owner's switch for a recipe's link; /api/shares, which turns
+/// off all of the owner's links; and /api/shared, which opens a link without a sign-in. The link's
+/// token travels only in bodies: never in a path or query, which reach logs and telemetry.
 /// </summary>
 internal static class SharingEndpoints
 {
@@ -42,6 +42,10 @@ internal static class SharingEndpoints
         app.MapGet("/api/recipes/{id}/share", GetAsync);
         app.MapPost("/api/recipes/{id}/share", TurnOnAsync).AddEndpointFilter(RefuseOtherContentAsync).WithMetadata(new UncompressedResponse());
         app.MapDelete("/api/recipes/{id}/share", TurnOffAsync);
+
+        // Several store writes per link the user has, so it shares the import budget, as
+        // DELETE /api/me/data does. Like turning one link off, it works while sharing is off.
+        app.MapDelete("/api/shares", TurnOffAllAsync).RequireRateLimiting(RateLimitingSetup.ImportPolicy);
 
         // The only endpoint that shows a user's data without a sign-in.
         app.MapPost("/api/shared", OpenAsync)
@@ -84,6 +88,14 @@ internal static class SharingEndpoints
     {
         var user = ClientUser.SignedIn(context.User);
         await sharing.TurnOffAsync(user.UserId, id, cancellationToken);
+        return Results.NoContent();
+    }
+
+    /// <summary>204 once none of the user's links works, also when there were none.</summary>
+    private static async Task<IResult> TurnOffAllAsync(HttpContext context, RecipeSharingService sharing, CancellationToken cancellationToken)
+    {
+        var user = ClientUser.SignedIn(context.User);
+        await sharing.TurnOffAllAsync(user.UserId, cancellationToken);
         return Results.NoContent();
     }
 

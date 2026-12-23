@@ -142,5 +142,18 @@ export function usePasteRecipe({
     return true;
   };
 
-  return { isOpen, open, close, text, changeText, error, filledNotes, fill };
+  return {
+    isOpen,
+    open,
+    close,
+    text,
+    /** Closing the form would lose this text, so it asks first. */
+    hasText: text.trim() !== '',
+    changeText,
+    error,
+    filledNotes,
+    fill,
+  };
 }
+
+export type PasteRecipeBox = ReturnType<typeof usePasteRecipe>;

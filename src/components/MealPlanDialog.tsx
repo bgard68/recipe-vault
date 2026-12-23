@@ -1,5 +1,6 @@
 import { X } from 'lucide-react';
 import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { useBackdropClose } from '../hooks/useBackdropClose';
 import { useDialogFocus } from '../hooks/useDialogFocus';
 import '../mealPlan.css';
 
@@ -14,6 +15,7 @@ export function MealPlanDialog({ title, onClose, children }: MealPlanDialogProps
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
   useDialogFocus(panelRef);
+  const backdrop = useBackdropClose(onClose);
 
   useEffect(() => {
     // On document, not window, so stopPropagation keeps this Escape from also closing the
@@ -33,10 +35,11 @@ export function MealPlanDialog({ title, onClose, children }: MealPlanDialogProps
       role="dialog"
       aria-modal="true"
       aria-labelledby={titleId}
+      onMouseDown={backdrop.onMouseDown}
       onClick={(e) => {
-        // Rendered inside another dialog, the click would close that one too.
+        // The click is this dialog's alone, not for anything it may be rendered in.
         e.stopPropagation();
-        if (e.target === e.currentTarget) onClose();
+        backdrop.onClick(e);
       }}
     >
       <div ref={panelRef} className="modal-panel modal-small" tabIndex={-1}>

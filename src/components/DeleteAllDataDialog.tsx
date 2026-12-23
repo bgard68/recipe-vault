@@ -1,6 +1,7 @@
 import { Trash2, X } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { DELETE_ALL_CONFIRMATION, type DeleteAllDataState } from '../hooks/useDeleteAllData';
+import { useBackdropClose } from '../hooks/useBackdropClose';
 import { useDialogFocus } from '../hooks/useDialogFocus';
 import { deleteButtonLabel, waitReason, type DataPart, type DocumentPart, type PartCounts } from '../utils/deleteParts';
 import { DeleteChoices } from './DeleteChoices';
@@ -72,6 +73,9 @@ export function DeleteAllDataModal({
   const submitRef = useRef<HTMLButtonElement>(null);
   const retrying = useRef(false);
   useDialogFocus(panelRef);
+  const backdrop = useBackdropClose(() => {
+    if (!busy) onClose();
+  });
   const confirmed = typed === DELETE_ALL_CONFIRMATION;
   const waiting = waitReason(chosen, { waitingForWrites, waitingForLoad, savingDocuments });
   const ready = confirmed && chosen.length > 0 && !busy && waiting === null;
@@ -120,11 +124,9 @@ export function DeleteAllDataModal({
       aria-modal="true"
       aria-labelledby="delete-all-title"
       aria-describedby="delete-all-description"
-      onClick={() => {
-        if (!busy) onClose();
-      }}
+      {...backdrop}
     >
-      <div ref={panelRef} className="modal-panel modal-small" tabIndex={-1} onClick={(e) => e.stopPropagation()}>
+      <div ref={panelRef} className="modal-panel modal-small" tabIndex={-1}>
         <div className="modal-header">
           <div className="header-badges">
             <Trash2 size={20} className="accent-icon" />

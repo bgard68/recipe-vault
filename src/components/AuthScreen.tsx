@@ -1,9 +1,19 @@
-import { ChefHat, KeyRound, LogIn, ShieldCheck, User } from 'lucide-react';
+import { BookOpen, CalendarDays, ChefHat, KeyRound, Link, Lock, LogIn, ShieldCheck, ShoppingCart, User } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import type { SignInActions } from '../hooks/useSession';
+import '../signIn.css';
 import type { AuthSessionState, StorageMode } from '../types/recipe';
-import { errorMessage, reportError } from '../utils/errors';
+import { EntraSignIn } from './EntraSignIn';
 import { LegalLinks } from './LegalLinks';
+
+/** What the app does. The last two are about an account, which local preview does not have. */
+const BENEFITS = [
+  { icon: BookOpen, text: 'Save your recipes, or paste in the text of one you found' },
+  { icon: CalendarDays, text: 'Plan your meals for the week' },
+  { icon: ShoppingCart, text: 'Build a shopping list from your recipes' },
+  { icon: Link, text: 'Share a recipe with a link, and turn the link off at any time', needsAccount: true },
+  { icon: Lock, text: 'Your recipes are private to your account unless you share one', needsAccount: true },
+];
 
 interface AuthScreenProps {
   storageMode: StorageMode;
@@ -20,29 +30,6 @@ export function AuthScreen({
   onAuthenticated,
 }: AuthScreenProps) {
   const [name, setName] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [waking, setWaking] = useState(false);
-  const [error, setError] = useState('');
-
-  const handleEntraSignIn = async () => {
-    setError('');
-    setLoading(true);
-    setWaking(false);
-    try {
-      // The pop-up keeps this page loaded, so the session comes straight back here.
-      const session = await signIn.signInWithEntra(() => setWaking(true));
-      onAuthenticated(session);
-    } catch (err) {
-      setWaking(false);
-      reportError('Open Microsoft Entra sign-in', err);
-      setError(
-        signIn.isSignInTimedOut(err)
-          ? 'Sign-in did not finish in time, or its window was closed. Click Sign In to try again.'
-          : errorMessage(err, 'Could not open Microsoft Entra sign-in.')
-      );
-      setLoading(false);
-    }
-  };
 
   const handleLocalPreview = (e: FormEvent) => {
     e.preventDefault();
@@ -70,33 +57,9 @@ export function AuthScreen({
           </div>
         )}
 
-        {error && (
-          <div className="form-error" role="alert">
-            {error}
-          </div>
-        )}
-
         {signIn.entraConfigured ? (
           <div className="auth-form">
-            <button
-              type="button"
-              className="btn btn-primary auth-submit"
-              onClick={() => void handleEntraSignIn()}
-              disabled={loading}
-            >
-              <LogIn size={17} />
-              {waking ? 'Waking the service…' : loading ? 'Signing in…' : 'Sign In / Create Account'}
-            </button>
-            {waking && (
-              <p className="muted-copy" role="status" style={{ textAlign: 'center' }}>
-                The recipe service sleeps when nobody is using it. Waking it can take up to a
-                minute and a half.
-              </p>
-            )}
-            <p className="muted-copy" style={{ textAlign: 'center' }}>
-              Protected by <strong>Microsoft Entra External ID</strong> (email passcode,
-              password, or social sign-in).
-            </p>
+            <EntraSignIn signIn={signIn} onAuthenticated={onAuthenticated} />
             <button type="button" className="btn btn-secondary auth-submit" onClick={signIn.openDemo}>
               Try the demo
             </button>
@@ -138,20 +101,14 @@ export function AuthScreen({
           </>
         )}
 
-        <div className="auth-security-notes">
-          <div className="sec-point">
-            <ShieldCheck size={15} />
-            <span>Zero passwords stored in your Cosmos DB database</span>
-          </div>
-          <div className="sec-point">
-            <ShieldCheck size={15} />
-            <span>Auto-rotated OIDC signing keys (RS256 JWKS)</span>
-          </div>
-          <div className="sec-point">
-            <ShieldCheck size={15} />
-            <span>Each user&apos;s recipes isolated by Cosmos partition key</span>
-          </div>
-        </div>
+        <ul className="auth-security-notes sign-in-benefits">
+          {BENEFITS.filter(({ needsAccount }) => signIn.entraConfigured || !needsAccount).map(({ icon: Icon, text }) => (
+            <li key={text} className="sec-point">
+              <Icon size={15} aria-hidden="true" />
+              <span>{text}</span>
+            </li>
+          ))}
+        </ul>
 
         <p className="muted-copy" style={{ textAlign: 'center' }}>
           <LegalLinks />

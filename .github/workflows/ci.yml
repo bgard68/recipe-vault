@@ -64,6 +64,7 @@ on:
       - '.github/workflows/cosmos-soak.yml'
       - '.github/workflows/dependency-review.yml'
       - '.github/workflows/keep-warm.yml'
+      - '.github/workflows/nuget-audit.yml'
       - '.github/workflows/secret-scan.yml'
   pull_request:
     branches: [main]
@@ -85,6 +86,7 @@ on:
       - '.github/workflows/cosmos-soak.yml'
       - '.github/workflows/dependency-review.yml'
       - '.github/workflows/keep-warm.yml'
+      - '.github/workflows/nuget-audit.yml'
       - '.github/workflows/secret-scan.yml'
   # Manual run: every check, then (from main) the chosen deploy. 'none' only runs the checks.
   workflow_dispatch:
@@ -234,6 +236,11 @@ jobs:
       # The Cosmos DB emulator tests are not in the solution; the cosmos job below runs them.
       - name: Test
         run: dotnet test server/RecipeVault.slnx --no-build -c Release
+
+      # What the weekly nuget-audit.yml uses to decide pass or fail. Tested here because that
+      # workflow does not run on a push or pull request.
+      - name: Test the NuGet audit's rule
+        run: python3 -I scripts/test_nuget_vulnerabilities.py
 
   cosmos:
     name: API Cosmos DB tests (emulator, ${{ matrix.suite.name }})
@@ -412,14 +419,17 @@ jobs:
           # No later step pushes with the job token; keep it out of .git/config.
           persist-credentials: false
 
-      # The rule is tested before it is trusted with a deploy decision, and so is the guard each
-      # deploy workflow runs right before it deploys (scripts/deploy-guard.py); both deploy jobs
-      # need this job.
+      # The rule is tested before it is trusted with a deploy decision, and so are the guard each
+      # deploy workflow runs right before it deploys (scripts/deploy-guard.py) and the .NET version
+      # check of the API deploy (scripts/runtime-guard.py); both deploy jobs need this job.
       - name: Test the deploy rule
         run: python3 -I scripts/test_deploy_targets.py
 
       - name: Test the stale-deploy guard
         run: python3 -I scripts/test_deploy_guard.py
+
+      - name: Test the .NET version guard
+        run: python3 -I scripts/test_runtime_guard.py
 
       - name: Decide
         id: decide

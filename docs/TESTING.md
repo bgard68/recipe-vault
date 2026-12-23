@@ -2,7 +2,7 @@
 
 [Back to the main README](../README.md)
 
-**2,537 tests** across nine suites, run in CI on every change to code, tests or CI's own workflow.
+**2,770 tests** across eleven suites, run in CI on every change to code, tests or CI's own workflow.
 Tests are the specification: a failing test means the code is wrong until shown otherwise, and
 no test is weakened, skipped or moved out of a blocking check without the owner's approval.
 
@@ -10,20 +10,22 @@ no test is weakened, skipped or moved out of a blocking check without the owner'
 
 | Suite | Framework | Tests run | Needs | What it covers |
 | --- | --- | --- | --- | --- |
-| `server/tests/RecipeVault.UnitTests` | xUnit | 535 | nothing | Domain rules, the service layer, sharing, the local file store, idempotency, failure mapping, architecture rules, the Cosmos DB indexing policy covering every query |
-| `server/tests/RecipeVault.ApiTests` | xUnit, ASP.NET Core test host | 599 | nothing | Every endpoint over HTTP: auth, Entra tokens, conditional requests, idempotency keys, the meal plan and shopping list, shared links, choosing what to delete, limits, request bodies, rate limiting, errors, CORS, the start-up store check |
-| `server/tests/RecipeVault.CosmosTests` | xUnit | 127 | Cosmos DB emulator (Docker) | The Cosmos DB store against the real emulator: contract, versions, limits, idempotency, sample seeding, the cap's count charge, paging, deleting all of a user's data, the meal plan and shopping list, shared links |
-| `test/*.test.mjs` | Node test runner | 1,191 | nothing | Web app: API client, sign-in, retries, timeouts, idempotency keys, import, conflicts, the meal plan, the shopping list, sharing, scaling amounts, hooks, components, accessibility, architecture rules |
+| `server/tests/RecipeVault.UnitTests` | xUnit | 574 | nothing | Domain rules, the service layer, sharing, the local file store, idempotency, failure mapping, architecture rules, the Cosmos DB indexing policy covering every query |
+| `server/tests/RecipeVault.ApiTests` | xUnit, ASP.NET Core test host | 627 | nothing | Every endpoint over HTTP: auth, Entra tokens, conditional requests, idempotency keys, the meal plan and shopping list, shared links, choosing what to delete, limits, request bodies, rate limiting, errors, CORS, the start-up store check |
+| `server/tests/RecipeVault.CosmosTests` | xUnit | 129 | Cosmos DB emulator (Docker) | The Cosmos DB store against the real emulator: contract, versions, limits, idempotency, sample seeding, the cap's count charge, paging, deleting all of a user's data, the meal plan and shopping list, shared links |
+| `test/*.test.mjs` | Node test runner | 1,331 | nothing | Web app: API client, sign-in, retries, timeouts, idempotency keys, import, conflicts, the meal plan, the shopping list, sharing, scaling amounts, hooks, components, accessibility, architecture rules |
 | `e2e/*.spec.ts` | Playwright (Chromium) | 18 | nothing (starts its own API and sites) | The real UI against the real API, end to end |
 | `scripts/test_deploy_targets.py` | Python unittest | 12 | Python | Which part of the app a push deploys (`scripts/deploy-targets.py`) |
 | `scripts/test_deploy_guard.py` | Python unittest | 16 | Python, git | That a deploy never replaces newer code that already succeeded (`scripts/deploy-guard.py`) |
+| `scripts/test_runtime_guard.py` | Python unittest | 14 | Python | That an API build for another .NET version than the web app runs is not deployed (`scripts/runtime-guard.py`) |
+| `scripts/test_nuget_vulnerabilities.py` | Python unittest | 10 | Python | That the weekly NuGet audit fails on a known advisory, direct or indirect, and on a report that checked nothing (`scripts/nuget-vulnerabilities.py`) |
 | `scripts/test_trx_only_connection_errors.py` | Python unittest | 31 | Python | That a Cosmos DB test batch is retried only for an emulator fault (`scripts/trx-only-connection-errors.py`) |
 | `scripts/test_cosmos_batches.py` | Python unittest | 8 | Python, bash | That CI's Cosmos DB jobs together run every test class exactly once, and a failed or empty batch fails its job (`scripts/cosmos-tests-in-batches.sh`, `ci.yml`) |
 
 Counts are the tests each suite ran locally on 2026-12-22, except the Cosmos DB suite: its count is
 taken from the source, not from a local run, and CI runs it (see [In CI](#in-ci)). A test with
 several inputs counts once per input when it runs, but `dotnet test --list-tests` lists some of
-those tests once, so it shows fewer (507 and 591 for the first two).
+those tests once, so it shows fewer (546 and 619 for the first two).
 
 ## Run them
 
@@ -35,6 +37,7 @@ those tests once, so it shows fewer (507 and 591 for the first two).
 | Type-check | `npm run typecheck` |
 | End to end | `npx playwright install chromium` once, then `npm run test:e2e`; one file: `npx playwright test e2e/kitchen.spec.ts` |
 | Cosmos DB tests | see [setup](setup.md#run-the-cosmos-db-tests) |
+| CI script tests | `python3 -I scripts/test_runtime_guard.py`, and the same for each `scripts/test_*.py`; on Windows, `python` |
 
 The Cosmos DB tests are not in `server/RecipeVault.slnx`, so the normal run needs no emulator.
 Without the emulator they **fail** with instructions; they never skip, so a missing emulator can
@@ -47,14 +50,15 @@ never read as a pass.
 | Area | Classes |
 | --- | --- |
 | Domain rules | `RecipeBuilderTests`, `RecipeLinkTests`, `RecipeTextLimitsTests` |
-| Limits | `RecipeLimitTests`, `RecipeBatchLimitTests` |
+| Limits | `RecipeLimitTests`, `RecipeBatchLimitTests`; `RecipeStorageLimitTests` (the 20 MB of recipes per user: what is refused and what never is), `RecipeStorageStoreTests` (how each store adds up the sizes; no emulator), `SizeCheckQueueTests` (two checks at once, one per user, and the longest wait) |
 | Service | `RecipeServiceTests`, `RecipeServiceConditionalTests`, `RecipeServiceConcurrencyTests`, `RecipeServiceSampleTests`, `RecipeSearchTests` |
 | Idempotency | `IdempotencyKeyTests`, `IdempotentRecipeServiceTests`, `LocalFileIdempotencyTests` |
 | Meal plan and shopping list | `KitchenBuilderTests` (the rules), `InMemoryUserDocumentStoreContractTests`, `LocalFileUserDocumentStoreTests`, `CosmosUserDocumentTests` (which store the app registers, and the reserved ids; no emulator) |
-| Sharing | `RecipeSharingServiceTests`; `RecipeSharingFailureTests` (making, ending, deleting and resetting samples stopped at each store call and repeated, and two requests at once); `InMemoryRecipeShareStoreContractTests`, `LocalFileRecipeShareStoreTests`, `CosmosShareReservedIdTests` (no emulator) |
+| Sharing | `RecipeSharingServiceTests`; `RecipeSharingFailureTests` (making, ending, deleting and resetting samples stopped at each store call and repeated, and two requests at once); `TurnOffAllSharingTests` (ending every link: a failure part-way, and links made meanwhile); `InMemoryRecipeShareStoreContractTests`, `LocalFileRecipeShareStoreTests`, `CosmosShareReservedIdTests` (no emulator) |
 | Store contract | `InMemoryRecipeRepositoryContractTests`, `LocalFileRecipeRepositoryContractTests` |
 | Local file store | `LocalFileRecipeRepositoryTests`, `LocalFileVersionsAndCountTests` |
 | Cosmos DB failure mapping (no emulator) | `CosmosStoreFailuresTests`, `CosmosBatchExceptionTests`, `CosmosClientOptionsFactoryTests` |
+| Reserved ids | `SamplesMarkerIdTests` (no recipe id reaches the samples marker, also with `#` or `?` after its name) |
 | Architecture | `LayerDependencyTests`, `ApplicationPortArchitectureTests`, `EmptyCatchArchitectureTests` |
 | Test setup | `CosmosTestTraitTests` (every Cosmos DB test class has the category CI selects by, so none is left out unnoticed) |
 
@@ -68,12 +72,13 @@ The whole API runs in-process over HTTP, with an in-memory store (`LocalFileStor
 | Sign-in | `AuthBypassTests`, `AuthorizationTests`, `EntraJwtTests` |
 | Endpoints | `RecipeEndpointTests`, `SampleRecipeEndpointTests`, `LocalFileStoreEndpointTests` |
 | Meal plan and shopping list | `KitchenEndpointTests` (saving only over the version read, limits, one user's documents kept from another), `LocalFileKitchenTests` |
-| Sharing | `SharingEndpointTests` (the same answer for every link that does not work, only the listed fields shown, the token in no log), `SharingSettingsTests` (the report address, the pause and the two rate limits) |
+| Sharing | `SharingEndpointTests` (the same answer for every link that does not work, only the listed fields shown, the token in no log), `SharingSettingsTests` (the report address, the pause and the two rate limits), `StopAllSharingEndpointTests` (only the caller's links end, also while sharing is off) |
 | Deleting data | `DeleteChosenDataTests` (exactly the chosen parts, and nothing without the right confirmation) |
 | Concurrency | `ConditionalRequestTests`, `ETagsInListTests` |
 | Idempotency | `IdempotencyKeyTests`, `KeyLeftPendingTests` (a saved create or import answers 201 even if its key could not be marked completed) |
-| Limits and input | `RecipeLimitEndpointTests`, `BodyLimitTests`, `JsonBodyBufferTests`, `LargeRecipeUpdateTests`, `NonFiniteNumberTests`, `JsonContentTypeTests` (415), `InvalidTextBodyTests` (text that is not valid Unicode) |
-| Resilience | `StoreFailureTests`, `RateLimitingTests`, `ConcurrentListLimitTests`, `ConcurrentUpdateLimitTests`, `ErrorHandlingAndCorsTests`, `StartupStoreCheckTests` (the health headers) |
+| Limits and input | `RecipeLimitEndpointTests`, `StorageLimitEndpointTests` (422 and nothing saved past 20 MB), `SizeCheckQueueEndpointTests` (a size check that waited too long is a 429 and nothing is saved), `BodyLimitTests`, `JsonBodyBufferTests`, `LargeRecipeUpdateTests`, `NonFiniteNumberTests`, `JsonContentTypeTests` (415), `InvalidTextBodyTests` (text that is not valid Unicode) |
+| Resilience | `StoreFailureTests`, `RateLimitingTests`, `ConcurrentListLimitTests`, `ConcurrentUpdateLimitTests`, `ErrorHandlingAndCorsTests`, `StartupStoreCheckTests` (the health headers, and `unavailable` while the check has failed), `StoreOutageWatchTests` (a later outage shows and ends by itself, and health requests never read the store), `HealthHeadTests` (`HEAD` answers like `GET`) |
+| Response headers | `SecurityHeadersTests` (`nosniff` on answers, refusals and errors) |
 
 ### Cosmos DB tests (`RecipeVault.CosmosTests`)
 
@@ -89,6 +94,7 @@ The whole API runs in-process over HTTP, with an in-memory store (`LocalFileStor
 | `CosmosPagingAndErasureContractTests` (paging and delete-all, the same contract as the other stores) | 17 |
 | `CosmosUserDocumentTests` (the meal plan and shopping list store, with the same contract as the other stores) | 8 |
 | `CosmosRecipeShareTests` (share records and lookups, with the same contract as the other stores, and the lookup's expiry) | 16 |
+| `CosmosStorageLimitTests` (whose recipes count towards the size limit, and that only a large save pays for adding up) | 2 |
 
 Each run creates its own database (`rv-tests-<guid>`) and deletes it afterwards.
 
@@ -108,15 +114,19 @@ Sign-in, import, list loading and accessibility:
 | --- | --- |
 | `authEntra` | With a fake MSAL client: tokens stay in memory, the API gets the access token and never the ID token, renewal falls back to a pop-up, and a renewal that returns another account, or ends after sign-out, is refused and nothing is sent |
 | `useSession` | Replies meant for an earlier session can be told apart, a failed Microsoft sign-out is shown, and the sign-in screen does not wait for the API |
+| `signInAgain`, `signInAgainMsal` | "Start again" after a closed sign-in window: only the latest sign-in signs anybody in, and the second file checks that against the installed MSAL; the account window shows a renewed sign-in |
+| `expiryWhileEditing` | The real app: a 401 on the meal plan or shopping list does not close the open recipe form, and the session ends when the form closes unless a save worked |
 | `accessibility` | Errors are announced, and form errors are scrolled into view; the fields it checks have names; filter pills and rating stars say which one is on |
 | `importPlan` | How a backup is split (100 recipes, 1 MiB), and what the user is told at the end |
 | `importInChunks` | The import against a scripted server with the real limits: a big backup arrives whole, a second try with the same file saves nothing twice, a refused entry's message says which recipes to take out, a 413 halves the chunk, and sign-out stops it and frees the next session |
+| `importEnds` | What the user is told about a file with nothing to import, and delete-all waiting, for the same user only, for a chunk sent before the session ended |
 | `sessionOwnership`, `sessionChangeInHooks` | A request belongs to the session it started in: it is never sent or resent with the next user's token, and its errors are not shown to them |
 | `sessionExpiry`, `sessionExpiryBusy` | When a session ends, nothing the last user left open can be seen or saved by the next one, no action stays busy for them, and search and filters are reset; a late renewal or save is refused, signing in again works at once, and a token renewal closes nothing |
 | `duplicateKeys` | A duplicate or a new recipe keeps its key until it is saved, delete-all forgets the keys, and which recipes have a quick update running |
 | `useDuplicateRecipe`, `duplicateSessions`, `recipeCopy` | Duplicate leaves the original open, its message says which recipe is open, each copy gets its own title within the API's limit, and a retry finishes the same copy, for the same user only |
 | `listLoadGuards` | Delete-all sends nothing while the list loads and cancels a running load when it succeeds; an import waits out a 60-second `Retry-After`; a long message stays on screen longer, and an older message's timer never removes it |
 | `appListLoading` | The real app: what is disabled while the list loads or after a failed load, "Try again" waiting for an import, and Edit waiting for a favorite change |
+| `refreshRecipes` | The quiet second read of the list only adds what is new, undoes no save or delete made meanwhile, and does not end the session when it fails |
 
 The demo, pasting a recipe, and the legal pages:
 
@@ -124,15 +134,20 @@ The demo, pasting a recipe, and the legal pages:
 | --- | --- |
 | `demoMode` | The demo sends nothing to the API or Microsoft, an account MSAL already holds at start-up (scripted with a fake client) wins over its link, and demo and account recipes never mix |
 | `demoLocalPreview` | Without Entra settings the demo link changes nothing |
+| `recipesLocalTabs` | Recipes kept in the browser, open in two tabs: a change keeps the other tab's changes to other fields, and does not bring back a recipe deleted there |
 | `parsePastedRecipe` | Reading JSON-LD, page source and plain text; each limit is the API's own, and going over one gives a warning |
 | `parsePastedRecipeHostile` | Hostile pastes: markup, invisible characters, bad links, deep nesting and huge input give plain text within the limits, or a refusal, and stay fast |
 | `parsePastedRecipeValues` | Ingredient lines, times and servings as sites write them give the right value or none, stay right when doubled, and no step is lost because it looks like a label |
 | `pasteRecipe` | The form: nothing is saved before Create Recipe, typed values are replaced only after a yes, a failure keeps the text, and the paste is not logged |
 | `ingredientOrder` | Moving an ingredient up or down: the row keeps its values, id and focus, the new position is announced, and the order shown is the order saved |
 | `demoWording` | The delete-all and restore-samples dialogs speak of the demo in the demo, and keep their wording for a signed-in user |
-| `legalPages` | `privacy.html` and `terms.html` have no scripts or inline styles, load only their own stylesheet, hold no email address and are part of the build |
+| `legalPages` | `privacy.html` and `terms.html` have no scripts or inline styles, load only their own stylesheet and the tab icon, hold no email address and are part of the build |
+| `legalPagesIcon` | Both pages have the app's tab icon |
 | `parsePastedRecipeEmail` | A recipe pasted from an email: greetings and sign-offs are not taken for the title or a step |
+| `parsePastedRecipeSurroundings` | More greetings, sign-offs and a recipe card's unit and scale buttons are left out, and titles, steps and ingredients that resemble them stay |
 | `quickPasteIngredients` | The form's quick paste list: an amount is read whole or left in the item as written |
+| `recipeFormUnsaved` | Text still in a paste box: Save includes the quick paste lines, and closing the form or leaving the page asks first |
+| `recipeFormFocus` | Focus after removing a row, after Parse & Append and on a refused link, and a held Enter key does not go on to the next button |
 
 The meal plan, the shopping list, sharing and deleting data:
 
@@ -141,12 +156,15 @@ The meal plan, the shopping list, sharing and deleting data:
 | `kitchenApi` | Reading and saving with a version, which saves may outlive the page, an unusable answer is an error and not an empty document, and browser-only storage |
 | `userDocument` | Syncing: one save at a time, conflicts, lost answers, a full list or plan after a conflict, retries, a 401 with something unsaved, leaving the page, sign-out, and a delete while something is being saved |
 | `mealPlan`, `mealPlanView` | Days and weeks in any time zone and across clock changes, and making room in a full plan; planning, changing and removing a recipe, focus and messages |
+| `missingRecipes` | The real app: a planned recipe that is not on the list is looked for once before the plan says that it was deleted |
 | `shoppingList`, `shoppingAmounts`, `shoppingListView` | Which items are added up and how a total is written, an amount that is not certain is not added up, applying a change twice; the view's rows, focus, copying and printing |
 | `scaleIngredient`, `scaleRange`, `ingredientChecklist` | Amounts, ranges and second measures at other servings, and that an amount that cannot be scaled safely is left as written and said so |
+| `cookingAmounts` | Scaled amounts are shown in measures a cook has, never as zero, and say so when they are not exact; the shopping list still adds up the exact ones |
 | `kitchenWiring` | The real app: adding and planning from a recipe's window, messages, dialogs, and signing out with something unsaved |
 | `appViews` | Switching between Recipes, Meal plan and Shopping list: focus, and each document loaded only when needed |
 | `copyOverView` | A copy made over the meal plan or the shopping list leaves that view on screen; a new recipe goes to the recipes |
 | `shareRecipe` | The Share dialog: a link is shown once, and after a lost answer it does not claim that sharing is on or off without knowing |
+| `stopAllSharing` | Stop All Sharing asks first and does not say "stopped" after a failure; a refusal after an earlier try does not count as "nothing changed", here or in the Share dialog |
 | `sharedRecipePage` | The page a link opens: the token only in the request body, nothing stored, no sign-in code loaded, hostile values shown as text, the photo only after a click, and the report email |
 | `deleteChoices`, `earlierWrites` | Exactly the chosen parts are deleted, and a recipe write from an earlier session of the same user is waited for |
 
@@ -154,7 +172,12 @@ Recipe cards, the recipe window and other small parts:
 
 | File | What it checks |
 | --- | --- |
+| `appHeader` | The header's buttons and its More menu on phones, with keyboard and focus, and the words for where recipes are saved |
+| `recipeCollectionControls` | Where focus goes in the toolbar, the list and the delete question, the counts only once they are known, what an empty collection says, and declared sizes (stars, card text, the room for a toast) |
+| `colorContrast` | Computed from the stylesheets, in both themes and in print: 4.5:1 for text, 3:1 for icons, control outlines and the focus ring |
 | `recipeDetailHeader` | The buttons of the recipe window and its More menu on phones, with keyboard and focus |
+| `recipeWindowStates` | The recipe window says whether a recipe is a favorite and a step is ticked, and announces new servings |
+| `backdropClose` | Only a press and a click beside a window close it, not a text selection dragged out of it; the account window and the recipe form included |
 | `savedRecipeVisible` | A new recipe that the search or filters would hide is shown, and the message says how |
 | `movedRowHighlight` | The ingredient row moved last is marked |
 | `photoFallback` | A photo that does not load looks like no photo, and a changed link is tried again |
@@ -189,7 +212,9 @@ overwriting a newer edit.
 
 `deleteData.spec.ts`: deleting only the shopping list, only the recipes, and everything.
 
-`narrowScreen.spec.ts`: nothing scrolling sideways on a 320-pixel-wide screen.
+`narrowScreen.spec.ts`: on a 320-pixel-wide screen, nothing scrolls sideways, also with the
+header's More menu open, and the delete question is
+neither cut off by its window nor squeezed by its buttons.
 
 `playwright.config.ts` starts the API with a made-up report address, because sharing is off without
 one, and `e2e/start-api.mjs` raises the shared-link rate limits. In every file but `recipes.spec.ts`
@@ -222,11 +247,11 @@ Each rule is also run against code that breaks it, to prove the check can fail.
 | Job | Runs | Blocks |
 | --- | --- | --- |
 | Frontend | lint, web tests, type-check, build, and a check that the production bundle has no test path | Yes |
-| API | build (warnings are errors) and the unit and API tests | Yes |
+| API | build (warnings are errors), the unit and API tests, and the tests of the NuGet audit's rule (`scripts/test_nuget_vulnerabilities.py`) | Yes |
 | Browser E2E | Playwright | Yes; gates both deploys |
 | Cosmos DB, blocking | 125 emulator tests in five batches, each a job of its own with a fresh emulator, side by side; a batch that failed only from an emulator fault (a dropped connection, a thrown 408 timeout, or a crash Docker reports) runs once more. Each job first runs the 31 tests of that retry rule and the tests of the batch split (`scripts/test_cosmos_batches.py`). One required check, `API Cosmos DB tests (emulator, blocking)`, combines the five results | Yes; gates Deploy API |
 | Cosmos DB, large batch | the 2 `EmulatorLargeBatch` tests | No: reports only |
-| Decide what to deploy | the tests of the deploy rule (`scripts/test_deploy_targets.py`) and of the stale-deploy guard (`scripts/test_deploy_guard.py`), then, on `main`, which part to deploy | Yes |
+| Decide what to deploy | the tests of the deploy rule (`scripts/test_deploy_targets.py`), of the stale-deploy guard (`scripts/test_deploy_guard.py`) and of the .NET version guard (`scripts/test_runtime_guard.py`), then, on `main`, which part to deploy | Yes |
 
 CI is also the deploy pipeline: its Deploy API job runs only after Frontend, API, Browser E2E and
 Cosmos DB (blocking) pass for the same commit, and its Deploy web job after Frontend, API and
@@ -241,13 +266,17 @@ often the emulator fails.
 `actionlint.yml` runs only when a workflow file changes: actionlint 1.7.12 (pinned by digest),
 with the shellcheck and pyflakes in its image checking every `run:` step. Any finding fails it.
 
+`nuget-audit.yml` runs weekly or by hand and blocks nothing: it fails when a NuGet package of any
+.NET project, the Cosmos DB tests included, has a known security advisory.
+
 ## What is not covered, and why
 
 - **The live Cosmos DB service.** Tests run against Microsoft's emulator, which has failures the
   service does not. The two large-batch tests are checked against the emulator in a non-blocking
   job, and the same rules are checked without it.
 - **Real Entra sign-in.** API tests sign their own tokens with a test key and check every
-  validation rule; the web tests use a fake MSAL client; the end-to-end tests use the local
+  validation rule; the web tests use a fake MSAL client, or in `signInAgainMsal` the installed MSAL with
+  Microsoft's answers scripted; the end-to-end tests use the local
   sign-in bypass. Signing in through Microsoft is checked by hand after setup.
 - **Pasting a recipe, and most of the demo, in a real browser.** The web tests cover both. The Playwright
   tests do not paste, and use the demo only for the meal plan, the shopping list and deleting the list.

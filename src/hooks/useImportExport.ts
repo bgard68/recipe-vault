@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState, type ChangeEvent, type Dispatch, type SetStateAction } from 'react';
+import { getCurrentSession } from '../api/authSessionStore';
 import { importRecipes } from '../api/recipesApi';
 import type { RecipeVersions } from '../api/recipeVersions';
 import { ApiError, errorMessage, isDomException, reportError } from '../utils/errors';
-import { importMessage, type ImportOutcome } from '../utils/importMessage';
+import { importMessage, NOT_A_BACKUP, type ImportOutcome } from '../utils/importMessage';
 import { halve, importEntries, planImport, readBackup, type ImportChunk, type ImportPlan } from '../utils/importPlan';
 import { withSavedFirst } from '../utils/recipeList';
+import { trackAbortableWrite } from '../utils/writesInFlight';
 import type { Recipe, StorageMode } from '../types/recipe';
 import { useSubmissionKeys } from './useSubmissionKeys';
 
@@ -51,7 +53,8 @@ export function useImportExport({
   // runs after every render.
   //
   // The run is let go at once, not when it ends: it may be waiting for a sign-in pop-up, which no
-  // abort reaches, and that must not hold back the next session's import or delete-all.
+  // abort reaches, and that must not hold back the next session's import. Only the same user's
+  // delete-all still waits for it, as it does for a save (see trackAbortableWrite).
   useEffect(() => {
     if (!run.current || run.current.isCurrent()) return;
     run.current.controller.abort();
@@ -91,11 +94,10 @@ export function useImportExport({
       const inputs = recipesOf(chunk);
       const slot = slotOf(chunk);
       try {
-        const saved = await importRecipes(
-          inputs,
-          storageMode,
-          () => keys.keyFor(slot, inputs),
-          controller.signal
+        // Counted as this user's, also if the session ends meanwhile, so that a delete-all after
+        // signing in again waits for a chunk that may still be saved.
+        const saved = await trackAbortableWrite(getCurrentSession()?.userId, isCurrent, () =>
+          importRecipes(inputs, storageMode, () => keys.keyFor(slot, inputs), controller.signal)
         );
         if (!isCurrent()) return null;
         versions.recordEach(saved.recipes, saved.etags);
@@ -132,7 +134,7 @@ export function useImportExport({
     const backup = readBackup(await file.text());
     if (!current.isCurrent()) return;
     if (!backup) {
-      notify('Invalid JSON backup format');
+      notify(NOT_A_BACKUP);
       return;
     }
     const entries = importEntries(backup);
@@ -164,7 +166,7 @@ export function useImportExport({
       // session change the message is nobody's to see, so it is only logged.
       reportError('Import recipes', err);
       if (mine.isCurrent()) {
-        notify(err instanceof SyntaxError ? 'Could not read JSON file' : errorMessage(err, 'Import failed'));
+        notify(err instanceof SyntaxError ? NOT_A_BACKUP : errorMessage(err, 'Import failed'));
       }
     } finally {
       // Let go already when the session changed (above); `run` may then be the next session's.

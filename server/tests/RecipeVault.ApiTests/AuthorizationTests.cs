@@ -47,6 +47,7 @@ public sealed class AuthorizationTests : IDisposable
                 "DELETE /api/me/data",
                 "DELETE /api/recipes/{id}",
                 "DELETE /api/recipes/{id}/share",
+                "DELETE /api/shares",
                 "GET /api/auth/me",
                 "GET /api/meal-plan",
                 "GET /api/recipes/",
