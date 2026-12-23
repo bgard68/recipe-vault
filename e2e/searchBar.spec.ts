@@ -31,6 +31,26 @@ test('the filters open over the recipes, which stay where they are, and under th
   expect(await onTop()).toBe('header');
 });
 
+test('a phone offers five tags, and the arrow keys pass over the ones it hides', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await signIn(page);
+  const field = page.getByRole('searchbox', { name: 'Search recipes' });
+  await expect(field).toHaveAttribute('placeholder', /#tag/);
+  // The hint is whole: none of it is cut off.
+  expect(await field.evaluate((input) => input.scrollWidth <= input.clientWidth)).toBe(true);
+
+  await field.click();
+  const tags = page.getByRole('group', { name: 'Tags' }).getByRole('button');
+  await expect(tags).toHaveCount(5);
+  await tags.last().focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(tags.last()).toBeFocused();
+  await page.setViewportSize({ width: 1000, height: 640 });
+  await expect(tags).toHaveCount(8);
+  await page.keyboard.press('ArrowRight');
+  await expect(tags.nth(5)).toBeFocused();
+});
+
 test('a filter is chosen by keyboard alone, and Escape keeps the typed text', async ({ page }) => {
   await signIn(page);
   const field = page.getByRole('searchbox', { name: 'Search recipes' });

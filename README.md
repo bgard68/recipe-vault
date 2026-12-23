@@ -16,9 +16,10 @@ keeps its recipes only in your browser.
 - Create, edit, search, tag, rate and favourite recipes, with ingredients (dragged into order by
   mouse or finger, or moved with arrows), steps, notes, a photo link and a source link.
 - Tag a recipe for a holiday, such as Christmas or Thanksgiving, with one tap. The search box also
-  filters by recipe type, holiday and favourites.
+  filters by recipe type, tag, holiday, favourites, easy recipes and those of 30 minutes or less.
 - Search by words, which must all be found in the title, type, description, tags or ingredients, or filter
-  by tag with `#vegan`; a tag with spaces is quoted, `#"gluten free"`.
+  by tag with `#vegan`; a tag with spaces is quoted, `#"gluten free"`. Accents do not
+  matter, and a search that finds nothing is tried again with one letter of a word changed.
 - While cooking, tick off ingredients and steps. The ticks and the chosen servings stay until you sign
   out or reload the page, and an open recipe keeps the screen on where the browser allows it.
 - Paste a recipe's text, or a recipe page's source, to fill in a new recipe's form. It is read in

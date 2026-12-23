@@ -2,7 +2,7 @@
 
 [Back to the main README](../README.md)
 
-**3,511 tests** across eleven suites, run in CI on every change to code, tests or CI's own workflow.
+**3,532 tests** across eleven suites, run in CI on every change to code, tests or CI's own workflow.
 Tests are the specification: a failing test means the code is wrong until shown otherwise, and
 no test is weakened, skipped or moved out of a blocking check without the owner's approval.
 
@@ -13,8 +13,8 @@ no test is weakened, skipped or moved out of a blocking check without the owner'
 | `server/tests/RecipeVault.UnitTests` | xUnit | 735 | nothing | Domain rules, the service layer, sharing, the local file store, keeping what a newer version stored, idempotency, failure mapping, architecture rules, the Cosmos DB indexing policy covering every query |
 | `server/tests/RecipeVault.ApiTests` | xUnit, ASP.NET Core test host | 776 | nothing | Every endpoint over HTTP: auth, Entra tokens, conditional requests, idempotency keys, the meal plan and shopping list, shared links, blocking one of them, choosing what to delete, limits, request bodies, rate limiting, the daily traffic limit, errors, CORS, the start-up store check |
 | `server/tests/RecipeVault.CosmosTests` | xUnit | 183 | Cosmos DB emulator (Docker) | The Cosmos DB store against the real emulator: contract, versions, keeping what a newer version stored, limits, idempotency, sample seeding, the cap's count charge, paging, deleting all of a user's data, the meal plan and shopping list, shared links |
-| `test/*.test.mjs` | Node test runner | 1,692 | nothing | Web app: API client, sign-in, staying signed in after a reload, the Back button, retries, timeouts, idempotency keys, import, conflicts, holidays, dragging ingredients, the meal plan, the shopping list, sharing, scaling amounts, hooks, components, accessibility, architecture rules |
-| `e2e/*.spec.ts` | Playwright (Chromium) | 34 | nothing (starts its own API and sites) | The real UI against the real API, end to end, the browser's Back button, and dragging with a mouse and a finger |
+| `test/*.test.mjs` | Node test runner | 1,712 | nothing | Web app: API client, sign-in, staying signed in after a reload, the Back button, retries, timeouts, idempotency keys, import, conflicts, holidays, dragging ingredients, the meal plan, the shopping list, sharing, scaling amounts, hooks, components, accessibility, architecture rules |
+| `e2e/*.spec.ts` | Playwright (Chromium) | 35 | nothing (starts its own API and sites) | The real UI against the real API, end to end, the browser's Back button, and dragging with a mouse and a finger |
 | `scripts/test_deploy_targets.py` | Python unittest | 12 | Python | Which part of the app a push deploys (`scripts/deploy-targets.py`) |
 | `scripts/test_deploy_guard.py` | Python unittest | 16 | Python, git | That a deploy never replaces newer code that already succeeded (`scripts/deploy-guard.py`) |
 | `scripts/test_runtime_guard.py` | Python unittest | 14 | Python | That an API build for another .NET version than the web app runs is not deployed (`scripts/runtime-guard.py`) |
@@ -201,6 +201,7 @@ Recipe cards, the recipe window and other small parts:
 | `holidays` | Which tags stand for a holiday, however they are typed, and the order the holidays come in |
 | `holidayTags` | The one-tap holidays under the tag field: the rest of the typed text is left alone, and the 12-tag limit and the question about unsaved changes still work |
 | `searchBar` | The search box that holds the filters too: what typing finds and offers, adding and removing filters by mouse, touch and keyboard, when the choices open and close, and where focus goes |
+| `smartSearch` | Tags and quick filters to choose from, the number of recipes found and when it is announced, accents, one mistyped letter, and the arrow keys |
 | `holidayFilter` | The Holiday filter offers only the holidays in use, and can always be undone |
 | `recipeTypePhotos` | A recipe without a photo gets the photo of its type, and every type has one in the project |
 | `samplePhotos` | Every sample recipe shows a photo of its own from the project, never from another site; the user's own photo wins, and a renamed sample shows none |
@@ -240,7 +241,7 @@ overwriting a newer edit.
 header's More menu open, and the delete question is
 neither cut off by its window nor squeezed by its buttons.
 
-`searchBar.spec.ts`: the filters open over the recipes and under the header, and work by keyboard alone.
+`searchBar.spec.ts`: the filters open over the recipes and under the header, work by keyboard alone, and offer fewer tags on a phone.
 
 `ingredientDrag.spec.ts`: an ingredient dragged with the mouse and saved; at phone size, with real touch
 input, a drag that scrolls a long form, a finger beside the grip that only scrolls, and a tap that shows

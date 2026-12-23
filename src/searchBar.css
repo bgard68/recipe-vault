@@ -30,13 +30,18 @@
   color: var(--text-muted);
 }
 
-/* Beside the chips where it fits. Typed text needs more room than an empty field, which would
-   otherwise be a blank line under the chips on a phone. */
+/* Beside the chips. Empty, it always fits there, taking back the gap before it, or it would be a blank
+   line under a full row of chips on a phone; a press anywhere in the box goes to it. Typed text needs
+   room, and goes to a new line for it. */
 .search-text {
   flex: 1;
   display: flex;
   align-items: center;
-  min-width: 48px;
+  min-width: 0;
+}
+
+.search-chip + .search-text {
+  margin-left: -6px;
 }
 
 .search-text.has-text {
@@ -122,6 +127,7 @@
 .filter-choices {
   display: flex;
   flex-wrap: wrap;
+  min-width: 0;
   gap: 6px;
 }
 
@@ -129,6 +135,26 @@
   background: var(--text);
   border-color: var(--text);
   color: var(--bg);
+}
+
+/* A tag can be longer than the screen is wide. */
+.search-chip,
+.filter-choices .filter-pill {
+  min-width: 0;
+  max-width: 100%;
+}
+.choice-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.search-chip > svg {
+  flex: none;
+}
+/* What a press would add to the typed text. */
+.choice-name b {
+  color: var(--text);
+  font-weight: 700;
 }
 
 /* Finger-sized on a tablet too; styles.css does it for phones. */
@@ -181,6 +207,10 @@
   .filter-group {
     display: grid;
     gap: 4px;
+  }
+  /* The most used tags; the keyboard needs the room, and typing finds the others. */
+  .filter-choices.has-tags .filter-pill:nth-child(n + 6) {
+    display: none;
   }
 
   /* Only an icon, so that the search box gets the width. The drop-down lies over it, unseen. */

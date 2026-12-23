@@ -25,7 +25,7 @@ import { useImportExport } from './hooks/useImportExport';
 import { useImportRepeats } from './hooks/useImportRepeats';
 import { useKitchen } from './hooks/useKitchen';
 import { useMissingRecipes } from './hooks/useMissingRecipes';
-import { useRecipeFilters } from './hooks/useRecipeFilters';
+import { toolbarFilters, useRecipeFilters } from './hooks/useRecipeFilters';
 import { useRecipeForm } from './hooks/useRecipeForm';
 import { useRecipeMutations } from './hooks/useRecipeMutations';
 import { useRecipes } from './hooks/useRecipes';
@@ -184,18 +184,7 @@ export function App() {
               recipeCount={recipes.length}
               countsKnown={recipesReady}
               refresh={refresh}
-              favoriteCount={filters.favoriteCount}
-              search={filters.search}
-              onSearchChange={filters.setSearch}
-              category={filters.category}
-              onCategoryChange={filters.setCategory}
-              holiday={filters.holiday}
-              holidays={filters.holidays}
-              onHolidayChange={filters.setHoliday}
-              favoritesOnly={filters.favoritesOnly}
-              onToggleFavoritesOnly={filters.toggleFavoritesOnly}
-              sortBy={filters.sortBy}
-              onSortChange={filters.setSortBy}
+              {...toolbarFilters(filters)}
             />
 
             <RecipeGrid

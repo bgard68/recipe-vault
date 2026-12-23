@@ -1,21 +1,26 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { HOLIDAYS, holidaysIn, type Holiday } from '../utils/holidays';
-import { countFavorites, filterAndSortRecipes } from '../utils/recipeFilters';
+import { countFavorites, filterAndSortRecipes, findRecipes, type RecipeFilters } from '../utils/recipeFilters';
+import { tagsIn, toggledTag } from '../utils/tagChoices';
 import type { Recipe, RecipeCategory, SortOption } from '../types/recipe';
 
-/** The search box, type, holiday and favorites filters and sort order, applied to the list. */
+const NO_FILTERS = {
+  search: '',
+  category: 'All',
+  holiday: undefined,
+  favoritesOnly: false,
+  quickOnly: false,
+  easyOnly: false,
+  tags: [],
+  sortBy: 'updated',
+} satisfies RecipeFilters;
+
+/** The search box, the filters in it and the sort order, applied to the list. */
 export function useRecipeFilters(recipes: Recipe[]) {
-  const [search, setSearch] = useState('');
-  const [category, setCategory] = useState<'All' | RecipeCategory>('All');
-  const [holiday, setHoliday] = useState<Holiday>();
-  const [favoritesOnly, setFavoritesOnly] = useState(false);
-  const [sortBy, setSortBy] = useState<SortOption>('updated');
+  const [filters, setFilters] = useState<Required<Omit<RecipeFilters, 'holiday'>> & { holiday?: Holiday }>(NO_FILTERS);
+  const { search, category, holiday, favoritesOnly, quickOnly, easyOnly, tags: chosenTags, sortBy } = filters;
 
-  const filteredRecipes = useMemo(
-    () => filterAndSortRecipes(recipes, { search, category, holiday, favoritesOnly, sortBy }),
-    [recipes, search, category, holiday, favoritesOnly, sortBy]
-  );
-
+  const found = useMemo(() => findRecipes(recipes, filters), [recipes, filters]);
   const favoriteCount = useMemo(() => countFavorites(recipes), [recipes]);
 
   // The chosen one stays a choice when no recipe has it any more, or it could not be undone.
@@ -23,18 +28,17 @@ export function useRecipeFilters(recipes: Recipe[]) {
     const used = holidaysIn(recipes);
     return HOLIDAYS.filter((h) => h === holiday || used.includes(h));
   }, [recipes, holiday]);
+  const tags = useMemo(() => tagsIn(recipes), [recipes]);
 
-  const clearFilters = () => {
-    setSearch('');
-    setCategory('All');
-    setHoliday(undefined);
-    setFavoritesOnly(false);
-  };
+  const isFiltered =
+    search.trim() !== '' || category !== 'All' || !!holiday || favoritesOnly || quickOnly || easyOnly || chosenTags.length > 0;
+
+  const clearFilters = () => setFilters((f) => ({ ...NO_FILTERS, sortBy: f.sortBy }));
 
   // A save ends long after the render its click came from, so it needs the filters as they are then.
-  const latest = useRef({ search, category, holiday, favoritesOnly, sortBy });
+  const latest = useRef(filters);
   useEffect(() => {
-    latest.current = { search, category, holiday, favoritesOnly, sortBy };
+    latest.current = filters;
   });
 
   /**
@@ -47,28 +51,56 @@ export function useRecipeFilters(recipes: Recipe[]) {
     return true;
   };
 
-  /** For the end of a session: the sort order goes back to the start too. */
-  const resetFilters = () => {
-    clearFilters();
-    setSortBy('updated');
-  };
-
   return {
     search,
-    setSearch,
+    setSearch: (value: string) => setFilters((f) => ({ ...f, search: value })),
     category,
-    setCategory,
+    setCategory: (value: 'All' | RecipeCategory) => setFilters((f) => ({ ...f, category: value })),
     holiday,
-    setHoliday,
+    setHoliday: (value: Holiday | undefined) => setFilters((f) => ({ ...f, holiday: value })),
     holidays,
+    tags,
+    chosenTags,
+    toggleTag: (tag: string) => setFilters((f) => ({ ...f, tags: toggledTag(f.tags, tag) })),
     favoritesOnly,
-    toggleFavoritesOnly: () => setFavoritesOnly((v) => !v),
+    toggleFavoritesOnly: () => setFilters((f) => ({ ...f, favoritesOnly: !f.favoritesOnly })),
+    quickOnly,
+    toggleQuickOnly: () => setFilters((f) => ({ ...f, quickOnly: !f.quickOnly })),
+    easyOnly,
+    toggleEasyOnly: () => setFilters((f) => ({ ...f, easyOnly: !f.easyOnly })),
     sortBy,
-    setSortBy,
-    filteredRecipes,
+    setSortBy: (value: SortOption) => setFilters((f) => ({ ...f, sortBy: value })),
+    filteredRecipes: found.recipes,
+    /** What the search and filters found; undefined without any. */
+    matches: isFiltered ? { count: found.recipes.length, areClose: found.areClose } : undefined,
     favoriteCount,
     clearFilters,
     showRecipe,
-    resetFilters,
+    /** For the end of a session: the sort order goes back to the start too. */
+    resetFilters: () => setFilters(NO_FILTERS),
   };
 }
+
+/** What the toolbar over the recipes needs of them. */
+export const toolbarFilters = (filters: ReturnType<typeof useRecipeFilters>) => ({
+  favoriteCount: filters.favoriteCount,
+  matches: filters.matches,
+  search: filters.search,
+  onSearchChange: filters.setSearch,
+  category: filters.category,
+  onCategoryChange: filters.setCategory,
+  holiday: filters.holiday,
+  holidays: filters.holidays,
+  onHolidayChange: filters.setHoliday,
+  tags: filters.tags,
+  chosenTags: filters.chosenTags,
+  onToggleTag: filters.toggleTag,
+  favoritesOnly: filters.favoritesOnly,
+  onToggleFavoritesOnly: filters.toggleFavoritesOnly,
+  quickOnly: filters.quickOnly,
+  onToggleQuickOnly: filters.toggleQuickOnly,
+  easyOnly: filters.easyOnly,
+  onToggleEasyOnly: filters.toggleEasyOnly,
+  sortBy: filters.sortBy,
+  onSortChange: filters.setSortBy,
+});

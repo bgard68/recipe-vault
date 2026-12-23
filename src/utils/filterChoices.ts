@@ -1,11 +1,13 @@
 // Which filters the text in the search box could mean: "pasta din" is the word "pasta" and the start
 // of "Dinner".
+import { RECIPE_LIMITS } from './pastedLimits';
+import { fold } from './searchText';
 
-/** More characters than any filter's name has; only the end of the text can be the start of one. */
-const LONGEST_NAME = 40;
+/** Only the end of the text can be the start of a name: at most a whole tag, with its '#' and a space after it. */
+const LONGEST_NAME = RECIPE_LIMITS.MaxTagLength + 2;
 
 /** Phones type a curly apostrophe, and people leave it out: "New Years". */
-const plain = (text: string) => text.toLowerCase().replace(/['’]/g, '').replace(/\s+/g, ' ');
+const plain = (text: string) => fold(text).replace(/'/g, '').replace(/\s+/g, ' ');
 
 /** A tag in the making, `#"gluten f`: its words are the tag's. */
 const isInOpenQuote = (search: string) => /#"[^"]*$/.test(search);
@@ -49,4 +51,14 @@ export function nameAtEnd(search: string, names: readonly string[]): string | un
     const at = typedAt(search, name);
     return at >= 0 && plain(search.slice(at)).trim() === plain(name);
   });
+}
+
+/** How many characters of the name the end of the search has typed; 0 when none. */
+export function typedLength(search: string, name: string): number {
+  const at = typedAt(search, name);
+  if (at < 0) return 0;
+  const typed = plain(search.slice(at)).trim();
+  let length = 0;
+  while (length < name.length && plain(name.slice(0, length)).length < typed.length) length++;
+  return length;
 }

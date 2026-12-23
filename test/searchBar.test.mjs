@@ -96,7 +96,7 @@ test('the panel opens with the field, and offers the types, favorites and the ho
     .map((group) => [group.firstChild.textContent, within(group).getAllByRole('button').map((b) => b.textContent)]);
   assert.deepEqual(groups, [
     ['Type', TYPES],
-    ['Show', ['Favorites']],
+    ['Show', ['Favorites', '30 min or less', 'Easy']],
     ['Holiday', ["New Year's", '4th of July', 'Christmas']],
   ]);
 });

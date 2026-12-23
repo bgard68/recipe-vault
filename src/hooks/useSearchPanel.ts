@@ -7,6 +7,7 @@ export function useSearchPanel() {
   const rootRef = useRef<HTMLDivElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const fieldRef = useRef<HTMLInputElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -23,6 +24,7 @@ export function useSearchPanel() {
     rootRef,
     boxRef,
     fieldRef,
+    panelRef,
     openPanel: () => setOpen(true),
     closePanel: () => setOpen(false),
     /**

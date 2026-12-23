@@ -418,7 +418,7 @@ place would lose an unsaved form.
 | GET, HEAD | `/api/health` | Health check (anonymous); its `status` and the `X-Store-Check` and `X-Build` headers are described below |
 | GET | `/api/auth/status` | Whether sign-in is configured (anonymous) |
 | GET | `/api/auth/me` | The signed-in user, and `contactEmail`: the address in `Sharing:ReportEmail`, also while sharing is paused, or left out when it is empty or not valid. The account window asks for it when the user chooses "Show Contact Email" |
-| GET | `/api/recipes` | List, with `q`, `category` and `favorite` filters, and each recipe's ETag; paged with `limit` and `continuation` (below). `q` reads `#tag` as the app's search box does: `#tag` and `#"two words"` keep recipes with that exact tag (all of them, if several). Unlike the app, which looks for each word, the rest is one phrase matched in the title, description, tags and ingredients (`RecipeSearch`). `q` over 200 characters, or `category` over 100, is a 400 (`RecipeListEndpoint`) |
+| GET | `/api/recipes` | List, with `q`, `category` and `favorite` filters, and each recipe's ETag; paged with `limit` and `continuation` (below). `q` reads `#tag` as the app's search box does: `#tag` and `#"two words"` keep recipes with that exact tag (all of them, if several). Unlike the app, which looks for each word, the rest is one phrase matched in the title, description, tags and ingredients, with its accents, and never a close match (`RecipeSearch`). `q` over 200 characters, or `category` over 100, is a 400 (`RecipeListEndpoint`) |
 | GET | `/api/recipes/{id}` | One recipe, with its ETag |
 | POST | `/api/recipes` | Create; accepts `Idempotency-Key` |
 | PUT | `/api/recipes/{id}` | Update; accepts `If-Match` |
