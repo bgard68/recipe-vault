@@ -1,0 +1,49 @@
+/* The windows of an export or import that has pictures (BackupPhotosDialog.tsx). */
+
+/* Holds the .sr-only progress text, which would otherwise make the window's backdrop scroll. */
+.backup-photos {
+  position: relative;
+}
+
+/* Drawn here: the browser's own bar is white while empty, which looks full in the dark theme. Two
+   browsers name its parts differently, and one unknown name voids a whole rule, so nothing is joined. */
+.backup-photos progress {
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 12px;
+  margin-top: 8px;
+  overflow: hidden;
+  border: 1px solid var(--control-border);
+  border-radius: 999px;
+  background: var(--surface-muted);
+}
+
+.backup-photos progress::-webkit-progress-bar {
+  background: var(--surface-muted);
+}
+
+.backup-photos progress::-webkit-progress-value {
+  background: var(--accent);
+}
+
+.backup-photos progress::-moz-progress-bar {
+  background: var(--accent);
+}
+
+.backup-photos-count {
+  margin: 0;
+  font-weight: 600;
+}
+
+.backup-photos-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+@media (max-width: 720px) {
+  .backup-photos-actions .btn {
+    min-height: 44px;
+  }
+}

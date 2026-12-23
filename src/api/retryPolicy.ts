@@ -127,7 +127,7 @@ export interface AttemptOutcome {
  * before the endpoint runs. That is not true of every request: delete-all and stopping all sharing
  * can answer 429 after doing work (see shouldRetry). For a 404 on a resent DELETE of one recipe
  * this decides whose delete it was, so that 429 must mean that nothing was deleted. The server sees
- * to it: when the clean-up after a delete is throttled, it answers 503 (RecipeDeletionService.cs).
+ * to it: when the clean-up after a delete is throttled, it answers 503 (CleanUpAfterDelete.cs).
  */
 export function mayHaveReachedEndpoint({ status, networkError }: AttemptOutcome): boolean {
   return networkError || status !== 429;

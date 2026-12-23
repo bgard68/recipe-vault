@@ -9,6 +9,7 @@ import {
   removeRecipe,
   showLatest,
 } from './recipeMutationContext';
+import type { PhotoChange } from './recipePhotoSave';
 import { useDuplicateRecipe, type DuplicateRecipeContext } from './useDuplicateRecipe';
 import { useRecipeSave } from './useRecipeSave';
 import { useSessionRuns } from './useSessionRuns';
@@ -31,7 +32,9 @@ export function useRecipeMutations(options: UseRecipeMutationsOptions) {
   const { storageMode, captureSession, notify, versions } = options;
   const api = options.api ?? DEFAULT_RECIPE_API;
   const confirm = options.confirm ?? ((message: string) => window.confirm(message));
-  const save = useRecipeSave(options);
+  // Not React state: a refresh must see a change at once, not after a render.
+  const [changes] = useState(() => new RecipeChanges());
+  const save = useRecipeSave({ ...options, trackChange: (id, change) => changes.during(id, change) });
   const { duplicating, handleDuplicate, forgetDuplicates } = useDuplicateRecipe(options);
   // One set for favorite AND rating: both are PUTs of the same recipe with the same If-Match, so
   // a second one sent while the first is in flight would be refused (412) because of the user's
@@ -44,8 +47,6 @@ export function useRecipeMutations(options: UseRecipeMutationsOptions) {
   // Kept per session, as the sample recipes have the same id in every account: one person's
   // unfinished change must not disable the next person's.
   const quickUpdates = useSessionRuns(captureSession);
-  // Not React state: a refresh must see a change at once, not after a render.
-  const [changes] = useState(() => new RecipeChanges());
 
   /**
    * After a 412, shows the recipe as stored now and says so: the quick change is not re-applied
@@ -171,8 +172,8 @@ export function useRecipeMutations(options: UseRecipeMutationsOptions) {
   const conflictId = save.conflict?.recipe.id;
   return {
     ...save,
-    handleSave: (input: RecipeInput, editing: Recipe | null, closeForm: () => void) =>
-      changes.during(editing?.id, () => save.handleSave(input, editing, closeForm)),
+    handleSave: (input: RecipeInput, editing: Recipe | null, closeForm: () => void, photo?: PhotoChange | null) =>
+      changes.during(editing?.id, () => save.handleSave(input, editing, closeForm, photo)),
     keepMyChanges: () => changes.during(conflictId, save.keepMyChanges),
     loadTheirVersion: () => changes.during(conflictId, save.loadTheirVersion),
     duplicating,

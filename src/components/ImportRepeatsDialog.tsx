@@ -7,6 +7,7 @@ import type { ImportRepeatsState } from '../hooks/useImportRepeats';
 import { ignoreHeldEnter } from '../utils/ignoreHeldEnter';
 import type { FoundRepeats, RepeatsChoice } from '../utils/importRepeats';
 import { shorten } from '../utils/pastedText';
+import { photosText } from '../utils/photoMessages';
 
 const NAMED_TITLES = 3;
 const MAX_TITLE_LENGTH = 40;
@@ -22,13 +23,21 @@ function namesOf(repeated: FoundRepeats['repeated']): string {
   return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
 }
 
-function descriptionOf({ total, repeated }: FoundRepeats): string {
+function descriptionOf({ total, repeated, photosToAdd = 0 }: FoundRepeats): string {
   if (repeated.length < total) {
     const are = repeated.length === 1 ? 'is' : 'are';
     return `${repeated.length} of the ${total} recipes in this file ${are} already in your list: ${namesOf(repeated)}.`;
   }
   const all = total === 1 ? 'The recipe in this file is' : `All ${total} recipes in this file are`;
-  return `${all} already in your list. There is nothing new to import.`;
+  const nothingNew = photosToAdd === 0 ? ' There is nothing new to import.' : '';
+  return `${all} already in your list.${nothingNew}`;
+}
+
+/** What "skip" does besides importing the new recipes, if there are any. */
+function missingPhotosText(photosToAdd: number): string {
+  return photosToAdd === 1
+    ? 'One recipe in your list is missing its photo. This file has it.'
+    : `${photosToAdd} recipes in your list are missing their photos. This file has them.`;
 }
 
 function copiesText({ total, repeated }: FoundRepeats): string {
@@ -68,6 +77,7 @@ function ImportRepeatsModal({ found, onAnswer }: ImportRepeatsModalProps) {
   }, [onAnswer]);
 
   const fresh = found.total - found.repeated.length;
+  const { photosToAdd = 0 } = found;
   // The Enter key that picked the file may still be down when this button takes the focus.
   const first = { [INITIAL_FOCUS_ATTRIBUTE]: true, onKeyDown: ignoreHeldEnter };
 
@@ -102,9 +112,24 @@ function ImportRepeatsModal({ found, onAnswer }: ImportRepeatsModalProps) {
                 Skips recipes that are exactly the same. If you changed one since the backup, the old version is added
                 too.
               </p>
+              {photosToAdd > 0 && (
+                <p className="muted-copy">{`${missingPhotosText(photosToAdd)} ${photosToAdd === 1 ? 'It is' : 'They are'} added too.`}</p>
+              )}
               <div>
                 <button type="button" className="btn btn-primary" onClick={() => onAnswer('skip')} {...first}>
                   {`Import ${fresh} new recipe${fresh === 1 ? '' : 's'}`}
+                </button>
+              </div>
+            </section>
+          )}
+
+          {fresh === 0 && photosToAdd > 0 && (
+            <section className="security-card">
+              <h3>{photosToAdd === 1 ? 'Add the missing photo' : 'Add the missing photos'}</h3>
+              <p className="muted-copy">{missingPhotosText(photosToAdd)}</p>
+              <div>
+                <button type="button" className="btn btn-primary" onClick={() => onAnswer('skip')} {...first}>
+                  {`Add ${photosText(photosToAdd)}`}
                 </button>
               </div>
             </section>
@@ -121,7 +146,7 @@ function ImportRepeatsModal({ found, onAnswer }: ImportRepeatsModalProps) {
           </section>
 
           <div>
-            {fresh > 0 ? (
+            {fresh > 0 || photosToAdd > 0 ? (
               <button type="button" className="btn btn-secondary" onClick={() => onAnswer('cancel')}>
                 Cancel
               </button>

@@ -105,6 +105,7 @@ function ShareDialogPanel({ recipe, onClose }: ShareRecipeDialogProps) {
           <ul id="share-facts" className="share-facts">
             <li>Anyone with the link can see this recipe, without signing in.</li>
             <li>The web addresses of its photo and its source are visible too.</li>
+            {recipe.photo && <li>Your photo isn&apos;t shared.</li>}
             <li>Your chef&apos;s notes, your rating and your name are not shown.</li>
             <li>If you edit the recipe later, people with the link see the changes.</li>
             <li>You can turn sharing off at any time. The link then stops working.</li>

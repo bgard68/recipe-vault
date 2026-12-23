@@ -32,15 +32,25 @@ export interface ImportPlan {
   total: number;
 }
 
-/**
- * The entries of a backup: a bare array, or { "recipes": [...] }. Null when the JSON is neither.
- * Throws JSON.parse's SyntaxError when the text is not JSON.
- */
-export function readBackup(text: string): unknown[] | null {
-  const parsed = JSON.parse(text) as { recipes?: unknown } | unknown[] | null;
-  if (Array.isArray(parsed)) return parsed;
-  return Array.isArray(parsed?.recipes) ? parsed.recipes : null;
+/** A backup file as it was read: only `recipes` is checked, and only for being a list. */
+export interface BackupFile {
+  recipes: unknown[];
+  /** For readFilePhotos (backupPhotos.ts). */
+  photos: unknown;
 }
+
+/**
+ * A backup: a bare array of recipes, or { "recipes": [...], "photos": [...] }, where only the recipes
+ * are needed. Null when the JSON is neither. Throws JSON.parse's SyntaxError when the text is not JSON.
+ */
+export function readBackupFile(text: string): BackupFile | null {
+  const parsed = JSON.parse(text) as { recipes?: unknown; photos?: unknown } | unknown[] | null;
+  if (Array.isArray(parsed)) return { recipes: parsed, photos: undefined };
+  return Array.isArray(parsed?.recipes) ? { recipes: parsed.recipes, photos: parsed.photos } : null;
+}
+
+/** The recipes of a backup, as readBackupFile gives them. */
+export const readBackup = (text: string): unknown[] | null => readBackupFile(text)?.recipes ?? null;
 
 /** The entry's title, or null when it has none: the import skips such an entry. */
 function titleOf(entry: unknown): string | null {

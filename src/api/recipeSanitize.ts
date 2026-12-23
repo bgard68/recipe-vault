@@ -7,6 +7,7 @@ import {
   type RecipeDifficulty,
 } from '../types/recipe.ts';
 import { RECIPE_LIMITS } from '../utils/pastedLimits.ts';
+import { isPhotoId } from '../utils/photoFormat.ts';
 
 // Browser-only storage holds data the API never saw: imported files and whatever is already in
 // localStorage. The UI assumes every Recipe field has its type (recipe.category.toLowerCase(),
@@ -99,6 +100,7 @@ export function sanitizeRecipe(
     notes: text(value.notes),
     imageUrl: optionalUrl(value.imageUrl),
     sourceUrl: optionalUrl(value.sourceUrl),
+    photo: isPhotoId(value.photo) ? value.photo : undefined,
     createdAt,
     updatedAt: timestamp(value.updatedAt, createdAt),
     // Every field, the optional ones too: a new one left out here does not compile.

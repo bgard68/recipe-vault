@@ -1,4 +1,5 @@
 import { Star } from 'lucide-react';
+import type { ReactNode } from 'react';
 import {
   RECIPE_CATEGORIES,
   RECIPE_DIFFICULTIES,
@@ -16,18 +17,24 @@ interface RecipeFormDetailsFieldsProps {
   linkErrors: LinkErrors;
   /** Called when a link is changed, so its message goes away. */
   clearLinkError: (field: LinkField) => void;
+  /** The Photo field, between the tags and the links. */
+  photoField: ReactNode;
+  /** The recipe has a picture of its own, which is shown and not its Photo URL. */
+  hasOwnPhoto: boolean;
 }
 
 /**
  * The recipe form's single-value fields: title, description, category, difficulty, times,
- * servings, rating, tags, links and the favorite box. The ingredient and step lists and the
- * notes are separate.
+ * servings, rating, tags, links and the favorite box. The photo, which has its place among them, the
+ * ingredient and step lists and the notes are separate.
  */
 export function RecipeFormDetailsFields({
   details,
   setField,
   linkErrors,
   clearLinkError,
+  photoField,
+  hasOwnPhoto,
 }: RecipeFormDetailsFieldsProps) {
   const { rating } = details;
   const setLink = (field: LinkField, value: string) => {
@@ -144,6 +151,8 @@ export function RecipeFormDetailsFields({
 
         <RecipeTagsField value={details.tagsInput} onChange={(value) => setField('tagsInput', value)} />
 
+        {photoField}
+
         <RecipeLinkField
           name="imageUrl"
           label="Photo URL (optional)"
@@ -151,6 +160,7 @@ export function RecipeFormDetailsFields({
           value={details.imageUrl}
           onChange={(value) => setLink('imageUrl', value)}
           error={linkErrors.imageUrl}
+          note={hasOwnPhoto && details.imageUrl.trim() ? 'Your photo is shown instead of this link.' : undefined}
         />
 
         <RecipeLinkField

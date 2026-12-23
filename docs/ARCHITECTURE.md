@@ -191,6 +191,25 @@ text in the "Quick paste list" or paste-a-recipe box included. While that is so,
 before a reload, Back or closing the tab (`src/hooks/useLeaveWarning.ts`). Save adds the lines left in
 the "Quick paste list" box to the ingredients.
 
+**Your own photo.** In the recipe form a picture can be picked, pasted or dropped
+(`src/hooks/usePhotoInput.ts`). What the API does with it is under [Pictures of a recipe](#pictures-of-a-recipe).
+
+- **Choosing.** The file is untrusted. Its first bytes, not its name, say whether it is a picture, so an SVG is
+  refused, and so is a file over 20 MB. Pasting text in a text box still pastes the text.
+- **Shrinking** (`src/utils/shrinkPhoto.ts`). The browser draws the picture on a canvas and makes a new JPEG of
+  at most 960 pixels a side and 100,000 bytes: first with less quality, then with fewer pixels. Nothing else
+  that was in the file, such as where it was taken, leaves the browser.
+- **Saving.** The recipe is saved first, then the picture (`src/hooks/recipePhotoSave.ts`). If only the
+  picture fails, the form stays open and says so, and saving again does not make a second recipe. Uploads go
+  one at a time.
+- **Keeping on the device** (`src/api/photoStore.ts`). An account's pictures are kept in the browser's Cache
+  Storage, by user, recipe and `photo`, so that they are downloaded once. Without Cache Storage they are kept in
+  memory. A copy is removed when its picture is replaced or removed or its recipe is deleted, for a
+  change on another device at the next load of the list, and all copies at sign-out. After a closed tab they are
+  removed when the app next starts signed out.
+- **The demo** and the browser-only preview keep their pictures there too, in a cache of their own, and nowhere else.
+  They stay after leaving the demo. When the browser refuses that storage or it is full, saving says so.
+
 **Importing a backup.** The API saves at most 100 recipes from one import and refuses a body over
 1 MiB, so the web app splits a backup into chunks that fit both limits (`src/utils/importPlan.ts`)
 and sends them one after another (`src/hooks/useImportExport.ts`). Each chunk is all or nothing;
@@ -204,6 +223,13 @@ list already has some of the recipes, it asks whether to import only the new one
 Only a recipe that is the same in everything but its ids, owner and dates counts as already there. An
 import that may have saved something before it stopped is not compared again: the same file goes on with
 the same requests, for as long as the server knows their keys (`src/utils/unfinishedImports.ts`).
+
+A backup file holds the user's own pictures too, as base64 beside the recipes (`src/utils/backupPhotos.ts`). An
+export takes them from the device and downloads the rest, and then waits for "Save file". An import sends them
+after the recipes, one at a time (`src/hooks/useImportPhotos.ts`): to an account as they are in the file, which the
+API then checks and cleans, and in the demo shrunk again as if they had just been chosen. A picture that
+fails costs no recipe: the message names its recipe, and "Try again" sends only what is missing. A recipe
+that the list already had gets its picture from the file only if it has none. A file over 64 MB is refused.
 
 Two limits remain:
 

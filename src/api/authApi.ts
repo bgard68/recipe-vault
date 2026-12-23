@@ -18,6 +18,7 @@ import {
 } from './authEntra';
 import { forgetLocalPreview, resumeLocalPreview } from './authLocalPreview';
 import { getCurrentSession, setCurrentSession } from './authSessionStore';
+import { forgetKeptPhotos } from './photoStore';
 
 export { probeBackendStorage } from './authBackendProbe';
 export { isDemoSession, openDemo } from './authDemo';
@@ -106,7 +107,9 @@ async function startUp(): Promise<StartUp> {
 
   // Local preview mode (only when Entra External ID env vars are not configured yet)
   const probe = await probeBackendStorage();
-  return { session: resumeLocalPreview(probe), storage: probe.storage };
+  const resumed = resumeLocalPreview(probe);
+  if (!resumed) await forgetKeptPhotos();
+  return { session: resumed, storage: probe.storage };
 }
 
 /**
@@ -144,4 +147,5 @@ export async function signOut(): Promise<void> {
   }
   forgetLocalPreview();
   setCurrentSession(null);
+  await forgetKeptPhotos();
 }

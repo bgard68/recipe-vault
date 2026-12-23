@@ -1,4 +1,5 @@
 import type { Dispatch, SetStateAction } from 'react';
+import { deletePhoto, getPhoto, putPhoto } from '../api/photosApi';
 import { createRecipe, deleteRecipe, getRecipe, updateRecipe, type VersionedRecipe } from '../api/recipesApi';
 import type { RecipeVersions } from '../api/recipeVersions';
 import type { Recipe, StorageMode } from '../types/recipe';
@@ -10,9 +11,20 @@ export interface RecipeMutationsApi {
   updateRecipe: typeof updateRecipe;
   deleteRecipe: typeof deleteRecipe;
   getRecipe: typeof getRecipe;
+  putPhoto: typeof putPhoto;
+  getPhoto: typeof getPhoto;
+  deletePhoto: typeof deletePhoto;
 }
 
-export const DEFAULT_RECIPE_API: RecipeMutationsApi = { createRecipe, updateRecipe, deleteRecipe, getRecipe };
+export const DEFAULT_RECIPE_API: RecipeMutationsApi = {
+  createRecipe,
+  updateRecipe,
+  deleteRecipe,
+  getRecipe,
+  putPhoto,
+  getPhoto,
+  deletePhoto,
+};
 
 /** What every recipe mutation hook needs from the app. */
 export interface RecipeMutationContext {

@@ -14,7 +14,11 @@ import {
   httpRestoreSampleRecipes,
   httpUpdateRecipe,
 } from './recipesHttp';
+import { clearOutLocalPhotos } from './photosLocal';
+import { getCurrentSession } from './authSessionStore';
+import { dropKeptPhotos, forgetKeptPhotos, keepOnlyPhotosOf, removeLocalPhotos } from './photoStore';
 import {
+  currentLocalUserId,
   localCreateRecipe,
   localDeleteAllMyData,
   localDeleteRecipe,
@@ -24,7 +28,7 @@ import {
   localRestoreSampleRecipes,
   localUpdateRecipe,
 } from './recipesLocal';
-import type { SampleRestoreMode, SampleRestoreResult } from './sampleRestore';
+import { sampleIdForms, type SampleRestoreMode, type SampleRestoreResult } from './sampleRestore';
 
 export type { DeleteAllResult, LoadResult, VersionedRecipe, VersionedRecipes };
 export { replaceApiDependenciesForTests } from './recipesHttp';
@@ -40,7 +44,18 @@ export async function loadRecipes(mode: StorageMode, signal?: AbortSignal): Prom
   if (mode === 'browser-local') {
     return { recipes: localLoadRecipes(), storage: 'browser-local', etags: new Map() };
   }
-  return await httpLoadRecipes(signal);
+  const userId = getCurrentSession()?.userId;
+  const loaded = await httpLoadRecipes(signal);
+  // Pictures replaced or removed on another device, or whose recipe was, leave this one.
+  if (userId !== undefined) await keepOnlyPhotosOf(userId, loaded.recipes);
+  return loaded;
+}
+
+/** Removes this device's copies of the pictures of recipes that were deleted or reset in the account. */
+async function dropPhotosOf(recipeIds: readonly string[]): Promise<void> {
+  const userId = getCurrentSession()?.userId;
+  // Signed out meanwhile: the sign-out has removed them all.
+  if (userId !== undefined) await dropKeptPhotos({ userId, recipeIds });
 }
 
 /**
@@ -85,8 +100,15 @@ export async function updateRecipe(
  * 404 ApiError means another tab or device already deleted it: this call deleted nothing.
  */
 export async function deleteRecipe(id: string, mode: StorageMode, ifMatch?: string): Promise<void> {
-  if (mode === 'browser-local') localDeleteRecipe(id);
-  else await httpDeleteRecipe(id, ifMatch);
+  if (mode !== 'browser-local') {
+    await httpDeleteRecipe(id, ifMatch);
+    await dropPhotosOf([id]);
+    return;
+  }
+  const userId = currentLocalUserId();
+  localDeleteRecipe(id);
+  // Its picture is stored apart from it here.
+  await clearOutLocalPhotos({ userId, recipeIds: [id] });
 }
 
 /**
@@ -113,7 +135,16 @@ export async function restoreSampleRecipes(
   mode: SampleRestoreMode,
   storage: StorageMode
 ): Promise<SampleRestoreResult & VersionedRecipes> {
-  return storage === 'browser-local' ? localRestoreSampleRecipes(mode) : await httpRestoreSampleRecipes(mode);
+  // A sample that was put back has no picture of the user's; it may have replaced one that had.
+  if (storage !== 'browser-local') {
+    const reset = await httpRestoreSampleRecipes(mode);
+    await dropPhotosOf(reset.recipes.map(({ id }) => id));
+    return reset;
+  }
+  const userId = currentLocalUserId();
+  const restored = localRestoreSampleRecipes(mode);
+  await clearOutLocalPhotos({ userId, recipeIds: restored.recipes.flatMap(({ id }) => sampleIdForms(id)) });
+  return restored;
 }
 
 /**
@@ -122,5 +153,14 @@ export async function restoreSampleRecipes(
  * do not come back on their own).
  */
 export async function deleteAllMyData(storage: StorageMode, parts: readonly DataPart[]): Promise<DeleteAllResult> {
-  return storage === 'browser-local' ? localDeleteAllMyData(parts) : await httpDeleteAllMyData(parts);
+  if (storage === 'browser-local') {
+    // First, and not logged and passed over as elsewhere: the user must not be told that everything is
+    // deleted while the pictures are still here.
+    if (parts.includes('recipes')) await removeLocalPhotos({ userId: currentLocalUserId() });
+    return localDeleteAllMyData(parts);
+  }
+  const result = await httpDeleteAllMyData(parts);
+  // The copies on this device too.
+  if (parts.includes('recipes')) await forgetKeptPhotos();
+  return result;
 }

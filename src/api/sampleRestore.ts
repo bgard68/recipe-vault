@@ -28,6 +28,13 @@ export function canonicalSampleId(id: string): string {
   return id.startsWith(LEGACY_SAMPLE_PREFIX) ? SAMPLE_PREFIX + id.slice(LEGACY_SAMPLE_PREFIX.length) : id;
 }
 
+/** Every id a sample may have had in a list: canonicalSampleId the other way round. */
+export function sampleIdForms(sampleId: string): string[] {
+  return sampleId.startsWith(SAMPLE_PREFIX)
+    ? [sampleId, LEGACY_SAMPLE_PREFIX + sampleId.slice(SAMPLE_PREFIX.length)]
+    : [sampleId];
+}
+
 /** A copy of a sample as a recipe that the user gets now. */
 export function sampleFor(sample: Recipe, userId: string, now: string): Recipe {
   return {

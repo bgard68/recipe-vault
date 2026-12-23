@@ -81,7 +81,7 @@ function writeLocalRecipes(userId: string, recipes: Recipe[]): void {
   storeInBrowser(storageKeyForUser(userId), JSON.stringify(recipes));
 }
 
-function currentLocalUserId(): string {
+export function currentLocalUserId(): string {
   return getCurrentSession()?.userId ?? 'local-preview-user';
 }
 
@@ -136,6 +136,21 @@ export function localUpdateRecipe(id: string, input: Partial<RecipeInput>, seen:
   return { recipe: updated, etag: null };
 }
 
+/** Puts the name of the recipe's own picture in it, or takes it out. The picture is photosLocal.ts's business. */
+export function localSetPhoto(id: string, photo: string | undefined): VersionedRecipe {
+  const userId = currentLocalUserId();
+  const recipes = readLocalRecipes(userId);
+  const stored = recipes.find((r) => r.id === id);
+  if (!stored) throw new ApiError('Recipe not found.', 404);
+  if (stored.photo === photo) return { recipe: stored, etag: null };
+  const recipe: Recipe = { ...stored, photo, updatedAt: new Date().toISOString() };
+  writeLocalRecipes(
+    userId,
+    recipes.map((r) => (r.id === id ? recipe : r))
+  );
+  return { recipe, etag: null };
+}
+
 /** A recipe another tab already deleted throws a 404 ApiError, as the API would. */
 export function localDeleteRecipe(id: string): void {
   const userId = currentLocalUserId();
@@ -149,9 +164,12 @@ export function localImportRecipes(inputs: RecipeInput[]): VersionedRecipes {
   const userId = currentLocalUserId();
   const now = new Date().toISOString();
   // The file is untrusted JSON despite its type. Each entry is rebuilt field by field, as a new
-  // recipe: an id or timestamps in the file are not kept. Untitled entries are skipped.
+  // recipe: an id or timestamps in the file are not kept, nor the name of a picture, which is not
+  // in this browser. Untitled entries are skipped.
   const created: Recipe[] = (inputs as unknown[]).flatMap((entry) => {
-    const fresh = isPlainObject(entry) ? { ...entry, id: undefined, createdAt: now, updatedAt: now } : entry;
+    const fresh = isPlainObject(entry)
+      ? { ...entry, id: undefined, photo: undefined, createdAt: now, updatedAt: now }
+      : entry;
     const recipe = sanitizeRecipe(fresh, localIds(userId), now);
     return recipe ? [recipe] : [];
   });

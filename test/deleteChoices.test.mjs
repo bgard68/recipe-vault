@@ -635,7 +635,7 @@ test('the words: the demo never mentions an account or shared links; signed in, 
   assert.equal(
     document.getElementById(dialog().getAttribute('aria-describedby')).textContent,
     'What you choose is deleted from this browser permanently. This cannot be undone. Export first if you may ' +
-      'want your recipes back. The export has recipes only, not the meal plan or shopping list.'
+      'want your recipes back. The export has your recipes and photos, not the meal plan or shopping list.'
   );
   assert.equal(
     help(),
@@ -648,7 +648,7 @@ test('the words: the demo never mentions an account or shared links; signed in, 
   assert.equal(
     document.getElementById(dialog().getAttribute('aria-describedby')).textContent,
     'What you choose is deleted permanently. This cannot be undone. Export first if you may want your recipes ' +
-      'back. The export has recipes only, not the meal plan or shopping list. Your sign-in account is not deleted.'
+      'back. The export has your recipes and photos, not the meal plan or shopping list. Your sign-in account is not deleted.'
   );
   assert.equal(
     help(),

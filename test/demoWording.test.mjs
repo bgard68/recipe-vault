@@ -41,7 +41,7 @@ test('delete all: the demo speaks of this browser, not an account', () => {
   assert.equal(
     description(),
     'What you choose is deleted from this browser permanently. This cannot be undone. Export first if you may ' +
-      'want your recipes back. The export has recipes only, not the meal plan or shopping list.'
+      'want your recipes back. The export has your recipes and photos, not the meal plan or shopping list.'
   );
   assert.doesNotMatch(screen.getByRole('dialog').textContent, /account/i);
 });
@@ -51,7 +51,7 @@ test('delete all: the signed-in wording', () => {
   assert.equal(
     description(),
     'What you choose is deleted permanently. This cannot be undone. Export first if you may want your recipes ' +
-      'back. The export has recipes only, not the meal plan or shopping list. Your sign-in account is not deleted.'
+      'back. The export has your recipes and photos, not the meal plan or shopping list. Your sign-in account is not deleted.'
   );
 });
 

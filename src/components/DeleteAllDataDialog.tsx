@@ -156,7 +156,7 @@ export function DeleteAllDataModal({
               ? 'What you choose is deleted from this browser permanently.'
               : 'What you choose is deleted permanently.'}{' '}
             This cannot be undone. Export first if you may want your recipes back. The export has
-            recipes only, not the meal plan or shopping list.
+            your recipes and photos, not the meal plan or shopping list.
             {!isDemo && ' Your sign-in account is not deleted.'}
           </p>
 

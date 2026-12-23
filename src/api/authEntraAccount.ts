@@ -13,6 +13,7 @@ import {
   type CreateMsalClient,
   type MsalClient,
 } from './entraClient';
+import { forgetKeptPhotos } from './photoStore';
 import { sentTokenExpiry } from './tokenExpiry';
 
 let activeAccount: AccountInfo | null = null;
@@ -50,12 +51,19 @@ export function startEntraSession(
   return session;
 }
 
-/** Ends the sign-in on this page and removes it from the tab. Microsoft is not told. */
+/**
+ * Ends the sign-in on this page and removes it from the tab, and the pictures of the account from this
+ * device. Microsoft is not told. Every way out of an account comes through here, and so does a start
+ * without one (findSignedInAccount).
+ */
 export function forgetEntraSignIn(): void {
   activeAccount = null;
   setCurrentSession(null);
   endRenewal();
   forgetStoredEntraSignIn();
+  // Not waited for: signing out must stay in the click, or the browser blocks Microsoft's pop-up. It
+  // reports its own errors.
+  void forgetKeptPhotos();
 }
 
 /**

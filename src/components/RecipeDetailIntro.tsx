@@ -41,7 +41,7 @@ export function RecipeDetailIntro({
   addToListDisabled = false,
   onPlan,
 }: RecipeDetailIntroProps) {
-  const { photo, onPhotoError } = usePhoto(recipe);
+  const { photo, onPhotoError, ownPhotoFailed } = usePhoto(recipe);
   const sourceHref = safeExternalUrl(recipe.sourceUrl);
 
   return (
@@ -59,6 +59,7 @@ export function RecipeDetailIntro({
       )}
 
       <div className="detail-intro">
+        {ownPhotoFailed && <p className="muted-copy no-print">Your photo can&apos;t be shown right now.</p>}
         <h2 id="detail-modal-title" className="detail-title">
           {recipe.title}
         </h2>

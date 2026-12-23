@@ -67,8 +67,35 @@ export async function authenticatedFetch<T>(
   options: AuthenticatedRequestOptions,
   deps: AuthenticatedFetchDependencies
 ): Promise<FetchedJson<T>> {
+  return await startAuthenticated(url, init, options, deps, async (response) => (await response.json()) as T);
+}
+
+/**
+ * As authenticatedFetch, for an answer that is a file and not JSON (a recipe's picture). Everything
+ * else is the same: a failure still has its JSON error, and a file that broke off is a
+ * DamagedAnswerError. The caller checks what the bytes are.
+ */
+export async function authenticatedFetchBlob(
+  url: string,
+  init: RequestInit | undefined,
+  options: AuthenticatedRequestOptions,
+  deps: AuthenticatedFetchDependencies
+): Promise<FetchedJson<Blob>> {
+  return await startAuthenticated(url, init, options, deps, (response) => response.blob());
+}
+
+/** Reads the body of a successful response. */
+type ReadBody<T> = (response: Response) => Promise<T>;
+
+async function startAuthenticated<T>(
+  url: string,
+  init: RequestInit | undefined,
+  options: AuthenticatedRequestOptions,
+  deps: AuthenticatedFetchDependencies,
+  readBody: ReadBody<T>
+): Promise<FetchedJson<T>> {
   const isSessionCurrent = options.isSessionCurrent ?? captureApiSession();
-  return await sendAuthenticated<T>(url, init, { ...options, isSessionCurrent }, deps, false, {
+  return await sendAuthenticated<T>(url, init, { ...options, isSessionCurrent }, deps, readBody, false, {
     resent: false,
     mayHaveApplied: false,
   });
@@ -92,6 +119,7 @@ async function sendAuthenticated<T>(
   init: RequestInit | undefined,
   options: AuthenticatedRequestOptions & { isSessionCurrent: () => boolean },
   deps: AuthenticatedFetchDependencies,
+  readBody: ReadBody<T>,
   refreshed: boolean,
   before: EarlierAttempts
 ): Promise<FetchedJson<T>> {
@@ -165,7 +193,7 @@ async function sendAuthenticated<T>(
   if (response.status === 401 && !refreshed && token) {
     // One resend with the fresh token, without a second round of retries. The options, and so
     // the idempotency key, are the same: it is still the same user action.
-    return sendAuthenticated<T>(url, init, { ...options, maxAttempts: 1 }, deps, true, {
+    return sendAuthenticated<T>(url, init, { ...options, maxAttempts: 1 }, deps, readBody, true, {
       resent: attempts > 1,
       mayHaveApplied,
     });
@@ -197,7 +225,7 @@ async function sendAuthenticated<T>(
   }
 
   try {
-    return { body: (await response.json()) as T, etag };
+    return { body: await readBody(response), etag };
   } catch (err) {
     // The attempt's time limit also bounds reading the body (see fetchWithRetry). A body that
     // stalls past it rejects with a TimeoutError DOMException, reported like any other timeout.

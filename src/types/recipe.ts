@@ -48,6 +48,8 @@ export interface Recipe {
   notes: string;
   imageUrl?: string;
   sourceUrl?: string;
+  /** Names the user's own picture (photosApi.ts); missing without one. The API alone sets it, so it is not in RecipeInput. */
+  photo?: string;
   createdAt: string;
   updatedAt: string;
 }

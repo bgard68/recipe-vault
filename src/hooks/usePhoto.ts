@@ -3,8 +3,9 @@ import { canonicalSampleId } from '../api/sampleRestore';
 import { DEMO_RECIPES } from '../data/demoRecipes';
 import { SAMPLE_PHOTOS } from '../data/samplePhotos';
 import type { Recipe } from '../types/recipe';
+import { useOwnPhoto } from './useOwnPhoto';
 
-type PhotoFields = Pick<Recipe, 'id' | 'title' | 'imageUrl'>;
+type PhotoFields = Pick<Recipe, 'id' | 'title' | 'imageUrl' | 'photo'>;
 
 /** The app's own photo of a sample recipe, until the sample is renamed: it may then be another dish. */
 function samplePhoto({ id, title }: PhotoFields): string | undefined {
@@ -14,18 +15,27 @@ function samplePhoto({ id, title }: PhotoFields): string | undefined {
 }
 
 /**
- * The address of the photo to show for a recipe: its own link, else the app's photo of a sample. None
- * without either, nor once the photo has failed to load. A changed link is tried again. Give the <img>
- * the address as its `key`, so that a late failure of the old link's image is not taken for the new
- * one's.
+ * The address of the photo to show for a recipe: the user's own picture, else its link, else the app's
+ * photo of a sample. None without any, nor once the link has failed to load. A changed link is tried
+ * again. Give the <img> the address as its `key`, so that a late failure of the old link's image is not
+ * taken for the new one's.
+ *
+ * While the own picture loads there is none either, not the link meanwhile: that would ask another site
+ * for a photo that nobody gets to see. `near` holds back only the own picture (useOwnPhoto).
  */
-export function usePhoto(recipe: PhotoFields) {
+export function usePhoto(recipe: PhotoFields, near = true) {
+  const { own, onOwnError } = useOwnPhoto(recipe, near);
   const url = recipe.imageUrl || samplePhoto(recipe);
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   // Forgotten during the render, not in an effect, so a new link never flashes the no-photo look.
   if (failedUrl !== null && failedUrl !== url) setFailedUrl(null);
+  /** The user's own picture could not be shown: what `photo` is then is not what they expect to see. */
+  const ownPhotoFailed = own.status === 'failed';
+  if (own.status === 'loading') return { photo: undefined, onPhotoError: onOwnError, ownPhotoFailed };
+  if (own.status === 'shown') return { photo: own.url, onPhotoError: onOwnError, ownPhotoFailed };
   return {
     photo: failedUrl === url ? undefined : url,
     onPhotoError: () => setFailedUrl(url ?? null),
+    ownPhotoFailed,
   };
 }

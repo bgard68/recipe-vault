@@ -15,6 +15,7 @@ keeps its recipes only in your browser.
 
 - Create, edit, search, tag, rate and favourite recipes, with ingredients (dragged into order by
   mouse or finger, or moved with arrows), steps, notes, a photo link and a source link.
+- Pick, paste or drop a photo of your own; it is made small in your browser, and only you see it.
 - Tag a recipe for a holiday, such as Christmas or Thanksgiving, with one tap. The search box also
   filters by recipe type, tag, holiday, favourites, easy recipes and those of 30 minutes or less.
 - Search by words, which must all be found in the title, type, description, tags or ingredients, or filter

@@ -1,4 +1,6 @@
 import { Clock, Heart, Star, Users } from 'lucide-react';
+import { useRef } from 'react';
+import { useNearScreen } from '../hooks/useNearScreen';
 import { usePhoto } from '../hooks/usePhoto';
 import type { Recipe } from '../types/recipe';
 import { formatMinutes } from '../utils/format';
@@ -11,7 +13,8 @@ interface RecipeCardProps {
 }
 
 export function RecipeCard({ recipe, onOpen, onToggleFavorite }: RecipeCardProps) {
-  const { photo, onPhotoError } = usePhoto(recipe);
+  const coverRef = useRef<HTMLDivElement>(null);
+  const { photo, onPhotoError } = usePhoto(recipe, useNearScreen(coverRef));
   const totalTime = recipe.prepTime + recipe.cookTime;
   const coverClass = `recipe-cover cover-${recipe.category.toLowerCase()}`;
 
@@ -19,7 +22,7 @@ export function RecipeCard({ recipe, onOpen, onToggleFavorite }: RecipeCardProps
     <article className="recipe-card">
       {/* Mouse convenience only: the title button below is the keyboard and screen-reader
           way to open the recipe, so the favorite button is not nested inside another control. */}
-      <div className={coverClass} onClick={() => onOpen(recipe)}>
+      <div ref={coverRef} className={coverClass} onClick={() => onOpen(recipe)}>
         {photo ? (
           <img
             key={photo}

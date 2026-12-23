@@ -15,7 +15,7 @@
 
     <main>
       <h1>Privacy</h1>
-      <p class="effective">Effective 22 December 2026</p>
+      <p class="effective">Effective 23 December 2026</p>
 
       <p>
         RecipeVault is a free hobby project for keeping your own recipes. It has no ads, no
@@ -34,8 +34,9 @@
         <li>
           <strong>Your recipes.</strong> Everything you save in a recipe: title, description,
           category, difficulty, times, servings, rating, favorite mark, tags, ingredients, steps,
-          notes, and photo and source links, with the times it was created and last changed. Photos
-          themselves are not uploaded, only their web addresses.
+          notes, and photo and source links, with the times it was created and last changed. A
+          photo you add yourself is stored too, as a small copy without hidden details such as where
+          it was taken. For a photo link, only the web address is stored.
         </li>
         <li>
           <strong>Your meal plan and shopping list.</strong> For each planned recipe: the day, the
@@ -86,7 +87,8 @@
           you edit the recipe later, the link shows the changes.
         </li>
         <li>
-          <strong>What it does not show:</strong> your notes, rating and favorite mark, your name,
+          <strong>What it does not show:</strong> your notes, rating and favorite mark, a photo you
+          added yourself, your name,
           email address and user ID, and your other recipes, meal plan and shopping list. What you
           write in the recipe's own text is shown as it is.
         </li>
@@ -171,14 +173,19 @@
           holds no token and nothing about you.
         </li>
         <li>
+          Photos you add to recipes are also kept in your browser, so that they load faster. Signing
+          out removes them. If you close the tab without signing out, they stay until the app is
+          next opened there without being signed in. On a shared computer, sign out when you are done.
+        </li>
+        <li>
           If you paste a recipe to fill in the form, the pasted text is read in your browser. It is
           not sent to the recipe service or kept after the form is filled in. Only the recipe you
           then save is stored.
         </li>
         <li>
-          <strong>In the demo</strong>, which needs no account, recipes, the meal plan and the
-          shopping list are kept in that browser's local storage and are never sent to the recipe
-          service. They stay there after you leave the demo. Clearing the site's data in your browser
+          <strong>In the demo</strong>, which needs no account, recipes, the photos you add to them,
+          the meal plan and the shopping list are kept in that browser's storage and are never sent
+          to the recipe service. They stay there after you leave the demo. Clearing the site's data in your browser
           removes them. Demo recipes cannot be shared by link. The demo still loads fonts and photos as described above.
         </li>
       </ul>
@@ -186,7 +193,7 @@
       <h2>How long it is kept</h2>
       <ul>
         <li>
-          Recipes, the meal plan and the shopping list stay until you delete them. When the meal plan
+          Recipes and their photos, the meal plan and the shopping list stay until you delete them. When the meal plan
           is full, the app removes its oldest entries from more than 8 weeks ago to make room, and
           says so.
         </li>
@@ -218,17 +225,19 @@
       <ul>
         <li>
           <strong>Export:</strong> once your recipes have loaded, use the export button at the top
-          of the app (on a phone, in the “More” menu) to download them as a JSON file. The file does not include your meal plan or
+          of the app (on a phone, in the “More” menu) to download them, with the photos you
+          added, as a JSON file. The file does not include your meal plan or
           shopping list.
         </li>
         <li>
-          <strong>Delete one recipe:</strong> open it and delete it. Its shared link stops too. Your
+          <strong>Delete one recipe:</strong> open it and delete it. Its photo is deleted and its shared
+          link stops too. Your
           meal plan and shopping list keep its title where you used it, until you remove those entries.
         </li>
         <li>
           <strong>Delete your data:</strong> open your account window and choose “Delete My Data…”.
           Tick your recipes, meal plan, shopping list, or everything, and type
-          <strong>DELETE</strong>. Deleting the recipes also removes their shared links and the 24-hour
+          <strong>DELETE</strong>. Deleting the recipes also removes their photos, their shared links and the 24-hour
           records. If you keep the meal plan or shopping list, it still shows the names of the deleted
           recipes. This cannot be undone, so export first if you may want your recipes back.
         </li>

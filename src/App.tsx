@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { AppFooter } from './components/AppFooter';
 import { AppHeader } from './components/AppHeader';
 import { AuthScreen } from './components/AuthScreen';
+import { BackupPhotosDialog } from './components/BackupPhotosDialog';
 import { DeleteAllDataDialog } from './components/DeleteAllDataDialog';
 import { DemoAccountDialog } from './components/DemoAccountDialog';
 import { ImportRepeatsDialog } from './components/ImportRepeatsDialog';
@@ -260,7 +261,7 @@ export function App() {
           initial={editingRecipe}
           saving={mutations.saving}
           onCancel={closeForm}
-          onSubmit={(input) => mutations.handleSave(input, editingRecipe, closeSavedForm)}
+          onSubmit={(input, photo) => mutations.handleSave(input, editingRecipe, closeSavedForm, photo)}
         />
       )}
 
@@ -294,6 +295,7 @@ export function App() {
       )}
 
       <ImportRepeatsDialog repeats={importRepeats} />
+      <BackupPhotosDialog backup={importExport.photoBackup} />
       <RestoreSamplesDialog restore={restore} isDemo={auth.isDemo} />
       <DeleteAllDataDialog state={deleteAll} isDemo={auth.isDemo} />
       {/* The last window, so that it is on top of all others: each of them can be waiting for it. */}

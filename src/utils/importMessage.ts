@@ -60,8 +60,8 @@ const LISTED_PLACES = 10;
 const MAX_TITLE_LENGTH = 40;
 
 const plural = (count: number) => (count === 1 ? 'recipe' : 'recipes');
-const sentence = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`);
-const shortTitle = (title: string) =>
+export const sentence = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`);
+export const shortTitle = (title: string) =>
   title.length > MAX_TITLE_LENGTH ? `${title.slice(0, MAX_TITLE_LENGTH)}…` : title;
 /** The recipe by its place in the file, as the API's own messages name it. */
 const placeOf = (entry: ImportEntry) => `Recipe ${entry.position + 1}`;

@@ -1,6 +1,7 @@
 // Imports that have begun and are not known to be complete. Importing such a file again must repeat
 // exactly the same requests, because their keys are what stops the server from saving a recipe
 // twice. So it is not compared with the list again: that by now holds the part already saved.
+import type { PhotoToAdd } from './importPhotos';
 import type { ImportPlan } from './importPlan';
 
 /** The server forgets a key after this long (IdempotencyRecord.Retention). */
@@ -11,6 +12,8 @@ export interface ImportJob {
   plan: ImportPlan;
   /** Recipes left out because the list already had them. */
   skipped: number;
+  /** The file's photos for those of them that have none. */
+  forListed: PhotoToAdd[];
 }
 
 interface Begun {

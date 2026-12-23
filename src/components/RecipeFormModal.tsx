@@ -7,31 +7,40 @@ import { useDialogFocus } from '../hooks/useDialogFocus';
 import { useLeaveWarning } from '../hooks/useLeaveWarning';
 import { useLinkErrors } from '../hooks/useLinkErrors';
 import { usePasteRecipe, type ParsePastedRecipe } from '../hooks/usePasteRecipe';
+import { usePhotoInput } from '../hooks/usePhotoInput';
+import type { PhotoChange } from '../hooks/recipePhotoSave';
 import { useRecipeFormState } from '../hooks/useRecipeFormState';
+import { useRecipePhoto } from '../hooks/useRecipePhoto';
 import { useShowPasteResult } from '../hooks/useShowPasteResult';
 import { useUnsavedChanges } from '../hooks/useUnsavedChanges';
 import { buildRecipeInput } from '../utils/buildRecipeInput';
 import { formSaveErrorMessage, reportError } from '../utils/errors';
 import { parsePastedRecipe } from '../utils/parsePastedRecipe';
+import type { shrinkPhoto } from '../utils/shrinkPhoto';
 import { IngredientEditor } from './IngredientEditor';
 import { PasteRecipe } from './PasteRecipe';
 import { RecipeFormDetailsFields } from './RecipeFormDetailsFields';
+import { RecipePhotoField } from './RecipePhotoField';
 import { StepsEditor } from './StepsEditor';
 
 interface RecipeFormModalProps {
   initial?: Recipe | null;
   saving: boolean;
   onCancel: () => void;
-  onSubmit: (input: RecipeInput) => Promise<void>;
+  /** `photo` is what to do with the recipe's own picture; null when it is left as it is. */
+  onSubmit: (input: RecipeInput, photo: PhotoChange | null) => Promise<void>;
   /** Reads a pasted recipe; tests pass a fake. */
   parsePasted?: ParsePastedRecipe;
+  /** Makes a chosen picture ready to save; tests pass a fake. */
+  shrink?: typeof shrinkPhoto;
 }
 
 /**
  * The add/edit recipe dialog. It owns the dialog (focus, Escape, backdrop, closing with unsaved
  * changes) and the save (title check, error message; the links are checked in useLinkErrors); the
  * field values live in useRecipeFormState and the inputs in RecipeFormDetailsFields,
- * IngredientEditor and StepsEditor.
+ * IngredientEditor and StepsEditor. The photo is apart, in useRecipePhoto and RecipePhotoField, as it is
+ * saved apart from the recipe.
  * A new recipe can also be filled in from pasted text (PasteRecipe).
  */
 export function RecipeFormModal({
@@ -40,6 +49,7 @@ export function RecipeFormModal({
   onCancel,
   onSubmit,
   parsePasted = parsePastedRecipe,
+  shrink,
 }: RecipeFormModalProps) {
   const {
     details,
@@ -78,9 +88,13 @@ export function RecipeFormModal({
     },
   });
 
-  // Text still in a paste box is not in `fields` yet, but would be lost all the same.
+  const photo = useRecipePhoto(initial, shrink);
+  const photoInput = usePhotoInput(photo, saving);
+
+  // Text still in a paste box is not in `fields` yet, but would be lost all the same. So would a photo.
   const fieldsChanged = useUnsavedChanges(fields);
-  const dirty = fieldsChanged || quickPaste.hasText || pasteRecipe.hasText;
+  const photoChanged = photo.change !== null || photo.preparing;
+  const dirty = fieldsChanged || photoChanged || quickPaste.hasText || pasteRecipe.hasText;
   useLeaveWarning(dirty);
 
   // Every way out of the form goes through here. While a save is in flight the form stays
@@ -108,6 +122,8 @@ export function RecipeFormModal({
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    // The button is disabled then, but the recipe would be saved without the photo.
+    if (photo.preparing) return;
     if (!details.title.trim()) {
       setError({ message: 'Please enter a recipe title.' });
       return;
@@ -118,15 +134,17 @@ export function RecipeFormModal({
     try {
       // Lines left in the quick-paste box are saved too. They become rows first, so that a second
       // try after a failed save sends the same recipe, ingredient ids included.
-      await onSubmit(buildRecipeInput({ ...fields, ingredients: quickPaste.append() }));
+      await onSubmit(buildRecipeInput({ ...fields, ingredients: quickPaste.append() }), photo.change);
     } catch (err) {
       reportError('Save recipe', err);
+      photo.noteFailedSave(err);
       // A new recipe still being saved (409) keeps the form open with a "press Save again"
       // message; Save then resends the same key, so it cannot save twice.
       setError({ message: formSaveErrorMessage(err, !initial) });
     }
   };
 
+  const saveLabel = initial ? 'Save Changes' : 'Create Recipe';
   return (
     <div
       className="modal-backdrop"
@@ -140,6 +158,7 @@ export function RecipeFormModal({
         className="modal-panel modal-large"
         tabIndex={-1}
         onSubmit={(e) => void handleSubmit(e)}
+        onPaste={photoInput.onPaste}
       >
         <div className="modal-header">
           <h2 id="form-modal-title" className="modal-heading">
@@ -169,6 +188,10 @@ export function RecipeFormModal({
             setField={setField}
             linkErrors={linkErrors}
             clearLinkError={clearLinkError}
+            hasOwnPhoto={photo.hasPhoto}
+            photoField={
+              <RecipePhotoField photo={photo} input={photoInput} saveLabel={saveLabel} disabled={saving} />
+            }
           />
 
           <IngredientEditor
@@ -195,8 +218,8 @@ export function RecipeFormModal({
           <button type="button" className="btn btn-ghost" onClick={requestClose} disabled={saving}>
             Cancel
           </button>
-          <button type="submit" className="btn btn-primary" disabled={saving}>
-            {saving ? 'Saving...' : initial ? 'Save Changes' : 'Create Recipe'}
+          <button type="submit" className="btn btn-primary" disabled={saving || photo.preparing}>
+            {saving ? 'Saving...' : saveLabel}
           </button>
         </div>
       </form>
