@@ -9,12 +9,17 @@ export const photoOnCard =(page: Page, title: string) =>
     .filter({ has: page.getByRole('button', { name: title, exact: true }) })
     .locator('img[src^="blob:"]');
 
-/** What the picture is once the browser shows it: its size, and the colors of its first and last pixel. */
+/**
+ * What the picture is once the browser shows it: its size, and the colors of its first and last pixel.
+ *
+ * It waits for the picture to load, not for img.decode(): that can reject for a picture that is shown all
+ * the same. drawImage() decodes it here and now. One that did not load has no size, and fails the test.
+ */
 export async function look(image: Locator) {
   await expect(image).toBeVisible();
-  return await image.evaluate(async (element) => {
+  await expect(image).toHaveJSProperty('complete', true);
+  return await image.evaluate((element) => {
     const img = element as HTMLImageElement;
-    await img.decode();
     const canvas = document.createElement('canvas');
     canvas.width = img.naturalWidth;
     canvas.height = img.naturalHeight;

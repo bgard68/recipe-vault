@@ -365,6 +365,21 @@ test('search engines are told to stay away only while the page is shown, and hea
   assert.ok(!noindex());
 });
 
+test("the tab has the recipe's name as soon as the recipe is on the page", async () => {
+  let titleThen;
+  const observer = new MutationObserver(() => {
+    if (titleThen === undefined && document.querySelector('.detail-title')) titleThen = document.title;
+  });
+  observer.observe(document.body, { childList: true, subtree: true });
+  try {
+    page();
+    await screen.findByRole('heading', { name: 'Soup' });
+  } finally {
+    observer.disconnect();
+  }
+  assert.equal(titleThen, 'Soup - RecipeVault');
+});
+
 test('editing the address to another share link shows that one', async () => {
   answer = (url, init) => found({ ...RECIPE, title: init.body.includes(OTHER) ? 'Cake' : 'Soup' });
   await openSite(`/#share=${TOKEN}`);

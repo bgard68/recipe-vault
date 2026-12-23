@@ -51,8 +51,9 @@ function useNoIndex() {
   }, []);
 }
 
+/** A layout effect, so that the tab never has the old name while the page shows the new recipe. */
 function useTitle(title: string) {
-  useEffect(() => {
+  useLayoutEffect(() => {
     const before = document.title;
     document.title = title;
     return () => {

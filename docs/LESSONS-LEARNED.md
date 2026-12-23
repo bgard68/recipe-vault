@@ -909,12 +909,25 @@ in `14ef2f6`, the commit that added entries 52 to 56, but was not written down t
 - **Prevention:** `KeysInMemoryTests` checks an API from the tests' shared set-up and one without it. A new
   container is a machine without keys, so the fault can be repeated there.
 
+### 73. Two web tests failed now and then
+
+- **Symptom:** a test of the shared page sometimes read the tab's old name. The browser test that picks a photo
+  failed once in CI on `5fdabc2` and held that release back: `img.decode()` rejected with an EncodingError, while
+  the screenshot taken a moment later shows the photo.
+- **Root cause:** the shared page named its tab in an effect that React runs after the recipe is on the page, so
+  for a moment the name was the old one. For the photo it is not proven. The app did not swap the picture: its
+  address was the same before and after. In 145 saves, some with a slowed processor, all 290 pictures shown decoded.
+- **Fix:** the name is set in a layout effect, together with the page. The photo step waits for the picture to
+  load and draws it, without `decode()`. A picture that did not load has no size there, and one that is cut off
+  has the wrong color in its last corner, so both still fail.
+- **Prevention:** a test reads the tab's name at the moment the recipe appears. It failed every time before the fix.
+
 ## What caught what
 
 | Gate | Caught |
 | --- | --- |
 | CodeQL | 4 |
-| CI failures and kept logs | 16, 18, 21, 22, 64, 66, 72 |
+| CI failures and kept logs | 16, 18, 21, 22, 64, 66, 72, 73 |
 | Manual 20-run soak | 19 |
 | Local runs | 17, 20, 33, 65 |
 | Dependabot | 23 |
