@@ -6,7 +6,7 @@ const ACCENTS = /[\u0300-\u036f]/g;
 export function fold(text: string): string {
   const lower = text.toLowerCase();
   // Most text is plain, and this runs over every recipe at every key.
-  if (!/[^ -~\s]/.test(lower)) return lower;
+  if (!/[^ -~\t\n\r]/.test(lower)) return lower;
   return lower.normalize('NFD').replace(ACCENTS, '').normalize('NFC').replace(/’/g, "'");
 }
 
