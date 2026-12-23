@@ -121,7 +121,8 @@ in the browser share that storage, so a change is written into the recipe as it 
 moment, and only in the fields the user changed: another tab's changes to the other fields stay, and a
 recipe deleted there stays deleted (`src/api/recipesLocal.ts`). A sample recipe that the app gains later is
 added to such a list once, on the next visit, unless the user has deleted all the samples
-(`src/api/newSamples.ts`). An account gets it only through **Add back missing samples**.
+(`src/api/newSamples.ts`). An account gets it only through **Add back missing samples**. The demo has two
+recipes more than a new account, in `src/data/demoRecipes.ts`: the API does not know them.
 
 **Privacy and terms.** `privacy.html` and `terms.html` are plain pages without scripts, built as
 extra Vite inputs (`vite.config.ts`) and linked from the sign-in screen and the footer. When to

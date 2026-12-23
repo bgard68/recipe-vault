@@ -209,7 +209,7 @@
       { "id": "cs-7", "amount": "1", "unit": "can (10.5 oz)", "item": "cream of chicken soup" },
       { "id": "cs-8", "amount": "1", "unit": "can (10 oz)", "item": "Rotel tomatoes, with the juice" },
       { "id": "cs-9", "amount": "8", "unit": "oz", "item": "sour cream, at room temperature" },
-      { "id": "cs-10", "amount": "2", "unit": "cups", "item": "sharp cheddar, freshly grated" },
+      { "id": "cs-10", "amount": "2", "unit": "cups", "item": "Cracker Barrel sharp cheddar, from a block, freshly grated" },
       { "id": "cs-11", "amount": "1/2", "unit": "tsp", "item": "seasoned salt (optional)" },
       { "id": "cs-12", "amount": "", "unit": "", "item": "salt and pepper, to taste" }
     ],

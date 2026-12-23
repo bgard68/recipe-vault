@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { canonicalSampleId } from '../api/sampleRestore';
+import { DEMO_RECIPES } from '../data/demoRecipes';
 import { SAMPLE_PHOTOS } from '../data/samplePhotos';
-import { INITIAL_RECIPES } from '../data/seedRecipes';
 import type { Recipe } from '../types/recipe';
 
 type PhotoFields = Pick<Recipe, 'id' | 'title' | 'imageUrl'>;
@@ -9,7 +9,7 @@ type PhotoFields = Pick<Recipe, 'id' | 'title' | 'imageUrl'>;
 /** The app's own photo of a sample recipe, until the sample is renamed: it may then be another dish. */
 function samplePhoto({ id, title }: PhotoFields): string | undefined {
   const sampleId = canonicalSampleId(id);
-  const sample = INITIAL_RECIPES.find((s) => s.id === sampleId);
+  const sample = DEMO_RECIPES.find((s) => s.id === sampleId);
   return sample?.title === title ? SAMPLE_PHOTOS[sampleId] : undefined;
 }
 

@@ -1,7 +1,7 @@
 // Which sample recipes a list kept in this browser has been given. A sample that the app gains later is
 // added to the list once; one that the user deleted has been given before, so it stays away. Only a list
 // started in the short time that the app had seven samples and wrote nothing down can get one back, once.
-import { INITIAL_RECIPES } from '../data/seedRecipes';
+import { samplesFor } from '../data/demoRecipes';
 import type { Recipe } from '../types/recipe';
 import { canonicalSampleId, sampleFor } from './sampleRestore';
 
@@ -34,12 +34,12 @@ function givenSamples(userId: string): readonly unknown[] {
 /** The samples this user's list was never given. */
 export function samplesNotGiven(userId: string): Recipe[] {
   const given = givenSamples(userId);
-  return INITIAL_RECIPES.filter((s) => !given.includes(s.id));
+  return samplesFor(userId).filter((s) => !given.includes(s.id));
 }
 
 /** Writes down that the list has been given every sample. Throws what localStorage.setItem throws. */
 export function markSamplesGiven(userId: string): void {
-  localStorage.setItem(keyFor(userId), JSON.stringify(INITIAL_RECIPES.map((s) => s.id)));
+  localStorage.setItem(keyFor(userId), JSON.stringify(samplesFor(userId).map((s) => s.id)));
 }
 
 /**
@@ -49,6 +49,6 @@ export function markSamplesGiven(userId: string): void {
  */
 export function withSamples(samples: Recipe[], recipes: Recipe[], userId: string, now: string): Recipe[] {
   const present = new Set(recipes.map((r) => canonicalSampleId(r.id)));
-  if (!INITIAL_RECIPES.some((s) => present.has(s.id))) return recipes;
+  if (!samplesFor(userId).some((s) => present.has(s.id))) return recipes;
   return [...samples.filter((s) => !present.has(s.id)).map((s) => sampleFor(s, userId, now)), ...recipes];
 }

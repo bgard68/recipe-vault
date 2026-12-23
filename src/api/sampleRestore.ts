@@ -1,6 +1,6 @@
 // Pure rules for restoring the sample recipes in browser-preview mode, kept apart from
 // recipesApi.ts (which needs MSAL and Vite's import.meta.env) so Node's test runner can load them.
-import { INITIAL_RECIPES } from '../data/seedRecipes.ts';
+import { samplesFor } from '../data/demoRecipes.ts';
 import type { Recipe } from '../types/recipe.ts';
 
 /**
@@ -48,13 +48,14 @@ export function restoreSamplesInList(
   userId: string,
   now: string
 ): { next: Recipe[]; restored: Recipe[] } {
-  const sampleIds = new Set(INITIAL_RECIPES.map((r) => r.id));
+  const samples = samplesFor(userId);
+  const sampleIds = new Set(samples.map((r) => r.id));
   const presentSampleIds = new Set(
     current.map((r) => canonicalSampleId(r.id)).filter((id) => sampleIds.has(id))
   );
-  const restored = INITIAL_RECIPES.filter((s) => mode === 'reset' || !presentSampleIds.has(s.id)).map((s) =>
-    sampleFor(s, userId, now)
-  );
+  const restored = samples
+    .filter((s) => mode === 'reset' || !presentSampleIds.has(s.id))
+    .map((s) => sampleFor(s, userId, now));
   const restoredIds = new Set(restored.map((r) => r.id));
   const kept = current.filter((r) => !restoredIds.has(canonicalSampleId(r.id)));
   return { next: [...restored, ...kept], restored };

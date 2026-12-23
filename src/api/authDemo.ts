@@ -1,14 +1,12 @@
 // The public demo of a site that has Microsoft sign-in: recipes kept in this browser only, with no
 // account, no token and no API request. The address `/?demo` is the only thing that turns it on, and
 // only at start-up (initializeAuth in authApi.ts), so there is one way in and nothing else is stored.
+import { DEMO_USER_ID } from '../data/demoRecipes';
 import type { AuthSessionState } from '../types/recipe';
 import { forgetEntraSignIn } from './authEntra';
 import { setCurrentSession } from './authSessionStore';
 
 const DEMO_PARAMETER = 'demo';
-
-/** The demo's own localStorage list (recipesLocal.ts): no account and no local preview uses this id. */
-const DEMO_USER_ID = 'demo-user';
 
 /** True for an address with a `demo` parameter. Its value is untrusted and never read. */
 export function isDemoLink(): boolean {

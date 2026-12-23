@@ -20,4 +20,8 @@ export const SAMPLE_PHOTOS: Readonly<Record<string, string>> = {
   'seed-hibiscus-spritz': new URL('../assets/sampleRecipes/hibiscus-spritz.webp', import.meta.url).href,
   // Y3IuHd3ztMY
   'seed-chicken-spaghetti': new URL('../assets/sampleRecipes/chicken-spaghetti.webp', import.meta.url).href,
+  // 2EfX7pSMGrI
+  'seed-snickerdoodles': new URL('../assets/sampleRecipes/snickerdoodles.webp', import.meta.url).href,
+  // eolsKPlQWZE
+  'seed-saltine-toffee': new URL('../assets/sampleRecipes/saltine-toffee.webp', import.meta.url).href,
 };

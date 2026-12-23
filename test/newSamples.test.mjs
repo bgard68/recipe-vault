@@ -5,13 +5,14 @@ import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
 import { setCurrentSession } from '../src/api/authSessionStore.ts';
 import { localDeleteAllMyData, localDeleteRecipe, localLoadRecipes } from '../src/api/recipesLocal.ts';
-import { INITIAL_RECIPES } from '../src/data/seedRecipes.ts';
+import { samplesFor } from '../src/data/demoRecipes.ts';
 
 const USER = 'demo-user';
 const LIST = `recipe-vault.recipes.v3.${USER}`;
 const GIVEN = `recipe-vault.samples.v1.${USER}`;
 const NEW = 'seed-chicken-spaghetti';
-const older = INITIAL_RECIPES.filter((r) => r.id !== NEW).map((r) => ({ ...r, userId: USER }));
+const SAMPLES = samplesFor(USER);
+const older = SAMPLES.filter((r) => r.id !== NEW).map((r) => ({ ...r, userId: USER }));
 
 const realStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
 const store = (key, value) => localStorage.setItem(key, JSON.stringify(value));
@@ -53,8 +54,8 @@ for (const [name, start] of [
 }
 
 test('a list that got the sample another way does not get it twice', () => {
-  store(LIST, INITIAL_RECIPES);
-  assert.deepEqual(ids(), INITIAL_RECIPES.map((r) => r.id));
+  store(LIST, SAMPLES);
+  assert.deepEqual(ids(), SAMPLES.map((r) => r.id));
 });
 
 test('a list from before whose samples were all deleted stays as it is', () => {
@@ -76,7 +77,7 @@ for (const junk of ['{not json', '{"a":1}', 'null']) {
   test(`what was written down is read as nothing when it is ${junk}`, () => {
     store(LIST, older);
     localStorage.setItem(GIVEN, junk);
-    assert.deepEqual(sorted(ids()), sorted(INITIAL_RECIPES.map((r) => r.id)));
+    assert.deepEqual(sorted(ids()), sorted(SAMPLES.map((r) => r.id)));
   });
 }
 

@@ -1,6 +1,6 @@
 // The recipe API in browser-preview mode: the same operations as recipesHttp.ts, kept in this
 // browser's localStorage under the preview user's id. recipesApi.ts picks one by storage mode.
-import { INITIAL_RECIPES } from '../data/seedRecipes';
+import { samplesFor } from '../data/demoRecipes';
 import type { Recipe, RecipeInput } from '../types/recipe';
 import { checkedParts, type DataPart } from '../utils/deleteParts';
 import { ApiError, isDomException } from '../utils/errors';
@@ -49,7 +49,7 @@ function readLocalRecipes(userId: string): Recipe[] {
   try {
     const raw = localStorage.getItem(key);
     if (!raw) {
-      const seeded = INITIAL_RECIPES.map((r) => ({ ...r, userId }));
+      const seeded = samplesFor(userId).map((r) => ({ ...r, userId }));
       localStorage.setItem(key, JSON.stringify(seeded));
       markSamplesGiven(userId);
       return seeded;
@@ -72,7 +72,7 @@ function readLocalRecipes(userId: string): Recipe[] {
       throw err;
     }
   }
-  return INITIAL_RECIPES.map((r) => ({ ...r, userId }));
+  return samplesFor(userId).map((r) => ({ ...r, userId }));
 }
 
 // No catch: when the browser's storage is full or blocked, storeInBrowser throws, and the caller's
