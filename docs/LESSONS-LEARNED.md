@@ -826,6 +826,17 @@ in `14ef2f6`, the commit that added entries 52 to 56, but was not written down t
 - **Prevention:** to take the Linux path on Windows, copy the test project's output, delete that library from
   the copy and run the tests there. This showed the same two failures, and that the fix ends them.
 
+### 65. A traffic limit test sometimes looked too early
+
+- **Symptom:** `DailyByteBudgetTests.A_running_list_counts_before_it_is_finished` failed in one local run and
+  passed in the next eight: the second list was answered instead of refused.
+- **Root cause:** the test, not the limit. Every byte is counted before it is sent, but a list goes out in
+  two writes, first 486 bytes and then 2 MB. The test asked for the second list as soon as the headers of the
+  first arrived, and they come with the 486 bytes.
+- **Fix:** with the owner's approval, the test waits until the megabytes are counted. The first list is still
+  unread then, so the test still shows that a list counts before it is finished.
+- **Prevention:** the cause was shown by holding one write back, not by running the test until it failed.
+
 ## What caught what
 
 | Gate | Caught |
@@ -833,7 +844,7 @@ in `14ef2f6`, the commit that added entries 52 to 56, but was not written down t
 | CodeQL | 4 |
 | CI failures and kept logs | 16, 18, 21, 22, 64 |
 | Manual 20-run soak | 19 |
-| Local runs | 17, 20, 33 |
+| Local runs | 17, 20, 33, 65 |
 | Dependabot | 23 |
 | Azure deployment and sign-in errors | 24, 25, 27 |
 | Infrastructure what-if | 14 |

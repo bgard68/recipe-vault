@@ -135,6 +135,9 @@ public sealed class DailyByteBudgetTests
         // Only the headers are read: the rest is still on its way.
         using var unread = await api.Client.SendAsync(new HttpRequestMessage(HttpMethod.Get, "/api/recipes"), HttpCompletionOption.ResponseHeadersRead);
 
+        // The headers come with the first few hundred bytes; the megabytes are counted just after.
+        Assert.True(SpinWait.SpinUntil(() => Used(api) >= 1_000_000, Patience));
+
         await AssertRefused(await api.Client.GetAsync("/api/recipes"), ListsText);
     }
 
