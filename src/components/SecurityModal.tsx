@@ -13,6 +13,7 @@ import { useDialogFocus } from '../hooks/useDialogFocus';
 import type { AuthSessionState } from '../types/recipe';
 import { errorMessage as messageOf, reportError } from '../utils/errors';
 import { AccountContact } from './AccountContact';
+import { EmailAddress } from './EmailAddress';
 import { SignInTimeLeft } from './SignInTimeLeft';
 import { StopAllSharing } from './StopAllSharing';
 
@@ -144,7 +145,7 @@ export function SecurityModal({
               <div className="stat-box">
                 <div>
                   <span className="stat-label">Email</span>
-                  <strong>{session.email || '—'}</strong>
+                  <strong>{session.email ? <EmailAddress address={session.email} /> : '—'}</strong>
                 </div>
               </div>
               <div className="stat-box">

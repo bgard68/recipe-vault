@@ -165,5 +165,9 @@ public sealed class LocalFileRecipeShareStore(string recipeFilePath, TimeProvide
     }
 
     /// <summary>A lookup; <see cref="ExpiresAt"/> only while it is pending.</summary>
-    internal sealed record Entry(string TokenHash, string UserId, string RecipeId, DateTimeOffset? ExpiresAt);
+    internal sealed record Entry(string TokenHash, string UserId, string RecipeId, DateTimeOffset? ExpiresAt) : IStoredBlank
+    {
+        /// <summary>Matches no link, no user and no recipe, so a lookup without its field opens nothing.</summary>
+        public static object Blank => new Entry(TokenHash: "", UserId: "", RecipeId: "", ExpiresAt: null);
+    }
 }

@@ -1,36 +1,21 @@
-// Who is signed in with Microsoft Entra External ID: pop-up sign-in and sign-out, resuming after a
-// reload, and the bearer token the API calls send. MSAL keeps the account and its tokens in this tab's
-// sessionStorage, so a reload stays signed in (see getMsal in entraClient.ts). MSAL's active account
-// says who that is: it is set only once a sign-in is accepted, and nobody else in the storage is ever
-// resumed.
-import {
-  AuthError,
-  InteractionRequiredAuthError,
-  type AccountInfo,
-  type AuthenticationResult,
-} from '@azure/msal-browser';
-import type { AuthSessionState, StorageMode } from '../types/recipe';
+// Signing in and out with Microsoft Entra External ID: pop-up sign-in and sign-out, and resuming after a
+// reload. MSAL keeps the account and its tokens in this tab's sessionStorage, so a reload stays signed
+// in (see getMsal in entraClient.ts). MSAL's active account says who that is: it is set only once a
+// sign-in is accepted, and nobody else in the storage is ever resumed. The page's session for that
+// account is in authEntraAccount.ts, and the bearer token the API calls send in authEntraToken.ts; the
+// rest of the app imports both from here.
+import { AuthError, InteractionRequiredAuthError, type AccountInfo } from '@azure/msal-browser';
+import type { AuthSessionState } from '../types/recipe';
 import { probeUntilAvailable, type BackendProbe } from './authBackendProbe';
 import { reportError, SessionChangedError } from '../utils/errors';
+import { forgetEntraSignIn, forgetUnlessSignedIn, getSessionAccount, startEntraSession } from './authEntraAccount';
 import { announceSignOut, listenForSignOut } from './authOtherTabs';
-import { endRenewal, renewInWindow } from './authRenewal';
-import { captureApiSession, getCurrentSession, setCurrentSession, updateCurrentSession } from './authSessionStore';
 import { startSignInId, storedSignInId } from './authStoredSignIn';
-import {
-  createRealMsalClient,
-  ENTRA_API_SCOPE,
-  forgetStoredEntraSignIn,
-  getMsal,
-  getRequestScopes,
-  isEntraFrontendConfigured,
-  openedMsal,
-  startOverWithMsalClient,
-  type CreateMsalClient,
-  type MsalClient,
-} from './entraClient';
-import { sentTokenExpiry } from './tokenExpiry';
+import { getMsal, getRequestScopes, openedMsal } from './entraClient';
 
-export { isEntraFrontendConfigured };
+export { forgetEntraSignIn, replaceMsalClientForTests } from './authEntraAccount';
+export { getApiBearerToken, refreshEntraSession } from './authEntraToken';
+export { isEntraFrontendConfigured } from './entraClient';
 
 /** MSAL's error code when the pop-up did not finish in time, or was closed. */
 const SIGN_IN_TIMED_OUT = 'timed_out';
@@ -38,79 +23,6 @@ const SIGN_IN_TIMED_OUT = 'timed_out';
 /** True when sign-in failed because the pop-up did not finish in time or was closed. */
 export function isSignInTimedOut(err: unknown): boolean {
   return err instanceof AuthError && err.errorCode === SIGN_IN_TIMED_OUT;
-}
-
-let activeAccount: AccountInfo | null = null;
-
-/**
- * Test seam only: builds the MSAL client with `create`, so a test can check the configuration
- * and script Microsoft's answers. Starts with an empty memory, as a page load does; what the tab has
- * stored stays. Returns a function that puts the real client back. Production code never calls this.
- */
-export function replaceMsalClientForTests(create: CreateMsalClient): () => void {
-  const use = (factory: CreateMsalClient) => {
-    startOverWithMsalClient(factory);
-    activeAccount = null;
-    setCurrentSession(null);
-    endRenewal();
-  };
-  use(create);
-  return () => use(createRealMsalClient);
-}
-
-/** Ends the sign-in on this page and removes it from the tab. Microsoft is not told. */
-export function forgetEntraSignIn(): void {
-  activeAccount = null;
-  setCurrentSession(null);
-  endRenewal();
-  forgetStoredEntraSignIn();
-}
-
-/**
- * Removes the accounts that are not the signed-in one. MSAL stores whoever finishes a pop-up before
- * this module sees the answer: in a window that was given up, as another account during a renewal, or
- * after the user signed out.
- */
-async function forgetUnlessSignedIn(pca: MsalClient, accounts: AccountInfo[]): Promise<void> {
-  for (const account of accounts) {
-    if (account.homeAccountId !== pca.getActiveAccount()?.homeAccountId) await pca.clearCache({ account });
-  }
-}
-
-function buildSessionFromResult(
-  account: AccountInfo,
-  result: AuthenticationResult,
-  storage: StorageMode
-): AuthSessionState {
-  const claims = (account.idTokenClaims ?? {}) as {
-    oid?: string;
-    sub?: string;
-    email?: string;
-    emails?: string[];
-  };
-  const email =
-    claims.email ||
-    (Array.isArray(claims.emails) ? claims.emails[0] : '') ||
-    account.username ||
-    '';
-  const token = ENTRA_API_SCOPE ? result.accessToken : result.idToken;
-  const expiresAt = sentTokenExpiry(Boolean(ENTRA_API_SCOPE), token, result.expiresOn);
-
-  return {
-    userId: claims.oid || claims.sub || account.localAccountId,
-    email,
-    displayName: account.name || email.split('@')[0] || 'Chef',
-    provider: 'entra-external-id',
-    storage,
-    tokenExpiresAt: expiresAt,
-  };
-}
-
-/** Keeps the session's token expiry current after MSAL hands out a new token. */
-function recordTokenResult(account: AccountInfo, result: AuthenticationResult): string {
-  const session = getCurrentSession();
-  if (session) updateCurrentSession(buildSessionFromResult(account, result, session.storage));
-  return ENTRA_API_SCOPE ? result.accessToken : result.idToken;
 }
 
 /** The account that was signed in when this tab was last loaded, or null. */
@@ -145,10 +57,7 @@ export async function resumeEntraSession(
     // Without a usable refresh token MSAL asks Microsoft, which may answer for whoever is signed in
     // there by now. That is not the person this page would show.
     if (isStillStored() && tokenResult.account.homeAccountId === account.homeAccountId) {
-      activeAccount = account;
-      const session = buildSessionFromResult(account, tokenResult, probe.storage);
-      setCurrentSession(session);
-      return session;
+      return startEntraSession(account, tokenResult, probe.storage);
     }
   } catch (err) {
     // acquireTokenSilent throws InteractionRequiredAuthError when the user must sign in again:
@@ -232,97 +141,7 @@ export async function signInWithEntra(onWaiting?: () => void, onWindowDone?: () 
     throw new Error('The recipe service is not responding. Wait a minute, then try again.');
   }
 
-  activeAccount = result.account;
-  const session = buildSessionFromResult(result.account, result, probe.storage);
-  setCurrentSession(session);
-  return session;
-}
-
-/**
- * Returns a fresh Bearer JWT from Microsoft Entra External ID.
- * MSAL automatically rotates tokens silently using its PKCE refresh flow. Throws, rather than
- * returning a token, when the user signed out meanwhile or the renewal pop-up comes back with a
- * different account.
- */
-export async function getApiBearerToken(forceRefresh = false): Promise<string | null> {
-  if (!isEntraFrontendConfigured || !activeAccount) return null;
-
-  // The account and session this request is for: the user can sign out, and somebody else sign
-  // in, during any of the waits below.
-  const requestAccount = activeAccount;
-  const isSessionCurrent = captureApiSession();
-  const pca = await getMsal();
-  const renewed = await acquireToken(pca, requestAccount, forceRefresh, isSessionCurrent);
-  if (!renewed) return null;
-
-  // MSAL has stored the answer by now, even when the user signed out while it was on its way.
-  await forgetUnlessSignedIn(pca, [renewed.account]);
-  assertStillSignedIn(isSessionCurrent);
-  // MSAL returns whichever account the user picked in the pop-up, not necessarily the one asked
-  // for. Another account's token must not be used or recorded: the request, and every later one,
-  // would act on that account's recipes. Thrown, not null, so the request is never sent and the
-  // caller shows the reason.
-  if (renewed.account.homeAccountId !== requestAccount.homeAccountId) {
-    throw new Error(
-      'That is not the Microsoft account you are signed in with. Try again with the same account, or sign out first to switch accounts.'
-    );
-  }
-  return recordTokenResult(renewed.account, renewed);
-}
-
-/**
- * Throws when the session a token was asked for has ended: the token must not be used for, or
- * recorded in, whatever session there is now. Says that the work was stopped, which is true of a
- * token; authenticatedFetch replaces the error when an earlier attempt of its request may have
- * been saved.
- */
-function assertStillSignedIn(isSessionCurrent: () => boolean): void {
-  if (!isSessionCurrent()) throw new SessionChangedError(false);
-}
-
-/** A token result for the account, silently or else through a pop-up; null when MSAL gave none. */
-async function acquireToken(
-  pca: MsalClient,
-  account: AccountInfo,
-  forceRefresh: boolean,
-  isSessionCurrent: () => boolean
-): Promise<AuthenticationResult | null> {
-  try {
-    return await pca.acquireTokenSilent({ account, scopes: getRequestScopes(), forceRefresh });
-  } catch (err) {
-    // acquireTokenSilent throws an MSAL AuthError. InteractionRequiredAuthError means the
-    // session needs the user again: a pop-up sign-in is tried, and its token is used. Any
-    // other AuthError (network, cache, or a blocked or closed pop-up) returns null, so the
-    // request goes out without a token and the API's 401 is what the user sees. A non-MSAL
-    // error is a bug and is rethrown.
-    if (!(err instanceof AuthError)) throw err;
-    if (!(err instanceof InteractionRequiredAuthError)) return null;
-  }
-  // Nobody wants a pop-up for an account that signed out meanwhile.
-  assertStillSignedIn(isSessionCurrent);
-  try {
-    return await renewInWindow({
-      // The override replaces a window that was given up, which MSAL goes on waiting for.
-      open: () =>
-        pca.acquireTokenPopup({ account, scopes: getRequestScopes(), overrideInteractionInProgress: true }),
-      discard: (late) => forgetUnlessSignedIn(pca, [late.account]),
-    });
-  } catch (popupErr) {
-    // acquireTokenPopup throws an AuthError when the pop-up is blocked or fails, or was not finished
-    // in time; the request then goes out without a token, as above. Anything else is rethrown: the
-    // user went back, or the session ended, and the request must not be sent.
-    if (!(popupErr instanceof AuthError)) throw popupErr;
-    return null;
-  }
-}
-
-export async function refreshEntraSession(): Promise<AuthSessionState | null> {
-  if (!isEntraFrontendConfigured || !activeAccount) return getCurrentSession();
-  // getApiBearerToken returns null when MSAL could not get a token. Say so, rather than
-  // returning the old session and letting the caller report a refresh that did not happen.
-  const token = await getApiBearerToken(true);
-  if (!token) throw new Error('Could not renew your sign-in. Try signing in again.');
-  return getCurrentSession();
+  return startEntraSession(result.account, result, probe.storage);
 }
 
 /**
@@ -332,7 +151,7 @@ export async function refreshEntraSession(): Promise<AuthSessionState | null> {
  */
 export async function signOutOfEntra(): Promise<void> {
   // Read before it is removed. Without a session it is the stored one that could not be resumed.
-  const account = activeAccount ?? openedMsal()?.getActiveAccount() ?? undefined;
+  const account = getSessionAccount() ?? openedMsal()?.getActiveAccount() ?? undefined;
   const signInId = storedSignInId();
   forgetEntraSignIn();
   const pca = await getMsal();

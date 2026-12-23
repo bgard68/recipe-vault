@@ -4,6 +4,7 @@ import { useContactEmail } from '../hooks/useContactEmail';
 import '../share.css';
 import { isFocusLost } from '../utils/focus';
 import { buildMailtoLink } from '../utils/shareLink';
+import { EmailAddress } from './EmailAddress';
 
 /**
  * The email has a line for the sign-in address, which the user fills in: nothing about them is put in
@@ -51,7 +52,9 @@ export function AccountContact() {
         <div ref={answerRef} className="share-link" role="group" aria-label="Contact" tabIndex={-1}>
           {state.kind === 'shown' ? (
             <>
-              <p className="share-strong">{state.address}</p>
+              <p className="share-strong">
+                <EmailAddress address={state.address} />
+              </p>
               <div className="share-actions">
                 <a className="btn btn-secondary" href={deletionLink(state.address)}>
                   Ask to Delete My Account

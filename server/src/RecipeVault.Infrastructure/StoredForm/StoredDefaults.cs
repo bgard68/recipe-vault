@@ -1,8 +1,6 @@
 using RecipeVault.Application.Sharing;
 using RecipeVault.Domain.Kitchen;
 using RecipeVault.Domain.Recipes;
-using RecipeVault.Infrastructure.Cosmos;
-using RecipeVault.Infrastructure.LocalFile;
 
 namespace RecipeVault.Infrastructure.StoredForm;
 
@@ -10,6 +8,7 @@ namespace RecipeVault.Infrastructure.StoredForm;
 /// What a stored document reads as where it lacks a field, because the version that wrote it did not
 /// have the field yet: one blank of each stored type. A field added to one of these types does not
 /// compile until its default is given here. Null in a blank means the field may be missing.
+/// A type that only one store knows has its blank with it (<see cref="IStoredBlank"/>).
 /// </summary>
 internal static class StoredDefaults
 {
@@ -52,11 +51,10 @@ internal static class StoredDefaults
         [typeof(ShoppingItem)] = new ShoppingItem(Id: "", Amount: "", Unit: "", Item: "", Checked: false, Sources: []),
         [typeof(RecipeShare)] = BlankShare,
         [typeof(VersionedRecipeShare)] = new VersionedRecipeShare(BlankShare, Version: ""),
-        [typeof(ShareDocument)] = new ShareDocument(Id: "", UserId: "", DocType: "", RecipeId: "", TokenHash: "", RecipeCreatedAt: ""),
-        [typeof(LookupDocument)] = new LookupDocument(Id: "", UserId: "", DocType: "", OwnerId: "", RecipeId: "", Ttl: null),
-        [typeof(LocalFileRecipeShareStore.Entry)] = new LocalFileRecipeShareStore.Entry(TokenHash: "", UserId: "", RecipeId: "", ExpiresAt: null),
     };
 
     /// <summary>The blank of this type, or null for one that has no defaults.</summary>
-    public static object? Of(Type type) => Blanks.GetValueOrDefault(type);
+    public static object? Of(Type type) => type.IsAssignableTo(typeof(IStoredBlank))
+        ? type.GetProperty(nameof(IStoredBlank.Blank))!.GetValue(null)
+        : Blanks.GetValueOrDefault(type);
 }

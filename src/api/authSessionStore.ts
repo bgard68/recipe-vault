@@ -1,4 +1,4 @@
-// The signed-in session as the API layer knows it, one per page. Entra sign-in (authEntra.ts)
+// The signed-in session as the API layer knows it, one per page. Entra sign-in (authEntraAccount.ts)
 // and local preview (authLocalPreview.ts) both set it; recipesLocal.ts reads the user id from it.
 //
 // It also says whether a session is still the one a request started in, which is the one check

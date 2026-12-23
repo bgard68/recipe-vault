@@ -2,7 +2,7 @@
 
 [Back to the main README](../README.md)
 
-**3,389 tests** across eleven suites, run in CI on every change to code, tests or CI's own workflow.
+**3,408 tests** across eleven suites, run in CI on every change to code, tests or CI's own workflow.
 Tests are the specification: a failing test means the code is wrong until shown otherwise, and
 no test is weakened, skipped or moved out of a blocking check without the owner's approval.
 
@@ -10,10 +10,10 @@ no test is weakened, skipped or moved out of a blocking check without the owner'
 
 | Suite | Framework | Tests run | Needs | What it covers |
 | --- | --- | --- | --- | --- |
-| `server/tests/RecipeVault.UnitTests` | xUnit | 729 | nothing | Domain rules, the service layer, sharing, the local file store, keeping what a newer version stored, idempotency, failure mapping, architecture rules, the Cosmos DB indexing policy covering every query |
-| `server/tests/RecipeVault.ApiTests` | xUnit, ASP.NET Core test host | 770 | nothing | Every endpoint over HTTP: auth, Entra tokens, conditional requests, idempotency keys, the meal plan and shopping list, shared links, blocking one of them, choosing what to delete, limits, request bodies, rate limiting, the daily traffic limit, errors, CORS, the start-up store check |
+| `server/tests/RecipeVault.UnitTests` | xUnit | 735 | nothing | Domain rules, the service layer, sharing, the local file store, keeping what a newer version stored, idempotency, failure mapping, architecture rules, the Cosmos DB indexing policy covering every query |
+| `server/tests/RecipeVault.ApiTests` | xUnit, ASP.NET Core test host | 771 | nothing | Every endpoint over HTTP: auth, Entra tokens, conditional requests, idempotency keys, the meal plan and shopping list, shared links, blocking one of them, choosing what to delete, limits, request bodies, rate limiting, the daily traffic limit, errors, CORS, the start-up store check |
 | `server/tests/RecipeVault.CosmosTests` | xUnit | 183 | Cosmos DB emulator (Docker) | The Cosmos DB store against the real emulator: contract, versions, keeping what a newer version stored, limits, idempotency, sample seeding, the cap's count charge, paging, deleting all of a user's data, the meal plan and shopping list, shared links |
-| `test/*.test.mjs` | Node test runner | 1,591 | nothing | Web app: API client, sign-in, staying signed in after a reload, the Back button, retries, timeouts, idempotency keys, import, conflicts, the meal plan, the shopping list, sharing, scaling amounts, hooks, components, accessibility, architecture rules |
+| `test/*.test.mjs` | Node test runner | 1,603 | nothing | Web app: API client, sign-in, staying signed in after a reload, the Back button, retries, timeouts, idempotency keys, import, conflicts, the meal plan, the shopping list, sharing, scaling amounts, hooks, components, accessibility, architecture rules |
 | `e2e/*.spec.ts` | Playwright (Chromium) | 25 | nothing (starts its own API and sites) | The real UI against the real API, end to end, and the browser's Back button |
 | `scripts/test_deploy_targets.py` | Python unittest | 12 | Python | Which part of the app a push deploys (`scripts/deploy-targets.py`) |
 | `scripts/test_deploy_guard.py` | Python unittest | 16 | Python, git | That a deploy never replaces newer code that already succeeded (`scripts/deploy-guard.py`) |
@@ -25,7 +25,7 @@ no test is weakened, skipped or moved out of a blocking check without the owner'
 Counts are the tests each suite ran locally on 2026-12-23, except the Cosmos DB suite: its count is
 taken from the source, not from a local run, and CI runs it (see [In CI](#in-ci)). A test with
 several inputs counts once per input when it runs, but `dotnet test --list-tests` lists some of
-those tests once, so it shows fewer (699 and 760 for the first two).
+those tests once, so it shows fewer (705 and 761 for the first two).
 
 ## Run them
 

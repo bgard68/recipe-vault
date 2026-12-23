@@ -1,14 +1,17 @@
 import { LogIn } from 'lucide-react';
-import { useEffect, useRef } from 'react';
+import { useEffect, type RefObject } from 'react';
 import { useEntraSignIn, type SignInStep } from '../hooks/useEntraSignIn';
 import type { SignInActions } from '../hooks/useSession';
 import '../signIn.css';
 import type { AuthSessionState } from '../types/recipe';
 import { isFocusLost } from '../utils/focus';
+import { ignoreHeldEnter } from '../utils/ignoreHeldEnter';
 
 interface EntraSignInProps {
   signIn: SignInActions;
   onAuthenticated: (session: AuthSessionState) => void;
+  /** The sign-in button, which the screen around it focuses too. */
+  signInRef: RefObject<HTMLButtonElement | null>;
 }
 
 const STATUS: Partial<Record<SignInStep, string>> = {
@@ -19,14 +22,13 @@ const STATUS: Partial<Record<SignInStep, string>> = {
 };
 
 /** The sign-in button, what is happening, and the way out of a Microsoft window that was closed. */
-export function EntraSignIn({ signIn, onAuthenticated }: EntraSignInProps) {
+export function EntraSignIn({ signIn, onAuthenticated, signInRef }: EntraSignInProps) {
   const { step, error, start, startAgain } = useEntraSignIn(signIn, onAuthenticated);
-  const signInRef = useRef<HTMLButtonElement>(null);
 
   // The button that was pressed is gone or was disabled meanwhile; this one is what to press next.
   useEffect(() => {
     if (error && isFocusLost()) signInRef.current?.focus();
-  }, [error]);
+  }, [error, signInRef]);
 
   return (
     <>
@@ -40,6 +42,8 @@ export function EntraSignIn({ signIn, onAuthenticated }: EntraSignInProps) {
         type="button"
         className="btn btn-primary auth-submit"
         onClick={start}
+        // "Sign out" hands the focus here: Enter held on it must not sign in again.
+        onKeyDown={ignoreHeldEnter}
         disabled={step !== 'idle'}
       >
         <LogIn size={17} aria-hidden="true" />

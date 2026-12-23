@@ -1,5 +1,7 @@
 using System.Globalization;
+using System.Net;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using RecipeVault.WebApi.Hosting;
 using Xunit;
 
@@ -48,6 +50,39 @@ public sealed class DailyByteCountTests
         Assert.Equal((22 * 3600) + 3601, budget.SecondsUntilReset());
     }
 
+    /// <summary>
+    /// Midnight falls after the clock's 1st reading during the request, then after its 2nd, and so
+    /// on. Whichever it is, a refusal points at that midnight and not at the one a day later.
+    /// </summary>
+    [Fact]
+    public async Task A_refusal_just_before_midnight_never_says_to_wait_for_the_next_day()
+    {
+        var refusals = 0;
+        for (var readings = 1; readings <= 10; readings++)
+        {
+            var clock = new ClockPassingMidnight();
+            using var api = TestApi.LocalDevWith(services =>
+            {
+                services.RemoveAll<TimeProvider>();
+                services.AddSingleton<TimeProvider>(clock);
+                services.Configure<DailyByteOptions>(o => o.Enabled = true);
+            });
+            var budget = api.Services.GetRequiredService<DailyByteBudget>();
+            budget.TryCount(new DailyByteCaller(DailyByteKind.Lists, DailyByteApi.Me, MayBeCut: false), 60_000_000);
+
+            clock.PassMidnightAfter(readings);
+            using var response = await api.Client.GetAsync("/api/recipes");
+
+            if (response.StatusCode == HttpStatusCode.TooManyRequests)
+            {
+                refusals++;
+                Assert.Equal("1", Assert.Single(response.Headers.GetValues("Retry-After")));
+            }
+        }
+
+        Assert.NotEqual(0, refusals);
+    }
+
     [Fact]
     public void A_full_table_keeps_the_callers_it_has_and_counts_new_ones_together()
     {
@@ -76,5 +111,17 @@ public sealed class DailyByteCountTests
         }
 
         Assert.Equal(10_000, table.Count);
+    }
+
+    /// <summary>Half a second before midnight UTC, then exactly midnight after the set number of readings.</summary>
+    private sealed class ClockPassingMidnight : TimeProvider
+    {
+        private static readonly DateTimeOffset Midnight = new(2026, 12, 23, 0, 0, 0, TimeSpan.Zero);
+        private int _readingsLeft = int.MaxValue;
+
+        public void PassMidnightAfter(int readings) => Volatile.Write(ref _readingsLeft, readings);
+
+        public override DateTimeOffset GetUtcNow() =>
+            Interlocked.Decrement(ref _readingsLeft) >= 0 ? Midnight.AddMilliseconds(-500) : Midnight;
     }
 }

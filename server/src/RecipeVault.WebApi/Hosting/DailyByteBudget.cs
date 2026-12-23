@@ -22,7 +22,14 @@ internal enum DailyByteKind
 internal readonly record struct DailyByteCaller(DailyByteKind Kind, string Key, bool MayBeCut);
 
 /// <summary>What ran out: <paramref name="ByApp"/> for the whole app's budget, else the caller's own.</summary>
-internal readonly record struct DailyByteRefusal(DailyByteKind Kind, bool ByApp);
+internal readonly record struct DailyByteRefusal(DailyByteKind Kind, bool ByApp)
+{
+    /// <summary>
+    /// For <c>Retry-After</c>: whole seconds, at least 1, until the midnight that ends the day whose
+    /// budget is spent. Reading the clock again for it could give the midnight after that one.
+    /// </summary>
+    public int SecondsUntilReset { get; init; }
+}
 
 /// <summary>
 /// Counts the bytes the API sends per UTC day and says when a budget (<see cref="DailyByteOptions"/>)
@@ -78,7 +85,7 @@ internal sealed class DailyByteBudget(
         DailyByteRefusal? refusal;
         lock (_gate)
         {
-            StartNewDayIfDue();
+            var now = StartNewDayIfDue();
             refusal = RefusalFor(caller, limits);
             if (refusal is null)
             {
@@ -92,6 +99,8 @@ internal sealed class DailyByteBudget(
                 // A refused list tells the user that saving still works; when it does not, say so.
                 refusal = RefusalFor(caller with { Kind = DailyByteKind.Other }, limits) ?? refusal;
             }
+
+            refusal = refusal is { } refused ? refused with { SecondsUntilReset = SecondsUntilMidnight(now) } : null;
         }
 
         Log(ranOut);
@@ -139,12 +148,14 @@ internal sealed class DailyByteBudget(
         return fits;
     }
 
-    /// <summary>For <c>Retry-After</c>: whole seconds until the counts start again, at least 1.</summary>
-    public int SecondsUntilReset()
-    {
-        var now = clock.GetUtcNow().UtcDateTime;
-        return (int)Math.Ceiling((now.Date.AddDays(1) - now).TotalSeconds);
-    }
+    /// <summary>
+    /// Whole seconds from now until the counts start again, at least 1. For a refusal use its own
+    /// <see cref="DailyByteRefusal.SecondsUntilReset"/>: by now the next day may have begun.
+    /// </summary>
+    public int SecondsUntilReset() => SecondsUntilMidnight(clock.GetUtcNow().UtcDateTime);
+
+    /// <summary>Never 0: midnight itself belongs to the new day.</summary>
+    private static int SecondsUntilMidnight(DateTime now) => (int)Math.Ceiling((now.Date.AddDays(1) - now).TotalSeconds);
 
     private static long Bytes(int megabytes) => megabytes * DailyByteOptions.BytesPerMegabyte;
 
@@ -206,12 +217,14 @@ internal sealed class DailyByteBudget(
     /// Any other date, not only a later one: after a clock that was wrongly ahead is put right, waiting
     /// for the wrong date would leave the budgets spent until then.
     /// </summary>
-    private void StartNewDayIfDue()
+    /// <returns>The UTC time it went by, which is on the day the counts are now for.</returns>
+    private DateTime StartNewDayIfDue()
     {
-        var today = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
+        var now = clock.GetUtcNow().UtcDateTime;
+        var today = DateOnly.FromDateTime(now);
         if (today == _day)
         {
-            return;
+            return now;
         }
 
         _day = today;
@@ -220,6 +233,7 @@ internal sealed class DailyByteBudget(
         _other.Clear();
         _shared.Clear();
         _sharedInTotal.Clear();
+        return now;
     }
 
     /// <summary>

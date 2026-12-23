@@ -317,7 +317,7 @@ always meet:
 **What the code does for you**
 
 - The API reads a recipe, meal plan, shopping list or share record that lacks a field with the default in
-  `StoredDefaults.cs`.
+  `StoredDefaults.cs`, or beside a type that only one store uses (`IStoredBlank.cs`).
 - When the API saves a changed recipe, meal plan or shopping list, it keeps the stored fields it does not
   know, also in each row, which it finds by its `id`. Those of a removed row are lost. So a rollback does
   not erase a new field, unless it goes back to a version without `StoredDefaults.cs`.

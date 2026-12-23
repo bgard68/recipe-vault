@@ -42,7 +42,7 @@ internal static class SharingEndpoints
         var settings = app.ServiceProvider.GetRequiredService<IOptions<SharingOptions>>().Value;
         foreach (var problem in settings.Problems())
         {
-            logger.LogWarning("{Problem}, so sharing recipes is off.", problem);
+            logger.LogWarning("{Problem}.", problem);
         }
 
         if (settings.BlockedLinkCount > 0)

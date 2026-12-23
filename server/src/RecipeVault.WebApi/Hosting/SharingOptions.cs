@@ -84,24 +84,25 @@ public sealed partial class SharingOptions
     public string? ContactEmail => HasValidReportEmail ? ReportEmail : null;
 
     /// <summary>
-    /// What is wrong with the settings, to log at start: the setting's name and never its value,
-    /// which may be someone's address. An empty address is not a mistake; it is how sharing is off.
+    /// What is wrong with the settings and what that turns off, to log at start: the setting's name and
+    /// never its value, which may be someone's address. An empty address is not a mistake; it is how
+    /// sharing is off. Only a wrong address also takes away <see cref="ContactEmail"/>.
     /// </summary>
     public IEnumerable<string> Problems()
     {
         if (!string.IsNullOrEmpty(ReportEmail) && !HasValidReportEmail)
         {
-            yield return "Sharing:ReportEmail is set but is not a plain email address";
+            yield return "Sharing:ReportEmail is set but is not a plain email address, so sharing recipes is off and signed-in users get no contact address";
         }
 
         if (!bool.TryParse(Enabled, out _))
         {
-            yield return "Sharing:Enabled is neither true nor false";
+            yield return "Sharing:Enabled is neither true nor false, so sharing recipes is off";
         }
 
         if (!HasValidBlockedLinks)
         {
-            yield return "Sharing:BlockedLinks has an invalid entry or too many entries";
+            yield return "Sharing:BlockedLinks has an invalid entry or too many entries, so sharing recipes is off";
         }
     }
 

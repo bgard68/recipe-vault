@@ -83,7 +83,7 @@ internal static class DailyByteBudgetSetup
 
             if (budget.Admit(caller) is { } refusal)
             {
-                context.Response.Headers.RetryAfter = budget.SecondsUntilReset().ToString(CultureInfo.InvariantCulture);
+                context.Response.Headers.RetryAfter = refusal.SecondsUntilReset.ToString(CultureInfo.InvariantCulture);
                 return ApiResults.Error(StatusCodes.Status429TooManyRequests, MessageFor(refusal)).ExecuteAsync(context);
             }
 

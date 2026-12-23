@@ -328,6 +328,29 @@ test('a sign-out from there that Microsoft did not finish is told', async () => 
   await button(SIGN_IN);
 });
 
+test('after signing out from there the focus is on the sign-in button, and a page that opens on it moves no focus', async () => {
+  load();
+  await signInAs('alice');
+  expireAccessToken();
+  microsoft.renew = unreachable;
+  load();
+  const signOut = await button('Sign out');
+  signOut.focus();
+  fireEvent.click(signOut);
+  // Compared to true: a failed assert.equal on an element takes minutes to print it.
+  const signIn = await button(SIGN_IN);
+  assert.equal(document.activeElement === signIn, true);
+  // False when the key press was prevented, and then a browser does not press the button.
+  assert.equal(fireEvent.keyDown(signIn, { key: 'Enter', repeat: true }), false, 'Enter held on "Sign out" does not sign in');
+  assert.equal(fireEvent.keyDown(signIn, { key: 'Enter' }), true);
+  await act(async () => microsoft.finish(await microsoft.popup(2)));
+  assert.equal(document.activeElement === (await button(SIGN_IN)), true, 'still, once Microsoft has answered');
+
+  load();
+  await button(SIGN_IN);
+  assert.equal(document.activeElement === document.body, true);
+});
+
 test('a sign-out in a duplicate while a page waits in vain does not leave it saying "still signed in"', async (t) => {
   load();
   await signInAs('alice');

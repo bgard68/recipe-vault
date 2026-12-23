@@ -97,7 +97,7 @@ and new code and data. Follow [Changing stored data](DATABASE.md#changing-stored
 
 | Folder | Holds |
 | --- | --- |
-| `src/api` | Sign-in (`authApi.ts` over `authEntra.ts` for Microsoft sign-in and `entraClient.ts` for MSAL's client and settings, `authDemo.ts` for the demo, `authLocalPreview.ts`, `authBackendProbe.ts`, `authStoredSignIn.ts` for what the tab keeps, `authOtherTabs.ts` for signing out duplicated tabs, `authRenewal.ts` for the pop-up that renews a sign-in), the recipe API (`recipesApi.ts` over `recipesHttp.ts` and the browser-only `recipesLocal.ts`), list paging, retries, timeouts, idempotency keys, ETag tracking |
+| `src/api` | Sign-in (`authApi.ts` over `authEntra.ts` for signing in to Microsoft and out, `authEntraAccount.ts` for the session's account, `authEntraToken.ts` for the API's token and `entraClient.ts` for MSAL's client and settings, `authDemo.ts` for the demo, `authLocalPreview.ts`, `authBackendProbe.ts`, `authStoredSignIn.ts` for what the tab keeps, `authOtherTabs.ts` for signing out duplicated tabs, `authRenewal.ts` for the pop-up that renews a sign-in), the recipe API (`recipesApi.ts` over `recipesHttp.ts` and the browser-only `recipesLocal.ts`), list paging, retries, timeouts, idempotency keys, ETag tracking |
 | `src/hooks` | State and actions: recipes, refreshing the list, saving, mutations, pasting a recipe, import and export, restore, delete-all, ticks while cooking, session |
 | `src/components` | The UI |
 | `src/utils`, `src/types`, `src/data` | Pure helpers, types, and the sample recipes |

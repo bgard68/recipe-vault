@@ -100,7 +100,7 @@ public sealed class SharingSettingsTests
         var warnings = api.Logs.GetSnapshot().Where(r => r.Message.Contains("ReportEmail", StringComparison.Ordinal)).ToList();
         Assert.Equal(warns ? 1 : 0, warnings.Count);
         Assert.All(warnings, w => Assert.Equal(
-            "Sharing:ReportEmail is set but is not a plain email address, so sharing recipes is off.", w.Message));
+            "Sharing:ReportEmail is set but is not a plain email address, so sharing recipes is off and signed-in users get no contact address.", w.Message));
     }
 
     [Fact]

@@ -121,6 +121,15 @@ public sealed class LocalFileStoredShapeTests : StoredShapeListContract, IDispos
         Assert.True(SameJson(shares, JsonNode.Parse(await File.ReadAllTextAsync(_shares.FilePath))));
     }
 
+    /// <summary>The blank of the store's own lookup row: without it the recipe id would be null, which its type rules out.</summary>
+    [Fact]
+    public async Task A_lookup_row_without_its_recipe_id_reads_as_a_blank_one()
+    {
+        await PutShareAsync(new RecipeShare("u", "r-1", "h", "2025-01-01T00:00:00.000Z"), "", "recipeId");
+
+        Assert.Equal(new ShareLookup("h", "u", ""), await _shares.GetLookupAsync("h", None));
+    }
+
     /// <summary>
     /// A file edited by hand holds accents as they are and the app writes them escaped. That is no
     /// change to the recipe, so an edit begun before the file was rewritten must still be saved.

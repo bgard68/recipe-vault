@@ -1,5 +1,5 @@
 // MSAL's client for Microsoft Entra External ID: its settings, one instance per page, and what happens
-// when the sign-in stored in the tab is damaged. Who is signed in is authEntra.ts's business.
+// when the sign-in stored in the tab is damaged. Who is signed in is authEntraAccount.ts's business.
 import { PublicClientApplication, type Configuration } from '@azure/msal-browser';
 import { reportError } from '../utils/errors';
 import { forgetStoredSignIn, forgetUnfinishedPopup } from './authStoredSignIn';
@@ -59,7 +59,7 @@ let createMsalClient = createRealMsalClient;
 let msalInstance: MsalClient | null = null;
 let initPromise: Promise<MsalClient> | null = null;
 
-/** Only for replaceMsalClientForTests in authEntra.ts: the next getMsal builds its client with `create`. */
+/** Only for replaceMsalClientForTests in authEntraAccount.ts: the next getMsal builds its client with `create`. */
 export function startOverWithMsalClient(create: CreateMsalClient): void {
   createMsalClient = create;
   msalInstance = null;

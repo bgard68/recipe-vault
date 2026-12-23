@@ -83,23 +83,23 @@ public sealed class CosmosRecipeShareStore(Container container, TimeProvider? cl
             return true;
         }, _clock, cancellationToken);
 
-    public Task<IReadOnlyList<string>> ListRecipeIdsAsync(string userId, CancellationToken cancellationToken) =>
-        CosmosStoreFailures.GuardAsync<IReadOnlyList<string>>(async token =>
+    /// <summary>The time limit (<see cref="CosmosCallLimit"/>) is for each page, not for the whole list.</summary>
+    public async Task<IReadOnlyList<string>> ListRecipeIdsAsync(string userId, CancellationToken cancellationToken)
+    {
+        // Both filtered paths are indexed (infra/cosmos-indexing-policy.json).
+        var query = new QueryDefinition("SELECT VALUE c.recipeId FROM c WHERE c.userId = @userId AND c.docType = @docType")
+            .WithParameter("@userId", userId)
+            .WithParameter("@docType", ShareDocument.ShareDocType);
+        var options = new QueryRequestOptions { PartitionKey = new PartitionKey(userId) };
+        var ids = new List<string>();
+        using var iterator = container.GetItemQueryIterator<string>(query, requestOptions: options);
+        while (iterator.HasMoreResults)
         {
-            // Both filtered paths are indexed (infra/cosmos-indexing-policy.json).
-            var query = new QueryDefinition("SELECT VALUE c.recipeId FROM c WHERE c.userId = @userId AND c.docType = @docType")
-                .WithParameter("@userId", userId)
-                .WithParameter("@docType", ShareDocument.ShareDocType);
-            var options = new QueryRequestOptions { PartitionKey = new PartitionKey(userId) };
-            var ids = new List<string>();
-            using var iterator = container.GetItemQueryIterator<string>(query, requestOptions: options);
-            while (iterator.HasMoreResults)
-            {
-                ids.AddRange(await iterator.ReadNextAsync(token));
-            }
+            ids.AddRange(await CosmosStoreFailures.GuardAsync(token => iterator.ReadNextAsync(token), _clock, cancellationToken));
+        }
 
-            return ids;
-        }, _clock, cancellationToken);
+        return ids;
+    }
 
     public Task AddPendingLookupAsync(ShareLookup lookup, CancellationToken cancellationToken) =>
         CosmosStoreFailures.GuardAsync(async token =>
@@ -180,18 +180,24 @@ internal sealed record ShareDocument(
     string DocType,
     string RecipeId,
     string TokenHash,
-    string RecipeCreatedAt)
+    string RecipeCreatedAt) : IStoredBlank
 {
     public const string ShareDocType = "share";
+
+    /// <summary>Matches no link and no recipe, so a record without its field opens nothing.</summary>
+    public static object Blank => new ShareDocument(Id: "", UserId: "", DocType: "", RecipeId: "", TokenHash: "", RecipeCreatedAt: "");
 }
 
 /// <summary>
 /// A lookup as stored. <see cref="UserId"/> is the container's partition key, so here it holds the
 /// lookup's partition and the user is in <see cref="OwnerId"/>. <see cref="Ttl"/> only while pending.
 /// </summary>
-internal sealed record LookupDocument(string Id, string UserId, string DocType, string OwnerId, string RecipeId, int? Ttl)
+internal sealed record LookupDocument(string Id, string UserId, string DocType, string OwnerId, string RecipeId, int? Ttl) : IStoredBlank
 {
     public const string LookupDocType = "share-lookup";
+
+    /// <summary>Names no user and no recipe, so a lookup without its field opens nothing.</summary>
+    public static object Blank => new LookupDocument(Id: "", UserId: "", DocType: "", OwnerId: "", RecipeId: "", Ttl: null);
 
     public static LookupDocument From(ShareLookup lookup, int? ttl) =>
         new(CosmosRecipeShareStore.LookupId, lookup.Partition, LookupDocType, lookup.UserId, lookup.RecipeId, ttl);

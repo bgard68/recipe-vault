@@ -1,8 +1,9 @@
 import { BookOpen, CalendarDays, ChefHat, KeyRound, Link, Lock, LogIn, ShieldCheck, ShoppingCart, User } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import type { SignInActions } from '../hooks/useSession';
 import '../signIn.css';
 import type { AuthSessionState, StorageMode } from '../types/recipe';
+import { isFocusLost } from '../utils/focus';
 import { EntraSignIn } from './EntraSignIn';
 import { LegalLinks } from './LegalLinks';
 
@@ -36,6 +37,17 @@ export function AuthScreen({
   stillSignedIn,
 }: AuthScreenProps) {
   const [name, setName] = useState('');
+  const signInRef = useRef<HTMLButtonElement>(null);
+  const isStillSignedIn = Boolean(stillSignedIn);
+  const wasStillSignedIn = useRef(isStillSignedIn);
+
+  // "Sign out" is gone once it was pressed, so focus goes to the button that took its place. Not when
+  // the page opens on this screen: nothing had the focus then. A layout effect, so that the focus is
+  // never lost in between.
+  useLayoutEffect(() => {
+    if (wasStillSignedIn.current && !isStillSignedIn && isFocusLost()) signInRef.current?.focus();
+    wasStillSignedIn.current = isStillSignedIn;
+  }, [isStillSignedIn]);
 
   const handleLocalPreview = (e: FormEvent) => {
     e.preventDefault();
@@ -64,7 +76,8 @@ export function AuthScreen({
         )}
 
         {stillSignedIn ? (
-          <div className="auth-form">
+          // With a key, or React makes "Sign out" into "Try the demo", with the focus still on it.
+          <div key="still-signed-in" className="auth-form">
             <button type="button" className="btn btn-primary auth-submit" onClick={stillSignedIn.tryAgain}>
               Try again
             </button>
@@ -74,7 +87,7 @@ export function AuthScreen({
           </div>
         ) : signIn.entraConfigured ? (
           <div className="auth-form">
-            <EntraSignIn signIn={signIn} onAuthenticated={onAuthenticated} />
+            <EntraSignIn signIn={signIn} onAuthenticated={onAuthenticated} signInRef={signInRef} />
             <button type="button" className="btn btn-secondary auth-submit" onClick={signIn.openDemo}>
               Try the demo
             </button>

@@ -91,7 +91,8 @@ internal sealed class HeldCosmosContainer : IDisposable
 
             var body = (await JsonNode.ParseAsync(request.Content, cancellationToken: cancellationToken))!;
             var index = int.TryParse(request.Headers.ContinuationToken, out var token) ? token : 0;
-            JsonNode document = ((string)body["query"]!).StartsWith("SELECT VALUE c.id", StringComparison.Ordinal) ? $"r-{index}" : Recipe(index);
+            // "SELECT VALUE c.id" and "SELECT VALUE c.recipeId" ask for ids alone.
+            JsonNode document = ((string)body["query"]!).StartsWith("SELECT VALUE c.", StringComparison.Ordinal) ? $"r-{index}" : Recipe(index);
             var response = new ResponseMessage(HttpStatusCode.OK)
             {
                 Content = Json(new JsonObject { ["_rid"] = "x", ["Documents"] = new JsonArray(document), ["_count"] = 1 }),

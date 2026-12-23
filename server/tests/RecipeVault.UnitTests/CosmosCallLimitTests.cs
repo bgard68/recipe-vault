@@ -217,6 +217,38 @@ public sealed class CosmosCallLimitTests
         Assert.Equal(3, (await new CosmosRecipePages(cosmos.Container, _clock).ReadPageAsync("u", RecipeQuery.None, 10, null, None))!.Recipes.Count);
     }
 
+    [Fact]
+    public async Task Listing_shares_is_not_cut_off_while_each_page_is_answered_in_time()
+    {
+        using var cosmos = new HeldCosmosContainer(count: 3);
+        cosmos.BeforeAnswer = _ => { _clock.Advance(Slow); return Task.CompletedTask; };
+
+        Assert.Equal(["r-0", "r-1", "r-2"], await new CosmosRecipeShareStore(cosmos.Container, _clock).ListRecipeIdsAsync("u", None));
+    }
+
+    [Fact]
+    public async Task A_later_page_of_shares_that_is_not_answered_is_given_up_on_at_the_limit()
+    {
+        using var cosmos = new HeldCosmosContainer(count: 3);
+        var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        cosmos.BeforeAnswer = request =>
+        {
+            if (request < 2)
+            {
+                return Task.CompletedTask;
+            }
+
+            reached.TrySetResult();
+            return new TaskCompletionSource().Task;
+        };
+
+        var call = new CosmosRecipeShareStore(cosmos.Container, _clock).ListRecipeIdsAsync("u", None);
+        await reached.Task.WaitAsync(Soon);
+        _clock.Advance(CosmosCallLimit.MaxTime);
+
+        await AssertUnavailable(call);
+    }
+
     public static TheoryData<Exception, bool> BeforeTheDatabase => new()
     {
         { new HttpRequestException("secret-host refused"), false },
