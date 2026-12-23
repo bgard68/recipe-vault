@@ -139,7 +139,8 @@ export function addItem(item: ShoppingItem): ListChange {
 
 /**
  * Edits a row. A new name goes to each of its lines. A new amount or unit is the user's own total,
- * so it goes to the first line still there and the row's other lines go.
+ * so it goes to the first line still there and the row's other lines go. Checked off on another
+ * device meanwhile, it stays so, unless that was only part of it: then there is still some to buy.
  */
 export function editRow({ ids, item: shown }: ShoppingRow, changes: Partial<ItemFields>): ListChange {
   const inRow = new Set(ids);
@@ -154,6 +155,7 @@ export function editRow({ ids, item: shown }: ShoppingRow, changes: Partial<Item
       unit: shown.unit,
       item: shown.item,
       ...changes,
+      checked: lines.every((line) => line.checked),
       sources: lines.reduce<string[]>((all, line) => mergedSources(all, line.sources), []).slice(0, KITCHEN_LIMITS.sources),
     };
     return {

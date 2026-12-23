@@ -36,12 +36,20 @@ function oneLine(text: string): string {
  * have passed isReportAddress.
  */
 export function buildReportLink(address: string, title: string, shareLink: string): string {
+  return buildMailtoLink(address, `Report a shared recipe: ${oneLine(title)}`, [
+    'What is wrong with this recipe?',
+    '',
+    '',
+    `The recipe: ${shareLink}`,
+  ]);
+}
+
+/** A mailto: link with every part encoded. `address` must have passed isReportAddress. */
+export function buildMailtoLink(address: string, subject: string, bodyLines: readonly string[]): string {
   const [name, domain] = address.split('@');
-  const subject = `Report a shared recipe: ${oneLine(title)}`;
-  const body = ['What is wrong with this recipe?', '', '', `The recipe: ${shareLink}`].join('\r\n');
   return (
     `mailto:${encodeURIComponent(name)}@${encodeURIComponent(domain)}` +
-    `?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`
+    `?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(bodyLines.join('\r\n'))}`
   );
 }
 

@@ -1,6 +1,13 @@
 // What the user is told when an import ends: how many recipes were imported, how many were not
 // and why, and what to do about the rest. Pure text; useImportExport shows it.
-import { ApiError, asksForLongWait, errorMessage, isKeyedSaveStillRunning, RequestTimeoutError } from './errors';
+import {
+  ApiError,
+  asksForLongWait,
+  errorMessage,
+  isKeyedSaveStillRunning,
+  RequestTimeoutError,
+  SignInNotRenewedError,
+} from './errors';
 import { droppedLinksNote } from './format';
 import type { ImportChunk, ImportEntry } from './importPlan';
 
@@ -8,6 +15,10 @@ import type { ImportChunk, ImportEntry } from './importPlan';
 export interface ImportOutcome {
   /** Recipes in the file that could be imported (those with a title). */
   total: number;
+  /** Recipes the user left out because the list already had them; not in `total`. */
+  skipped?: number;
+  /** This went on with an earlier import of the file, so the list may have changed since the skip. */
+  repeated?: boolean;
   imported: number;
   /** http links left out of the imported recipes. */
   droppedLinks: number;
@@ -59,10 +70,11 @@ const placeOf = (entry: ImportEntry) => `Recipe ${entry.position + 1}`;
  * The failed request may have been saved all the same: no answer arrived, or not a final one, or
  * an attempt before the last one may have done its work.
  */
-function mayHaveBeenSaved(err: unknown): boolean {
+export function mayHaveBeenSaved(err: unknown): boolean {
   if (err instanceof ApiError) {
     return err.earlierAttemptMayHaveApplied || [409, 502, 503, 504].includes(err.status);
   }
+  if (err instanceof SignInNotRenewedError) return err.mayHaveApplied;
   // fetch rejects with a TypeError when the connection fails. A SyntaxError is a success answer
   // whose body is not JSON: authenticatedFetch rethrows that one, and handles an error answer's
   // own bad body. (MSAL wraps its parse failures in an AuthError.)
@@ -140,9 +152,15 @@ export function importMessage(outcome: ImportOutcome): string {
   if (total === 0) return NO_RECIPES_IN_FILE;
   const links = droppedLinksNote(outcome.droppedLinks);
   const left = total - imported;
-  if (!failure && left <= 0) return `Imported ${imported} ${plural(imported)}${links}`;
+  const { skipped = 0 } = outcome;
+  const since = outcome.repeated ? ' when this import began' : '';
+  const skippedNote = `${skipped} already in your list${since} ${skipped === 1 ? 'was' : 'were'} skipped.`;
+  if (!failure && left <= 0) {
+    return `Imported ${imported} ${plural(imported)}${links}${skipped > 0 ? `. ${skippedNote}` : ''}`;
+  }
 
   const parts = [`Imported ${imported} of ${total} ${plural(total)}${links}.`];
+  if (skipped > 0) parts.push(skippedNote);
   if (failure) {
     const what = mayHaveBeenSaved(failure.error) ? 'not confirmed as imported' : 'not imported';
     parts.push(`${left} ${what}: ${reasonFor(failure)}`);

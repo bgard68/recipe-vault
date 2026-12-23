@@ -9,8 +9,9 @@ namespace RecipeVault.WebApi.Http;
 /// with no message, stack or URL. Expected failures (bad input, missing auth, not found) are 4xx
 /// results returned by the endpoints themselves and never get here. Two exceptions are not
 /// errors: a throttled or unavailable recipe store (<see cref="StoreFailure"/>) is a 429 with
-/// Retry-After or a 503, logged as a warning; a request the client abandoned is answered by the
-/// framework before this handler (499, Debug log, no body).
+/// Retry-After or a 503, logged as a warning (as an error when the app got no credential for the
+/// store); a request the client abandoned is answered by the framework before this handler (499,
+/// Debug log, no body).
 /// </summary>
 internal static class GlobalExceptionHandler
 {
@@ -50,15 +51,28 @@ internal static class GlobalExceptionHandler
                     tooLong.MaxLength,
                     tooLong.Limit);
             }
-            else
+            else if (exception is RecipeStoreException { CredentialFailed: true })
             {
-                logger.LogWarning(
-                    "Recipe store returned {StatusCode} in {Method} {Path} (trace {TraceId}, activity {ActivityId})",
+                // An error, not a warning: a broken identity setup lasts until someone mends it.
+                // The type only, because the exception's text can name the identity and its endpoints.
+                logger.LogError(
+                    "Recipe store returned {StatusCode} in {Method} {Path} (trace {TraceId}): the app got no credential for the store ({Cause}); if this goes on, check its managed identity",
                     failure.StatusCode,
                     LogSafe.Text(context.Request.Method),
                     LogSafe.Text(context.Request.Path.Value),
                     context.TraceIdentifier,
-                    LogSafe.Text(failure.ActivityId));
+                    exception.InnerException?.GetType().Name);
+            }
+            else
+            {
+                logger.LogWarning(
+                    "Recipe store returned {StatusCode} in {Method} {Path} (trace {TraceId}, activity {ActivityId}, cause {Cause})",
+                    failure.StatusCode,
+                    LogSafe.Text(context.Request.Method),
+                    LogSafe.Text(context.Request.Path.Value),
+                    context.TraceIdentifier,
+                    LogSafe.Text(failure.ActivityId),
+                    exception?.InnerException?.GetType().Name);
             }
 
             context.Response.StatusCode = failure.StatusCode;

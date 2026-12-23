@@ -34,4 +34,10 @@ public sealed class RecipeStoreException : Exception
 
     /// <summary>The store's id for the failed request, for matching a log entry to the store's own diagnostics.</summary>
     public string? ActivityId { get; }
+
+    /// <summary>
+    /// The app got no credential to ask the store with. Unlike an outage this may well not pass by
+    /// itself (a broken identity setup looks like this), so it is reported as an error.
+    /// </summary>
+    public bool CredentialFailed { get; init; }
 }

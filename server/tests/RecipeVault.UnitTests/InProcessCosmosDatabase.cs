@@ -32,6 +32,12 @@ internal sealed class InProcessCosmosDatabase : IDisposable
 
     public Container Container { get; }
 
+    /// <summary>Runs ahead of the answer to every request, given its method: to hold one back.</summary>
+    public Func<HttpMethod, Task> BeforeAnswer
+    {
+        set => _documents.Before = value;
+    }
+
     /// <summary>Stores the document as given, whatever was there.</summary>
     public void Put(JsonObject document) => _documents.Put((string)document["userId"]!, document);
 
@@ -52,6 +58,8 @@ internal sealed class InProcessCosmosDatabase : IDisposable
         private readonly Lock _gate = new();
         private readonly Dictionary<(string Partition, string Id), (JsonObject Document, string ETag)> _stored = [];
         private int _writes;
+
+        public Func<HttpMethod, Task> Before { get; set; } = _ => Task.CompletedTask;
 
         public void Put(string partition, JsonObject document)
         {
@@ -82,6 +90,7 @@ internal sealed class InProcessCosmosDatabase : IDisposable
 
         public override async Task<ResponseMessage> SendAsync(RequestMessage request, CancellationToken cancellationToken)
         {
+            await Before(request.Method);
             var partition = JsonSerializer.Deserialize<string[]>(request.Headers["x-ms-documentdb-partitionkey"])![0];
             var path = request.RequestUri.OriginalString.Split('/');
             var id = path[^2] == "docs" ? Uri.UnescapeDataString(path[^1]) : null;

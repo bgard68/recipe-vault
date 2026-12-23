@@ -191,6 +191,28 @@ public sealed class StartupStoreCheckTests
     }
 
     [Fact]
+    public async Task A_failed_attempt_is_logged_by_the_types_of_the_error_and_its_cause_alone()
+    {
+        var reads = 0;
+        var store = new InMemoryRecipeRepository
+        {
+            BeforeCount = _ => Interlocked.Increment(ref reads) == 1
+                ? Task.FromException(new RecipeStoreException(
+                    RecipeStoreFailureKind.Unavailable, null, "secret-activity", new HttpRequestException("secret-host refused")))
+                : Task.CompletedTask,
+        };
+        using var api = Api(store, Quick);
+
+        Assert.Equal("ok", await FinishedCheckAsync(api));
+
+        var entry = Assert.Single(api.Logs.GetSnapshot(), r => r.Message.Contains("trying again", StringComparison.Ordinal));
+        Assert.Equal(
+            "Start-up store check: attempt 1 failed (RecipeStoreException, cause HttpRequestException); trying again",
+            entry.Message);
+        Assert.Null(entry.Exception);
+    }
+
+    [Fact]
     public async Task Start_up_does_not_wait_for_the_check_which_is_pending_until_the_store_answers()
     {
         var answer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

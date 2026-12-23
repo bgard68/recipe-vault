@@ -21,10 +21,11 @@ internal static class CosmosVersionedQuery
         Container container,
         QueryDefinition query,
         string userId,
+        TimeProvider clock,
         CancellationToken cancellationToken)
     {
         var recipes = new List<VersionedRecipe>();
-        await foreach (var recipe in StreamAsync(container, query, userId, Read, cancellationToken))
+        await foreach (var recipe in StreamAsync(container, query, userId, Read, clock, cancellationToken))
         {
             recipes.Add(recipe);
         }
@@ -34,20 +35,23 @@ internal static class CosmosVersionedQuery
 
     /// <summary>
     /// What <paramref name="read"/> makes of each document, reading the next page only when the
-    /// caller gets to it.
+    /// caller gets to it. The time limit (<see cref="CosmosCallLimit"/>) is for one page: a user's
+    /// recipes can be up to 20 MB, and reading them all may take longer than that while every page is
+    /// answered in time.
     /// </summary>
     public static async IAsyncEnumerable<T> StreamAsync<T>(
         Container container,
         QueryDefinition query,
         string userId,
         Func<JsonElement, T> read,
+        TimeProvider clock,
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         var options = new QueryRequestOptions { PartitionKey = new PartitionKey(userId) };
         using var iterator = container.GetItemQueryStreamIterator(query, requestOptions: options);
         while (iterator.HasMoreResults)
         {
-            using var response = await iterator.ReadNextAsync(cancellationToken);
+            using var response = await CosmosStoreFailures.GuardAsync(token => iterator.ReadNextAsync(token), clock, cancellationToken);
 
             // Throws CosmosException with the status, so a throttled (429) or unavailable (503)
             // query is reported as such, as the typed iterator did.

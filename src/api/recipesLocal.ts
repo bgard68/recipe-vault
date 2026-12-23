@@ -6,6 +6,7 @@ import { checkedParts, type DataPart } from '../utils/deleteParts';
 import { ApiError, isDomException } from '../utils/errors';
 import { makeId } from '../utils/format';
 import { getCurrentSession } from './authSessionStore';
+import { storeInBrowser } from './browserStorage';
 import { openMealPlan, openShoppingList } from './kitchenApi';
 import { sanitizeRecipe } from './recipeSanitize';
 import type { DeleteAllResult, VersionedRecipes } from './recipeResults';
@@ -53,10 +54,10 @@ function readLocalRecipes(userId: string): Recipe[] {
   return INITIAL_RECIPES.map((r) => ({ ...r, userId }));
 }
 
-// No catch: when the browser's storage is full or blocked, setItem throws, and the caller's
-// handler shows the error. Swallowing it here made the UI report a save that was never kept.
+// No catch: when the browser's storage is full or blocked, storeInBrowser throws, and the caller's
+// handler shows its message. Swallowing it here made the UI report a save that was never kept.
 function writeLocalRecipes(userId: string, recipes: Recipe[]): void {
-  localStorage.setItem(storageKeyForUser(userId), JSON.stringify(recipes));
+  storeInBrowser(storageKeyForUser(userId), JSON.stringify(recipes));
 }
 
 function currentLocalUserId(): string {

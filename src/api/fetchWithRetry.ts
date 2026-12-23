@@ -2,6 +2,7 @@
 // recipesApi.ts (which reads Vite's import.meta.env and the sign-in state) so the retry loop can
 // be tested with a fake fetch. Authentication, including the 401 token refresh, stays with the
 // caller: a 401 is returned here like any other final response.
+import { anySignal } from '../utils/anySignal.ts';
 import { RequestTimeoutError } from '../utils/errors.ts';
 import { retryDelayMs, shouldRetry, type AttemptOutcome } from './retryPolicy.ts';
 
@@ -84,7 +85,7 @@ export async function fetchWithRetry(
   // Either signal aborts the call; neither is dropped when both are given.
   const signal =
     options.signal && init.signal
-      ? AbortSignal.any([options.signal, init.signal])
+      ? anySignal([options.signal, init.signal])
       : (options.signal ?? init.signal ?? undefined);
   const method = init.method ?? 'GET';
   const headers = new Headers(init.headers);
@@ -106,7 +107,7 @@ export async function fetchWithRetry(
     // AbortSignal.timeout has no clear, and firing after the body is read does nothing.
     const limit = options.attemptTimeoutMs;
     const timeout = limit === undefined ? undefined : AbortSignal.timeout(limit);
-    const attemptSignal = timeout && signal ? AbortSignal.any([signal, timeout]) : (timeout ?? signal);
+    const attemptSignal = timeout && signal ? anySignal([signal, timeout]) : (timeout ?? signal);
 
     let response: Response;
     try {

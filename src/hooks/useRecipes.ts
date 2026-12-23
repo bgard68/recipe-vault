@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { loadRecipes } from '../api/recipesApi';
+import { loadRecipes, type LoadResult } from '../api/recipesApi';
 import { RecipeVersions } from '../api/recipeVersions';
 import { errorMessage, isDomException, isSessionExpired, reportError } from '../utils/errors';
 import type { AuthSessionState, Recipe, StorageMode } from '../types/recipe';
@@ -17,6 +17,14 @@ interface UseRecipesOptions {
 
 /** What came of refreshRecipes. 'dropped': something else took its place, so nothing is known. */
 export type RefreshOutcome = 'done' | 'failed' | 'dropped';
+
+/** What came of a read beside the list, with the error of one that failed. */
+export type ListRead = { outcome: 'done' | 'dropped' } | { outcome: 'failed'; error: unknown };
+
+/** Given what was read, and the ids that were on the list at any time since the read started. */
+type UseListRead = (read: LoadResult, seen: ReadonlySet<string>) => void;
+/** Asks for what the read may have missed, before it is used; it can be stopped as the read can. */
+type CompleteListRead = (read: LoadResult) => Promise<LoadResult>;
 
 /**
  * The signed-in user's recipe list: loading it whenever the session changes, and its state.
@@ -43,10 +51,15 @@ export function useRecipes({
   // The load in flight. Aborted when a newer load starts, on sign-out and on unmount, so a load
   // nobody will use stops sending requests and waiting between retries.
   const inFlight = useRef<AbortController | null>(null);
+  /** The last read beside the list: when it is the one in flight, the list itself is not loading. */
+  const besideRead = useRef<AbortController | null>(null);
+  /** The refresh the user asked for, while it runs. */
+  const askedRead = useRef<Promise<ListRead> | null>(null);
 
   const abortLoad = useCallback(() => {
     inFlight.current?.abort();
     inFlight.current = null;
+    askedRead.current = null;
   }, []);
 
   const fetchUserRecipes = useCallback(
@@ -99,38 +112,81 @@ export function useRecipes({
   }, [recipes]);
 
   /**
-   * Reads the list again without anything on screen changing meanwhile, and adds the recipes that
-   * another tab or device has added. It only adds: a recipe already listed, or taken off the list
-   * while this ran, stays as this tab has it, so no write in flight is undone. A load that starts,
-   * a delete of all recipes and the end of the session stop it, as they stop any load.
+   * Reads the list again without anything on screen changing meanwhile, and gives it to `use`. A
+   * load that starts, a delete of all recipes and the end of the session stop it, as they stop any
+   * load. Never rejects: it reports its own errors.
    */
-  const refreshRecipes = async (): Promise<RefreshOutcome> => {
-    if (!session || inFlight.current) return 'dropped';
+  const readBeside = async (
+    storage: StorageMode,
+    action: string,
+    use: UseListRead,
+    complete?: CompleteListRead
+  ): Promise<ListRead> => {
     const controller = new AbortController();
     inFlight.current = controller;
+    besideRead.current = controller;
     const seen = new Set(listed.current.map(({ id }) => id));
     seenByRefresh.current = seen;
     const isSessionCurrent = captureSession();
     const isCurrent = () => isSessionCurrent() && !controller.signal.aborted;
     try {
-      const res = await load(session.storage, controller.signal);
-      if (!isCurrent()) return 'dropped';
+      let res = await load(storage, controller.signal);
+      if (!isCurrent()) return { outcome: 'dropped' };
+      if (complete) {
+        res = await complete(res);
+        if (!isCurrent()) return { outcome: 'dropped' };
+      }
+      use(res, seen);
+      return { outcome: 'done' };
+    } catch (err) {
+      // Stopped, as above: nobody waits for this result, so it is not an error to report.
+      if (controller.signal.aborted && isDomException(err, 'AbortError')) return { outcome: 'dropped' };
+      // A 401 does not end the session here: the user may have something unsaved, in a form too. A
+      // refresh they asked for tells them, and the next request they make gets the same answer.
+      reportError(action, err);
+      return isCurrent() ? { outcome: 'failed', error: err } : { outcome: 'dropped' };
+    } finally {
+      if (inFlight.current === controller) inFlight.current = null;
+    }
+  };
+
+  /**
+   * Adds the recipes that another tab or device has added. It only adds: a recipe already listed,
+   * or taken off the list while this ran, stays as this tab has it, so no write in flight is undone.
+   */
+  const refreshRecipes = async (): Promise<RefreshOutcome> => {
+    if (askedRead.current) {
+      // Waited for, or the caller would ask again and again. Its answer may be older than the
+      // caller's question, so it does not count as one.
+      await askedRead.current;
+      return 'dropped';
+    }
+    if (!session || inFlight.current) return 'dropped';
+    const { outcome } = await readBeside(session.storage, 'Look for new recipes', (res, seen) => {
       const added = res.recipes.filter(({ id }) => !seen.has(id));
       versions.recordEach(added, res.etags);
       setRecipes((prev) => {
         const ids = new Set(prev.map(({ id }) => id));
         return [...prev, ...added.filter(({ id }) => !ids.has(id))];
       });
-      return 'done';
-    } catch (err) {
-      // Stopped, as above: nobody waits for this result, so it is not an error to report.
-      if (controller.signal.aborted && isDomException(err, 'AbortError')) return 'dropped';
-      // A 401 does not end the session here: the user did not ask for this read, and may have
-      // something unsaved. The next request they do make gets the same answer.
-      reportError('Look for new recipes', err);
-      return isCurrent() ? 'failed' : 'dropped';
+    });
+    return outcome;
+  };
+
+  /**
+   * The read for a refresh the user asked for (useRefreshRecipes, which decides what changes). It
+   * takes the place of refreshRecipes' read, which would only add, but not of a load.
+   */
+  const readForRefresh = async (use: UseListRead, complete: CompleteListRead): Promise<ListRead> => {
+    const isLoading = inFlight.current !== null && inFlight.current !== besideRead.current;
+    if (!session || isLoading || askedRead.current) return { outcome: 'dropped' };
+    abortLoad();
+    const read = readBeside(session.storage, 'Refresh recipes', use, complete);
+    askedRead.current = read;
+    try {
+      return await read;
     } finally {
-      if (inFlight.current === controller) inFlight.current = null;
+      if (askedRead.current === read) askedRead.current = null;
     }
   };
 
@@ -177,6 +233,7 @@ export function useRecipes({
     loadError,
     fetchUserRecipes,
     refreshRecipes,
+    readForRefresh,
     clearRecipes,
     cancelLoad,
   };

@@ -1,5 +1,7 @@
 import { Check } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useTicks } from '../hooks/useCookingMemory';
+import type { CookingMemory } from '../utils/cookingMemory';
+import { ChecklistHeading } from './ChecklistHeading';
 
 interface DirectionsListProps {
   recipeId: string;
@@ -7,33 +9,27 @@ interface DirectionsListProps {
   recipeServings: number;
   steps: string[];
   notes: string;
+  /** Keeps the ticks when the list is closed; without it they go with the list. */
+  cookingMemory?: CookingMemory;
 }
 
 /** The recipe view's numbered directions, each tickable, followed by the chef's notes. */
-export function DirectionsList({ recipeId, recipeServings, steps, notes }: DirectionsListProps) {
-  const [checked, setChecked] = useState<Set<number>>(new Set());
-  useEffect(() => {
-    setChecked(new Set());
-  }, [recipeId, recipeServings]);
-
-  const toggle = (idx: number) => {
-    setChecked((prev) => {
-      const next = new Set(prev);
-      if (next.has(idx)) next.delete(idx);
-      else next.add(idx);
-      return next;
-    });
-  };
+export function DirectionsList({ recipeId, recipeServings, steps, notes, cookingMemory }: DirectionsListProps) {
+  const recipe = { id: recipeId, servings: recipeServings };
+  const { ticked, toggle, clear } = useTicks('steps', recipe, steps, cookingMemory);
 
   return (
     <section className="detail-section">
-      <h3>Directions</h3>
+      <ChecklistHeading
+        title="Directions"
+        actions={ticked.size > 0 ? [{ label: 'Uncheck all', name: 'Uncheck all steps', onClick: clear }] : []}
+      />
       {steps.length === 0 ? (
         <p className="empty-inline">No steps added yet.</p>
       ) : (
         <ol className="steps-list">
           {steps.map((step, index) => {
-            const isChecked = checked.has(index);
+            const isChecked = ticked.has(index);
             return (
               <li key={`${index}-${step.slice(0, 12)}`}>
                 <button

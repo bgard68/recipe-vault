@@ -48,23 +48,24 @@ public static class DependencyInjection
         // The Cosmos stores are wrapped at their boundary: a throttled or unavailable Cosmos DB
         // leaves Infrastructure as the Application's RecipeStoreException, never as an SDK type.
         services.AddSingleton<IRecipeRepository>(sp => RecipesContainer(sp) is { } container
-            ? new CosmosFailureTranslatingRecipeRepository(new CosmosRecipeRepository(container, sp.GetRequiredService<TimeProvider>()))
+            ? new CosmosFailureTranslatingRecipeRepository(
+                new CosmosRecipeRepository(container, sp.GetRequiredService<TimeProvider>()), sp.GetRequiredService<TimeProvider>())
             : new LocalFileRecipeRepository(LocalStorePath(sp, defaultLocalStorePath)));
 
         // Idempotency-Key records live with the recipes: in the same container (each in its user's
         // partition), or in a sidecar of the same local file.
         services.AddSingleton<IIdempotencyStore>(sp => RecipesContainer(sp) is { } container
-            ? new CosmosFailureTranslatingIdempotencyStore(new CosmosIdempotencyStore(container))
+            ? new CosmosFailureTranslatingIdempotencyStore(new CosmosIdempotencyStore(container), sp.GetRequiredService<TimeProvider>())
             : new LocalFileIdempotencyStore(LocalStorePath(sp, defaultLocalStorePath), sp.GetRequiredService<TimeProvider>()));
 
         // Share records and the lookups from a link's hash: beside the recipes, as the key records are.
         services.AddSingleton<IRecipeShareStore>(sp => RecipesContainer(sp) is { } container
-            ? new CosmosRecipeShareStore(container)
+            ? new CosmosRecipeShareStore(container, sp.GetRequiredService<TimeProvider>())
             : new LocalFileRecipeShareStore(LocalStorePath(sp, defaultLocalStorePath), sp.GetRequiredService<TimeProvider>()));
 
         // The meal plan and the shopping list too: in the same container, or in another sidecar.
         services.AddSingleton<IUserDocumentStore>(sp => RecipesContainer(sp) is { } container
-            ? new CosmosUserDocumentStore(container)
+            ? new CosmosUserDocumentStore(container, sp.GetRequiredService<TimeProvider>())
             : new LocalFileUserDocumentStore(LocalStorePath(sp, defaultLocalStorePath)));
 
         AddPagingAndErasure(services);
@@ -80,16 +81,16 @@ public static class DependencyInjection
     private static void AddPagingAndErasure(IServiceCollection services)
     {
         services.AddSingleton<IRecipePageReader>(sp => RecipesContainer(sp) is { } container
-            ? new CosmosRecipePages(container)
+            ? new CosmosRecipePages(container, sp.GetRequiredService<TimeProvider>())
             : new OffsetRecipePages(sp.GetRequiredService<IRecipeRepository>()));
 
         services.AddSingleton<IRecipeEraser>(sp => RecipesContainer(sp) is { } container
-            ? new CosmosUserDataEraser(container)
+            ? new CosmosUserDataEraser(container, sp.GetRequiredService<TimeProvider>())
             : sp.GetRequiredService<IRecipeRepository>() as IRecipeEraser
                 ?? throw new InvalidOperationException("The registered recipe store cannot delete all of a user's recipes."));
 
         services.AddSingleton<IIdempotencyEraser>(sp => RecipesContainer(sp) is { } container
-            ? new CosmosUserDataEraser(container)
+            ? new CosmosUserDataEraser(container, sp.GetRequiredService<TimeProvider>())
             : sp.GetRequiredService<IIdempotencyStore>() as IIdempotencyEraser
                 ?? throw new InvalidOperationException("The registered Idempotency-Key store cannot delete all of a user's records."));
     }

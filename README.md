@@ -3,7 +3,7 @@
 A personal recipe book: React on Azure Static Web Apps, an ASP.NET Core API on App Service and
 Azure Cosmos DB, all on free tiers, with a **zero-secret, keyless architecture** — no passwords,
 API keys, connection strings or tokens stored in plaintext in docs, `.env`, `appsettings*.json`,
-Bicep templates, app settings or browser storage.
+Bicep templates or app settings.
 
 [![CI](https://github.com/bgard68/recipe-vault/actions/workflows/ci.yml/badge.svg)](https://github.com/bgard68/recipe-vault/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/bgard68/recipe-vault/actions/workflows/codeql.yml/badge.svg)](https://github.com/bgard68/recipe-vault/actions/workflows/codeql.yml)
@@ -12,7 +12,10 @@ Bicep templates, app settings or browser storage.
 
 - Create, edit, search, tag, rate and favourite recipes, with ingredients (which can be moved up
   or down), steps, notes, a photo link and a source link.
-- Search by text, or filter by tag with `#vegan`; a tag with spaces is quoted, `#"gluten free"`.
+- Search by words, which must all be found in the title, description, tags or ingredients, or filter
+  by tag with `#vegan`; a tag with spaces is quoted, `#"gluten free"`.
+- While cooking, tick off ingredients and steps. The ticks and the chosen servings stay until you sign
+  out or reload the page, and an open recipe keeps the screen on where the browser allows it.
 - Paste a recipe's text, or a recipe page's source, to fill in a new recipe's form. It is read in
   your browser and saved only when you press Create Recipe.
 - Meal plan: plan recipes for a day, each with its own number of servings.
@@ -21,10 +24,13 @@ Bicep templates, app settings or browser storage.
 - Share one recipe by a link that works without an account, and turn the link off again, or all your
   links at once with Stop All Sharing in Account. Sharing is off until the site's owner [sets an address for reports](docs/setup.md#shared-links-settings-and-takedown).
 - Try it without an account: the demo keeps recipes only in your browser.
-- Import and export recipes as JSON; every account starts with sample recipes, which can be
-  restored or reset.
+- Import and export recipes as JSON. An import asks first when the list already has some of the file's
+  recipes. Every account starts with sample recipes, which can be restored or reset.
+- Refresh the list to see what another tab or device has added, changed or deleted.
 - Delete your recipes, meal plan, shopping list or all three at once from Account, after typing
   `DELETE` to confirm.
+- Ask by private email, from Account, to have your sign-in account deleted, or about privacy. The email
+  address is shown only on request, and only if the site's owner has set one.
 - Sign-up and sign-in through Microsoft Entra External ID. A reload stays signed in;
   tokens stay in the tab's storage until you sign out or close the tab. A restored or duplicated tab
   may still be signed in, so sign out on a shared computer.
@@ -88,8 +94,11 @@ compromised account: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 - **`server/src/RecipeVault.WebApi/appsettings*.json`**: **no keys or connection strings**
   (`Cosmos:Endpoint` is a public URL; local Cosmos DB access uses your `az login` identity through
   `DefaultAzureCredential`). `appsettings.Development.json` is git-ignored.
-- **`infra/main.bicep`**: **no `listKeys()` calls** and **no secret parameters**; enforces
-  `disableLocalAuth: true` on Cosmos DB and Application Insights.
+- **`infra/main.bicep`**: **no `listKeys()` calls** and **no passwords, keys or tokens as parameters**;
+  enforces `disableLocalAuth: true` on Cosmos DB and Application Insights. Three parameters are marked
+  `@secure()`, to keep their values out of the deployment history: the email address for alerts, the
+  one for reports of shared recipes, and the hashes of blocked links. Their values are passed in at
+  deploy time and never written to a file in the repository.
 - **Browser storage**: a signed-in user's own tokens are in that tab's `sessionStorage` until sign-out
   or until the tab is closed. They are **never** in `localStorage` or a cookie.
 - **The repository**: gitleaks scans every push to `main` and every pull request to it.

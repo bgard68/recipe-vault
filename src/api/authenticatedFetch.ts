@@ -12,6 +12,7 @@ import {
   isDomException,
   RequestTimeoutError,
   SessionChangedError,
+  SignInNotRenewedError,
 } from '../utils/errors.ts';
 import { captureApiSession } from './authSessionStore.ts';
 import { fetchWithRetry, type RetryDependencies, type RetryRequestOptions } from './fetchWithRetry.ts';
@@ -104,16 +105,21 @@ async function sendAuthenticated<T>(
   let mayHaveApplied = before.mayHaveApplied;
   const isRead = ['GET', 'HEAD'].includes((init?.method ?? 'GET').toUpperCase());
 
+  /** Whether a request that is stopped now may have done some of its work already. */
+  const mayBePartlyDone = () => {
+    // Only an attempt answered 401 is known to have done nothing. Even a 429 does not prove it:
+    // delete-all can be throttled part-way through (see shouldRetry).
+    const sentBefore = before.resent || attempts > 0;
+    return Boolean(options.followsWrite) || (sentBefore && !isRead);
+  };
+
   // The one place a request is refused because its session ended. Run before a token is asked
   // for (it would be the next person's) and, by fetchWithRetry, before every attempt.
   const assertSameSession = (cause?: unknown) => {
     if (options.isSessionCurrent()) return;
     // An aborted caller expects its own abort reason, whatever else happened meanwhile.
     options.signal?.throwIfAborted();
-    // Only an attempt answered 401 is known to have done nothing. Even a 429 does not prove it:
-    // delete-all can be throttled part-way through (see shouldRetry).
-    const sentBefore = before.resent || attempts > 0;
-    throw new SessionChangedError(Boolean(options.followsWrite) || (sentBefore && !isRead), cause);
+    throw new SessionChangedError(mayBePartlyDone(), cause);
   };
 
   assertSameSession();
@@ -121,10 +127,12 @@ async function sendAuthenticated<T>(
   try {
     token = await deps.getToken(refreshed);
   } catch (err) {
-    // getToken rejects when the session ended while it waited, or when renewal failed. In the
-    // first case the error thrown here also says what earlier attempts may have done, which
-    // getToken cannot know. Everything else is rethrown.
+    // getToken rejects when the session ended while it waited, when the user went back instead of
+    // renewing the sign-in, or when renewal failed. In the first two cases the error thrown here also
+    // says what earlier attempts may have done, which getToken cannot know. Everything else is
+    // rethrown.
     assertSameSession(err);
+    if (err instanceof SignInNotRenewedError) throw new SignInNotRenewedError(mayBePartlyDone());
     throw err;
   }
   if (token) {

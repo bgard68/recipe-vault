@@ -1,6 +1,8 @@
 import { Heart, Search, X } from 'lucide-react';
 import { useRef } from 'react';
+import type { RecipeRefresh } from '../hooks/useRefreshRecipes';
 import { RECIPE_CATEGORIES, type RecipeCategory, type SortOption } from '../types/recipe';
+import { RefreshRecipes } from './RefreshRecipes';
 
 interface RecipeToolbarProps {
   displayName: string;
@@ -8,6 +10,8 @@ interface RecipeToolbarProps {
   favoriteCount: number;
   /** False while the list loads and after it failed to: the two counts are then not the user's. */
   countsKnown?: boolean;
+  /** Reading the list again, for what other devices changed. */
+  refresh?: RecipeRefresh;
   search: string;
   onSearchChange: (value: string) => void;
   category: 'All' | RecipeCategory;
@@ -24,6 +28,7 @@ export function RecipeToolbar({
   recipeCount,
   favoriteCount,
   countsKnown = true,
+  refresh,
   search,
   onSearchChange,
   category,
@@ -49,7 +54,11 @@ export function RecipeToolbar({
       <section className="hero-bar">
         <div>
           <h2 className="hero-title">{displayName}&apos;s kitchen notebook</h2>
-          <p className="hero-subtitle">{countsKnown ? counts : "Your recipes haven't loaded yet"}</p>
+          <div className="hero-counts">
+            <p className="hero-subtitle">{countsKnown ? counts : "Your recipes haven't loaded yet"}</p>
+            {/* A list that failed to load has its own Try again. */}
+            {countsKnown && refresh && <RefreshRecipes {...refresh} />}
+          </div>
         </div>
 
         <div className="search-wrap">

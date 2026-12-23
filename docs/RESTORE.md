@@ -212,11 +212,12 @@ Any signed-in user can keep their own backup, with no Azure access:
   list has loaded.
 - **Import** ("Import recipes from JSON"; on a phone, **More > Import recipes**) reads a JSON array of recipes, or an object with a
   `recipes` array, and adds them to the signed-in user's account. Import **adds**: it does not
-  replace or merge, and every recipe gets a new id, so importing a file whose recipes are still
-  there makes duplicates. The one exception is an import that stopped part-way: importing the same
-  file again, **unchanged** and before reloading the page, adds only what is missing. After a
-  reload, or with a changed file, it can add the recipes already saved again. When the file has to
-  be corrected, first [take out what was imported](#when-an-import-stops-part-way).
+  replace or merge, and every recipe gets a new id. If the list already has some of the file's
+  recipes, the app asks first: import only the new ones, import all with copies, or cancel. Only a
+  recipe that is exactly the same counts as already there, so one that was changed since the backup
+  is added beside the changed one. An import that stopped part-way goes on where it stopped when the
+  same file is imported again, **unchanged**, within 24 hours and before reloading the page. When the
+  file has to be corrected, first [take out what was imported](#when-an-import-stops-part-way).
 
 Limits that apply to an import (`docs/DATABASE.md`, [Limits](DATABASE.md#limits)):
 

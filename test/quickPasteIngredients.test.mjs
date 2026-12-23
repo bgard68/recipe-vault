@@ -46,3 +46,23 @@ test('ordinary lines are read as before, tabs and blank lines included', () => {
     ['', '', 'Salt'],
   ]);
 });
+
+test('bullets and check boxes are taken off, so the amounts are read', () => {
+  assert.deepEqual(paste('- 1 onion\n* 2 cups flour\n\u2022 3 eggs\n\u20221 lime\n\u2013 1/2 cup milk\n[ ] 2 tbsp oil\n[x] 1 lemon\n\u25A2\t\u00BD cup rice\n- salt\n-\n'), [
+    ['1', '', 'onion'], ['2', 'cups', 'flour'], ['3', '', 'eggs'], ['1', '', 'lime'], ['1/2', 'cup', 'milk'], ['2', 'tbsp', 'oil'], ['1', '', 'lemon'],
+    ['1/2', 'cup', 'rice'], ['', '', 'salt'],
+  ]);
+});
+
+test('a check box after a bullet is taken off with it', () => {
+  assert.deepEqual(paste('- [ ] 1 onion\n* [x] 2 cups flour\n- [ ]\n- [optional] salt\n- - 3 eggs'), [
+    ['1', '', 'onion'], ['2', 'cups', 'flour'], ['', '', '[optional] salt'], ['', '', '- 3 eggs'],
+  ]);
+});
+
+test('a first character that belongs to the ingredient stays', () => {
+  assert.deepEqual(paste('1/2 cup sugar\n\u00BD cup cream\n-1 onion\n+2 eggs\n\u2013\u00BD cup oil\n(optional) parsley\n7up'), [
+    ['1/2', 'cup', 'sugar'], ['1/2', 'cup', 'cream'], ['', '', '-1 onion'], ['', '', '+2 eggs'], ['', '', '\u20131/2 cup oil'],
+    ['', '', '(optional) parsley'], ['', '', '7up'],
+  ]);
+});

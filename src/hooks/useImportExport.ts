@@ -3,15 +3,31 @@ import { getCurrentSession } from '../api/authSessionStore';
 import { importRecipes } from '../api/recipesApi';
 import type { RecipeVersions } from '../api/recipeVersions';
 import { ApiError, errorMessage, isDomException, reportError } from '../utils/errors';
-import { importMessage, NOT_A_BACKUP, type ImportOutcome } from '../utils/importMessage';
-import { halve, importEntries, planImport, readBackup, type ImportChunk, type ImportPlan } from '../utils/importPlan';
+import { importMessage, mayHaveBeenSaved, NOT_A_BACKUP, type ImportOutcome } from '../utils/importMessage';
+import {
+  halve,
+  importEntries,
+  planImport,
+  readBackup,
+  type ImportChunk,
+  type ImportEntry,
+  type ImportPlan,
+} from '../utils/importPlan';
+import { splitRepeats, type AskAboutRepeats } from '../utils/importRepeats';
 import { withSavedFirst } from '../utils/recipeList';
+import { createUnfinishedImports, type ImportJob } from '../utils/unfinishedImports';
 import { trackAbortableWrite } from '../utils/writesInFlight';
 import type { Recipe, StorageMode } from '../types/recipe';
+import { useReturnFocus } from './useReturnFocus';
 import { useSubmissionKeys } from './useSubmissionKeys';
 
 interface UseImportExportOptions {
   recipes: Recipe[];
+  /**
+   * Asked before anything is saved when the list already has some of the file's recipes (see
+   * useImportRepeats). Without it every recipe is imported.
+   */
+  askAboutRepeats?: AskAboutRepeats;
   storageMode: StorageMode;
   captureSession: () => () => boolean;
   notify: (message: string) => void;
@@ -32,6 +48,7 @@ const slotOf = (chunk: ImportChunk) => `import:${chunk[0].position}`;
 /** Exporting the list as a JSON backup, and importing one through a hidden file input. */
 export function useImportExport({
   recipes,
+  askAboutRepeats,
   storageMode,
   captureSession,
   notify,
@@ -39,6 +56,13 @@ export function useImportExport({
   versions,
 }: UseImportExportOptions) {
   const [importing, setImporting] = useState(false);
+  const rememberFocus = useReturnFocus(importing);
+  const [unfinished] = useState(createUnfinishedImports);
+  // The list as it is once the file has been read, not as it was when the file was picked.
+  const listed = useRef(recipes);
+  useEffect(() => {
+    listed.current = recipes;
+  }, [recipes]);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   /** The import that `importing` stands for; null when none runs for this session. */
   const run = useRef<ImportRun | null>(null);
@@ -130,21 +154,45 @@ export function useImportExport({
     return outcome;
   };
 
+  // Browser-preview mode sends no request, so no request limit applies: one step, all or nothing.
+  const planFor = (entries: ImportEntry[]): ImportPlan =>
+    storageMode === 'browser-local'
+      ? { chunks: entries.length > 0 ? [entries] : [], tooLarge: [], total: entries.length }
+      : planImport(entries);
+
+  /** What to import from a file, once the user has said what to do with recipes already listed. Null: nothing. */
+  const chooseJob = async (entries: ImportEntry[], { isCurrent, controller }: ImportRun): Promise<ImportJob | null> => {
+    const everything = { plan: planFor(entries), skipped: 0 };
+    if (!askAboutRepeats) return everything;
+    const { repeated, fresh } = splitRepeats(entries, listed.current);
+    if (repeated.length === 0) return everything;
+    const choice = await askAboutRepeats({ total: entries.length, repeated }, controller.signal);
+    if (choice === 'cancel' || !isCurrent()) return null;
+    if (choice === 'copies') return everything;
+    return fresh.length > 0 ? { plan: planFor(fresh), skipped: repeated.length } : null;
+  };
+
   const importFile = async (file: File, current: ImportRun) => {
-    const backup = readBackup(await file.text());
+    const text = await file.text();
+    const backup = readBackup(text);
     if (!current.isCurrent()) return;
     if (!backup) {
       notify(NOT_A_BACKUP);
       return;
     }
-    const entries = importEntries(backup);
-    // Browser-preview mode sends no request, so no request limit applies: one step, all or nothing.
-    const plan: ImportPlan =
-      storageMode === 'browser-local'
-        ? { chunks: entries.length > 0 ? [entries] : [], tooLarge: [], total: entries.length }
-        : planImport(entries);
-    const outcome = await sendChunks(plan, current);
-    if (outcome) notify(importMessage(outcome));
+    const userId = getCurrentSession()?.userId;
+    // An import that stopped half-way goes on as it began, without asking again.
+    const begun = unfinished.find(text, userId);
+    const job = begun ?? (await chooseJob(importEntries(backup), current));
+    if (!job) return;
+    if (!begun) unfinished.begin(text, userId, job);
+    const outcome = await sendChunks(job.plan, current);
+    if (!outcome) return;
+    // A first try that certainly saved nothing leaves nothing to go on with. The next one compares
+    // the file with the list as it is then, and asks again.
+    const nothingSaved = !begun && outcome.imported === 0 && !mayHaveBeenSaved(outcome.failure?.error);
+    if (!outcome.failure || nothingSaved) unfinished.finish(text, userId);
+    notify(importMessage({ ...outcome, skipped: job.skipped, repeated: begun !== null }));
   };
 
   const handleImportFile = async (e: ChangeEvent<HTMLInputElement>) => {
@@ -158,6 +206,7 @@ export function useImportExport({
     // Set inside the try, so its finally always clears it: `importing` also holds back "delete
     // all my data", and a flag left set would block that for the rest of the session.
     try {
+      rememberFocus();
       setImporting(true);
       await importFile(file, mine);
     } catch (err) {
@@ -177,5 +226,10 @@ export function useImportExport({
     }
   };
 
-  return { importing, fileInputRef, handleExport, handleImportFile, forgetSubmissions: keys.reset };
+  const forgetSubmissions = () => {
+    keys.reset();
+    unfinished.reset();
+  };
+
+  return { importing, fileInputRef, handleExport, handleImportFile, forgetSubmissions };
 }

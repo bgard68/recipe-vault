@@ -111,6 +111,22 @@ public sealed class StoreOutageWatchTests
     }
 
     [Fact]
+    public async Task A_failed_attempt_is_logged_by_the_types_of_the_error_and_its_cause_alone()
+    {
+        _onRead = read => read == 2
+            ? throw new RecipeStoreException(
+                RecipeStoreFailureKind.Unavailable, null, "secret-activity", new HttpRequestException("secret-host refused"))
+            : Task.CompletedTask;
+        using var api = Api(Fast);
+
+        await UntilAsync(() => Reads >= 3);
+
+        var entry = Assert.Single(WatchLogs(api));
+        Assert.Equal("Store check: attempt 1 failed (RecipeStoreException, cause HttpRequestException); trying again", entry.Message);
+        Assert.Null(entry.Exception);
+    }
+
+    [Fact]
     public async Task Health_requests_never_read_the_store_or_wait_for_a_check()
     {
         // The recheck starts and never gets its answer.

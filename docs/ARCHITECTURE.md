@@ -97,8 +97,8 @@ and new code and data. Follow [Changing stored data](DATABASE.md#changing-stored
 
 | Folder | Holds |
 | --- | --- |
-| `src/api` | Sign-in (`authApi.ts` over `authEntra.ts` for Microsoft sign-in and `entraClient.ts` for MSAL's client and settings, `authDemo.ts` for the demo, `authLocalPreview.ts`, `authBackendProbe.ts`, `authStoredSignIn.ts` for what the tab keeps, `authOtherTabs.ts` for signing out duplicated tabs), the recipe API (`recipesApi.ts` over `recipesHttp.ts` and the browser-only `recipesLocal.ts`), list paging, retries, timeouts, idempotency keys, ETag tracking |
-| `src/hooks` | State and actions: recipes, saving, mutations, pasting a recipe, import and export, restore, delete-all, session |
+| `src/api` | Sign-in (`authApi.ts` over `authEntra.ts` for Microsoft sign-in and `entraClient.ts` for MSAL's client and settings, `authDemo.ts` for the demo, `authLocalPreview.ts`, `authBackendProbe.ts`, `authStoredSignIn.ts` for what the tab keeps, `authOtherTabs.ts` for signing out duplicated tabs, `authRenewal.ts` for the pop-up that renews a sign-in), the recipe API (`recipesApi.ts` over `recipesHttp.ts` and the browser-only `recipesLocal.ts`), list paging, retries, timeouts, idempotency keys, ETag tracking |
+| `src/hooks` | State and actions: recipes, refreshing the list, saving, mutations, pasting a recipe, import and export, restore, delete-all, ticks while cooking, session |
 | `src/components` | The UI |
 | `src/utils`, `src/types`, `src/data` | Pure helpers, types, and the sample recipes |
 
@@ -130,8 +130,8 @@ The web app reads the recipe list a page at a time (`GET /api/recipes?limit=100`
 API without paging) and merges the pages and their ETags (`src/api/recipeListPages.ts`). A token
 the API already sent fails the load rather than looping. The list is newest `updatedAt` first,
 so a recipe edited or added on another device while the pages are read can move ahead of the
-continuation and be missed until the next load; this is not detected (it would cost an extra
-read on every load).
+continuation and be missed until the next load. A load does not detect this (it would cost an extra
+read on every load); the Refresh button checks for it, for recipes that were on the list.
 
 **Deleting data from the app.** "Delete my data" (Account, then tick the recipes, the meal plan, the
 shopping list or everything, and type `DELETE`) sends `DELETE /api/me/data?parts=...` with
@@ -160,6 +160,27 @@ read the list before a new recipe was saved would take that recipe off the scree
 would be incomplete. Export stays disabled after a failed load too, until one succeeds. After a
 failed load, "Try again" waits for any save, duplicate, import or restore still running.
 
+**The Refresh button** reads the list again and shows what other tabs and devices have added, changed
+and deleted, while the list stays on screen (`src/hooks/useRefreshRecipes.ts`):
+
+- **What this tab does meanwhile wins.** A recipe it is saving, rating or deleting, or has saved since the
+  read began, stays as this tab has it, because the read may be older (`recipeChanges.ts`).
+- **An open recipe window follows the list,** and closes with a message if its recipe was deleted. An open
+  form keeps its text and the version it was opened on, so saving it still finds a conflict.
+- **Not in the read does not always mean deleted.** If the read has at least 100 recipes, one page, it may
+  have missed one, as above. So the app asks for up to ten missing recipes one by one and takes off only
+  those that answer 404 (`missedRecipes.ts`). The others stay, and the next refresh goes on.
+- **A failed refresh** changes nothing on screen, says why, and does not end the session.
+- **For ten seconds after a complete refresh** another press reads nothing, because each read sends the whole
+  list and counts towards the [daily byte budgets](#daily-byte-budgets).
+
+**While cooking.** Ticked ingredients and steps, and the chosen servings, are in the page's memory only
+(`src/utils/cookingMemory.ts`). They outlast closing the recipe window, and go when the session ends or the
+page is reloaded. After an edit a tick stays with its row's text, and goes if that was changed or removed.
+Ticks on a shared page go with the page. The recipe window and the shared page keep the screen on until 20
+minutes after the last touch, key press or scroll (`src/utils/screenWakeLock.ts`). A browser that cannot do
+this, or refuses, lets the screen go dark as usual, and the user is not told.
+
 **Unsaved changes in the recipe form.** Closing the form asks first if something in it has changed,
 text in the "Quick paste list" or paste-a-recipe box included. While that is so, the browser also asks
 before a reload, Back or closing the tab (`src/hooks/useLeaveWarning.ts`). Save adds the lines left in
@@ -171,12 +192,21 @@ and sends them one after another (`src/hooks/useImportExport.ts`). Each chunk is
 the file as a whole is not. A chunk refused with 413 is sent again as two halves, and a recipe too
 large even alone is named in the final message. Any other failure that outlasts the retries stops
 the import, and the message says how many recipes were imported. Sign-out aborts the import, but
-chunks already saved stay saved. Two limits remain:
+chunks already saved stay saved.
+
+Before anything is sent, the app compares the file with the list (`src/utils/importRepeats.ts`). If the
+list already has some of the recipes, it asks whether to import only the new ones, all of them, or none.
+Only a recipe that is the same in everything but its ids, owner and dates counts as already there. An
+import that may have saved something before it stopped is not compared again: the same file goes on with
+the same requests, for as long as the server knows their keys (`src/utils/unfinishedImports.ts`).
+
+Two limits remain:
 
 - The idempotency keys are only in the page's memory. Importing the same, unchanged file again after
-  a failure adds nothing twice, but after a page reload, or once the file has been edited, it can
-  duplicate recipes already saved. When the file needs a correction, the message says which recipes
-  to take out first (see [RESTORE.md](RESTORE.md)).
+  a failure adds nothing twice. After a page reload, or once the file has been edited, only the question
+  above guards against copies, and it does not recognise a recipe that was changed since, in the app or in
+  the file. When the file needs a correction, the message says which recipes to take out first (see
+  [RESTORE.md](RESTORE.md)).
 - The [per-user limits](#concurrency-and-race-conditions), 1,000 recipes and 20 MB, still apply. The
   chunk that would pass one is refused, and the import stops there.
 
@@ -227,6 +257,10 @@ then the app shows a problem and tries again later.
 says how many of the user's new entries or items were not added and names up to four of them
 (`src/utils/documentLosses.ts`). A change that cannot be made on the newer version is dropped with a
 message.
+
+**An open edit form on the shopping list** stays, with what was typed in it, when a newer list arrives
+(`src/utils/openEdits.ts`). It says so if its item was checked off, unchecked or deleted meanwhile. Saving
+changes only the fields the user edited, keeps the check from the other device, and adds a deleted item again.
 
 **When a change is saved.** A change shows at once and is sent one second after the last one, one request
 at a time for each document. Leaving the view, hiding the page or coming back online sends it at once.
@@ -345,6 +379,12 @@ can still be turned off. The stored records stay, so the links work again once s
 recipe" email link of it. The message it opens contains the shared link, so whoever handles the report
 knows which one it is.
 
+**The same address is the private contact for signed-in users,** also while sharing is paused. The account
+window asks `GET /api/auth/me` for it only when the user chooses "Show Contact Email", checks it, and offers
+an email to ask for the account to be deleted or about privacy (`AccountContact.tsx`). The email has a line
+for the sign-in address, which the user fills in: the app puts nothing about them in it. Whoever runs the
+site then [deletes the account by hand](setup.md#delete-a-users-sign-in-account).
+
 **Partial failures.** The lookup and the share record are in different partitions and cannot change in
 one step, so `RecipeSharingService` keeps one rule: a lookup that does not expire is always named by its
 owner's record.
@@ -354,7 +394,7 @@ owner's record.
 | Make a link | Add the new lookup with a one-hour expiry; delete the old lookup; write the share record; remove the expiry | The old link may already have stopped. The new token was not returned, so nobody has that link, and its lookup expires. The recipe may show as shared without a working link; making a link again or turning sharing off puts that right |
 | Turn sharing off | Delete the lookup; delete the share record | The link stopped at the first step. The recipe still shows as shared, and turning it off again finishes the job |
 | Turn all sharing off | The same for each shared recipe, one after another; then look for links made meanwhile | The links not reached yet still work. The app says that some may still work, and repeating it finishes the job |
-| Delete a recipe | Delete the recipe; then turn its sharing off | The link stopped with the recipe. Records can be left; the same delete again removes them, and so does deleting all recipes |
+| Delete a recipe | Delete the recipe; then turn its sharing off | The link stopped with the recipe. Records can be left; the same delete again removes them, and so does deleting all recipes. If the store is too busy for the second step, the answer is a 503 and not a 429, which the web app takes to mean that nothing was deleted |
 | Reset the samples | Overwrite the samples; then remove the sharing of the versions that were overwritten | The links stopped with the reset. Records can be left; another reset removes them. A link made for a sample after the reset is kept |
 | Delete all recipes | Turn all sharing off; delete the recipes; turn off any sharing added meanwhile | Repeat it, as for any delete that stopped |
 
@@ -375,8 +415,8 @@ place would lose an unsaved form.
 | --- | --- | --- |
 | GET, HEAD | `/api/health` | Health check (anonymous); its `status` and the `X-Store-Check` and `X-Build` headers are described below |
 | GET | `/api/auth/status` | Whether sign-in is configured (anonymous) |
-| GET | `/api/auth/me` | The signed-in user |
-| GET | `/api/recipes` | List, with `q`, `category` and `favorite` filters, and each recipe's ETag; paged with `limit` and `continuation` (below). `q` follows the app's search box: `#tag` and `#"two words"` keep recipes with that exact tag (all of them, if several), and the rest is one phrase matched in the title, description, tags and ingredients (`RecipeSearch`). `q` over 200 characters, or `category` over 100, is a 400 (`RecipeListEndpoint`) |
+| GET | `/api/auth/me` | The signed-in user, and `contactEmail`: the address in `Sharing:ReportEmail`, also while sharing is paused, or left out when it is empty or not valid. The account window asks for it when the user chooses "Show Contact Email" |
+| GET | `/api/recipes` | List, with `q`, `category` and `favorite` filters, and each recipe's ETag; paged with `limit` and `continuation` (below). `q` reads `#tag` as the app's search box does: `#tag` and `#"two words"` keep recipes with that exact tag (all of them, if several). Unlike the app, which looks for each word, the rest is one phrase matched in the title, description, tags and ingredients (`RecipeSearch`). `q` over 200 characters, or `category` over 100, is a 400 (`RecipeListEndpoint`) |
 | GET | `/api/recipes/{id}` | One recipe, with its ETag |
 | POST | `/api/recipes` | Create; accepts `Idempotency-Key` |
 | PUT | `/api/recipes/{id}` | Update; accepts `If-Match` |
@@ -575,6 +615,14 @@ MSAL cannot see that the user closed the pop-up, and goes on waiting for the 5 m
 seconds the sign-in screen offers "Start again", which opens a new pop-up. Only the latest sign-in can
 sign anybody in (`signInWithEntra`): one finished in an earlier pop-up is ignored.
 
+The same holds for the pop-up that renews a sign-in, which any request can be waiting for while its form or
+dialog is locked. All requests share one such pop-up (`authRenewal.ts`), and after 5 seconds one dialog over
+the whole app (`RenewSignInDialog`) offers to open the window again or to go back. Going back ends the
+waiting requests with a `SignInNotRenewedError`: they are not sent, or not sent again after a 401, and what
+was typed stays. A late answer from a pop-up that was given up sends nothing, and another account's sign-in
+is removed again. Until the user's next click or key press no new pop-up opens, so what the app does by
+itself after a failure, such as reading the list again, does not bring the window back.
+
 After a timeout or a dropped connection, the web app retries only requests that are safe to
 repeat: `GET`, `PUT` and `DELETE` (by HTTP method; edits and deletes also carry `If-Match`), and
 creates and imports that carry an idempotency key. A 502, 503 or 504 is retried on the same
@@ -595,8 +643,17 @@ the recipe was deleted elsewhere, and the user is told.
 | Store says | API returns | Web app does |
 | --- | --- | --- |
 | Throttled (429) | 429 with `Retry-After` (after one SDK retry of at most 5 s) | Waits `Retry-After` and retries; if the server asks for more than 10 s (60 s for an import, the length of the rate-limit window), gives up and shows the error |
-| Timeout or unavailable | 503 | Retries with capped, jittered backoff, if safe to repeat |
+| Timeout or unavailable; also no answer to a call within 20 seconds, a failed lookup of the database's address, or no credential for it | 503 | Retries with capped, jittered backoff, if safe to repeat |
 | Anything else | 500, logged | Shows the error; no retry |
+
+**The 20 seconds** (`CosmosCallLimit.cs`) are there because the web app gives a request 30. Left to itself,
+the SDK goes on for 30 to 37 seconds when the data connection is refused or dropped, and for about 250 when
+the lookup of the data's address fails (measured with a fake front end, December 2026). The limit is for one
+call to the database, or one page of a longer read, not for the whole request: reading a long list is not cut
+off while each page comes in time, and a request that makes several calls can take longer than 20 seconds. A
+write that ran into the limit may still be stored. Sending it again is safe, as after a lost answer. The log
+names only the type of the fault: a missing credential is an error, because it may last until somebody mends
+the managed identity, and the rest are warnings.
 
 Rate limits are per client address: 120 requests a minute, and 10 imports or restores a minute.
 They protect F1's daily CPU quota. The address limit runs before sign-in, so a flood is refused
@@ -741,7 +798,8 @@ once.
    60 seconds of clock skew), but does not look up revocation, so an access token already issued
    keeps working until it expires. How long that is depends on the tenant; see Microsoft's
    [access token lifetime](https://learn.microsoft.com/entra/identity-platform/access-tokens#token-lifetime)
-   docs. Tokens are kept only in browser memory, so they are not left behind in storage.
+   docs. The browser keeps the tokens in the tab's `sessionStorage` until sign-out or until the tab is
+   closed.
 3. **Repair the data.** Everything the user owns is in their partition: `/userId` is the token's
    `oid` claim, or `sub` if a token had no `oid`, so look under whichever the user's data was saved
    with. Continuous backup restores the **whole Cosmos DB account** to any point in the last 7

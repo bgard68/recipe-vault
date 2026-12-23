@@ -2,7 +2,8 @@ import { Copy, Printer, RotateCw, ShoppingCart } from 'lucide-react';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { KITCHEN_LIMITS, type ShoppingList, type UserDocument } from '../types/kitchen';
 import { reportError } from '../utils/errors';
-import { occurrenceKeys } from '../utils/listKeys';
+import { makeId } from '../utils/format';
+import { newsOf, placeOf, rowsWithEdits, type OpenEdit, type ShownRow } from '../utils/openEdits';
 import {
   addItem,
   editRow,
@@ -13,7 +14,6 @@ import {
   setChecked,
   shoppingRows,
   type ItemFields,
-  type ShoppingRow,
 } from '../utils/shoppingList';
 import '../shoppingList.css';
 import { ShoppingListAdd } from './ShoppingListAdd';
@@ -23,10 +23,6 @@ import { ShoppingListLine } from './ShoppingListLine';
 interface ShoppingListViewProps {
   list: UserDocument<ShoppingList>;
   notify: (message: string) => void;
-}
-
-interface Row extends ShoppingRow {
-  key: string;
 }
 
 const plural = (count: number) => `${count} item${count === 1 ? '' : 's'}`;
@@ -53,7 +49,7 @@ function useFocusAfterRemoval() {
   });
 
   /** Call before a change that takes `row` out of `group`; without them, the heading is next. */
-  const leaving = (group: Row[] = [], row?: Row) => {
+  const leaving = (group: ShownRow[] = [], row?: ShownRow) => {
     const at = row ? group.indexOf(row) : -1;
     nextKey.current = (group[at + 1] ?? group[at - 1])?.key ?? '';
   };
@@ -80,13 +76,13 @@ export function ShoppingListView({ list, notify }: ShoppingListViewProps) {
   const { rootRef, headingRef, leaving } = useFocusAfterRemoval();
   const closeClear = useCallback(() => setConfirmingClear(false), []);
 
-  const rows = useMemo(() => {
-    const combined = shoppingRows(value);
-    const keys = occurrenceKeys(combined.map((row) => row.ids[0]));
-    return combined.map((row, index): Row => ({ ...row, key: keys[index] }));
-  }, [value]);
-  const toBuy = rows.filter((row) => !row.item.checked);
-  const done = rows.filter((row) => row.item.checked);
+  const [edits, setEdits] = useState<readonly OpenEdit[]>([]);
+  // The list as it is, for the counts, and as it is shown: an open form stays in its place.
+  const rows = useMemo(() => shoppingRows(value), [value]);
+  const toBuyCount = rows.filter((row) => !row.item.checked).length;
+  const shown = useMemo(() => rowsWithEdits(value, edits), [value, edits]);
+  const toBuy = shown.filter((row) => !row.item.checked);
+  const done = shown.filter((row) => row.item.checked);
   const ready = status === 'ready';
 
   // Emptied on another device while the question was open: there is nothing left to clear.
@@ -100,11 +96,28 @@ export function ShoppingListView({ list, notify }: ShoppingListViewProps) {
 
   const copy = async () => {
     const copied = await copyText(listAsText(value));
-    notify(copied ? `Copied ${plural(toBuy.length)}.` : 'The list could not be copied.');
+    notify(copied ? `Copied ${plural(toBuyCount)}.` : 'The list could not be copied.');
+  };
+
+  const openEdit = (row: ShownRow) =>
+    setEdits((open) => [...open, { row: { ...row, open: true }, at: placeOf(value, row.ids) }]);
+
+  /** Its line may be in the other group by now, so focus may have to go on, as when it is removed. */
+  const closeEdit = (group: ShownRow[], row: ShownRow) => {
+    leaving(group, row);
+    setEdits((open) => open.filter((edit) => edit.row !== row));
   };
 
   /** `opened` is the row as the form showed it. What joined the row since is not part of the edit. */
-  const edit = (opened: ShoppingRow, changes: Partial<ItemFields>) => {
+  const saveEdit = (opened: ShownRow, changes: Partial<ItemFields>) => {
+    if (newsOf(value, opened) === 'deleted') {
+      // A new line, with an id of its own: the old one's belongs to what was deleted.
+      const item = { ...opened.item, ...changes, id: makeId('item') };
+      update(addItem(item));
+      announce(`${itemText(item)} added`);
+      return;
+    }
+    if (Object.keys(changes).length === 0) return;
     const change = editRow(opened, changes);
     update(change);
     // The row it is in now, which may be another one's or have more in it.
@@ -112,22 +125,23 @@ export function ShoppingListView({ list, notify }: ShoppingListViewProps) {
     announce(saved ? `${itemText(saved.item)} saved` : 'Saved');
   };
 
-  const lines = (group: Row[]) => (
+  const lines = (group: ShownRow[]) => (
     <ul className="shopping-lines">
       {group.map((row) => (
         <ShoppingListLine
           key={row.key}
-          lineId={row.key}
           row={row}
+          news={row.open ? newsOf(value, row) : null}
           onCheck={(checked) => {
             leaving(group, row);
             update(setChecked(row.ids, checked));
             announce(`${itemText(row.item)}: ${checked ? 'done' : 'to buy'}`);
           }}
-          onEdit={(opened, changes) => {
-            if (Object.keys(changes).length === 0) return;
-            leaving(group, row);
-            edit(opened, changes);
+          onOpen={() => openEdit(row)}
+          onCancel={() => closeEdit(group, row)}
+          onSave={(changes) => {
+            closeEdit(group, row);
+            saveEdit(row, changes);
           }}
           onDelete={() => {
             leaving(group, row);
@@ -148,7 +162,7 @@ export function ShoppingListView({ list, notify }: ShoppingListViewProps) {
           </h2>
           {rows.length > 0 && (
             <p className="hero-subtitle no-print">
-              {toBuy.length} to buy, {done.length} done
+              {toBuyCount} to buy, {rows.length - toBuyCount} done
               {saving && !problem && ' · Saving…'}
             </p>
           )}
@@ -156,10 +170,10 @@ export function ShoppingListView({ list, notify }: ShoppingListViewProps) {
         </div>
         {rows.length > 0 && (
           <div className="shopping-actions no-print">
-            <button type="button" className="btn btn-ghost" disabled={toBuy.length === 0} onClick={() => void copy()}>
+            <button type="button" className="btn btn-ghost" disabled={toBuyCount === 0} onClick={() => void copy()}>
               <Copy size={16} aria-hidden="true" /> Copy
             </button>
-            <button type="button" className="btn btn-ghost" disabled={toBuy.length === 0} onClick={() => window.print()}>
+            <button type="button" className="btn btn-ghost" disabled={toBuyCount === 0} onClick={() => window.print()}>
               <Printer size={16} aria-hidden="true" /> Print
             </button>
           </div>
@@ -193,7 +207,7 @@ export function ShoppingListView({ list, notify }: ShoppingListViewProps) {
           />
         )}
 
-        {ready && rows.length === 0 && (
+        {ready && shown.length === 0 && (
           <div className="empty-state">
             <ShoppingCart size={36} aria-hidden="true" />
             <h3>Nothing to buy</h3>
@@ -222,6 +236,7 @@ export function ShoppingListView({ list, notify }: ShoppingListViewProps) {
                 className="btn btn-ghost"
                 onClick={() => {
                   leaving();
+                  setEdits((open) => open.filter(({ row }) => !row.item.checked));
                   update(removeCheckedItems(done.flatMap((row) => row.ids)));
                   announce(`${plural(done.length)} cleared`);
                 }}
@@ -254,6 +269,7 @@ export function ShoppingListView({ list, notify }: ShoppingListViewProps) {
           onConfirm={() => {
             closeClear();
             leaving();
+            setEdits([]);
             update(removeItems(rows.flatMap((row) => row.ids)));
             announce('Shopping list cleared');
           }}

@@ -35,6 +35,9 @@ guessing.
 | "Nothing has changed" was shown when something had | [51](#51-a-message-said-nothing-had-changed-without-knowing-it) |
 | One person could stop the free app for the rest of the day | [52](#52-one-person-could-use-up-the-days-outgoing-traffic) |
 | A rollback or an old tab could erase newer data | [53](#53-older-code-erased-or-refused-what-a-newer-version-stored) |
+| The recipe form stayed locked after a sign-in window was closed | [57](#57-the-form-stayed-locked-while-the-sign-in-was-renewed) |
+| Importing a backup doubled the recipes | [58](#58-importing-a-backup-made-copies-without-asking) |
+| A database fault left the user waiting instead of "try again" | [60](#60-a-database-fault-took-longer-than-the-app-waits) |
 
 ## Security
 
@@ -726,6 +729,92 @@ reviews before release found the faults in the first fixes of 52 and 53.
 - **Prevention:** `BlockedLinksTests`. The provisioning script passes the list on, because a deployment
   without it would open the links again.
 
+## The second release after the sweep
+
+Entries 57 to 62 were fixed in the commit that added them to this page. The senior reviews of 2026-12-22
+found 57 to 61; 62 turned up on 2026-12-23, when the parts of the release were combined. Entry 63 was fixed
+in `14ef2f6`, the commit that added entries 52 to 56, but was not written down then.
+
+### 57. The form stayed locked while the sign-in was renewed
+
+- **Symptom:** when a save needed a Microsoft window to renew the sign-in and the user had closed that window,
+  the recipe form stayed at "Saving..." for up to five minutes, with Save and Cancel disabled. Only a reload
+  ended it sooner, and that lost the text.
+- **Root cause:** the page cannot see that the window was closed, and MSAL waits five minutes for it. The
+  sign-in screen had a way out ("Start again"); a renewal in the middle of the app had none.
+- **Fix:** all requests share one renewal (`authRenewal.ts`). After 5 seconds a dialog offers to open the
+  window again or to go back (`RenewSignInDialog.tsx`). Going back sends nothing and keeps what was typed.
+- **Prevention:** the `renewSignIn` web test runs this in the real app over the installed MSAL, late answers
+  of a closed window included.
+
+### 58. Importing a backup made copies without asking
+
+- **Symptom:** importing a file whose recipes were still in the list added every one of them again.
+- **Root cause:** the idempotency keys guard only against a repeat of the same request, and are forgotten
+  when an import is complete or the page is reloaded. Nothing compared the file with the list.
+- **Fix:** the app compares them before it sends anything, and asks whether to import only what is new, all
+  of it, or nothing (`importRepeats.ts`, `ImportRepeatsDialog.tsx`). An import that stopped half-way is not
+  compared again, because the list then holds the part already saved (`unfinishedImports.ts`).
+- **Prevention:** the `importRepeats` and `importRepeatsApp` web tests. A recipe that was changed since the
+  backup still counts as new, and the question says so.
+
+### 59. A shopping list edit was lost when the item changed elsewhere
+
+- **Symptom:** while somebody was typing in an item's edit form, another device checked the item off or
+  deleted it, and the form closed with the text in it.
+- **Root cause:** the form belonged to its line on screen. A checked item moves to the Done group, so its
+  line was removed and drawn anew there, without the form.
+- **Fix:** the list itself keeps which forms are open and shows them in their place (`openEdits.ts`). The
+  form says what happened elsewhere, and saving keeps the check or adds the deleted item again.
+- **Prevention:** `shoppingListView` changes the list under an open form in each of these ways.
+
+### 60. A database fault took longer than the app waits
+
+- **Symptom:** when the database could not be reached, the web app gave up on each try after its own 30
+  seconds, before the API had answered. When the lookup of the database's address or the credential for it
+  failed, the API answered 500, which the app does not send again.
+- **Root cause:** nothing limited a call to the database. Left to itself the SDK goes on for 30 to 37 seconds
+  when the connection is refused or dropped, and for about 250 when the lookup of the data's address fails
+  (measured with a fake front end). And only the database's own answers were turned into a 503, not faults
+  that come before it is asked.
+- **Fix:** each call is given up on after 20 seconds and becomes a 503 (`CosmosCallLimit.cs`), and so do a
+  failed lookup and a missing credential (`CosmosStoreFailures.cs`). The limit is for one call, so reading a
+  long list is not cut off.
+- **Prevention:** `CosmosCallLimitTests` holds every store call to the limit and the limit below the web
+  app's 30 seconds; `WritesPastTheLimitTests` shows that a write stored too late is neither doubled nor lost.
+
+### 61. Asking for an account's deletion meant writing on a public page
+
+- **Symptom:** the privacy page sent people who wanted their account deleted to the project's public GitHub
+  issues, where asking shows everyone that they have an account. It warned them to write no personal details,
+  so it still had to be agreed how to confirm the account in private.
+- **Root cause:** the app had no private way to reach the person who runs it, although it already had an
+  address for reports of shared recipes.
+- **Fix:** signed-in users can show that address in their account window and open a prepared email from there
+  (`AccountContact.tsx`, `contactEmail` in `GET /api/auth/me`). The privacy page describes this, and
+  [setup](setup.md#delete-a-users-sign-in-account) has the steps for the person who runs the app.
+- **Prevention:** `ContactEmailTests` (nobody gets the address without signing in) and the `accountContact`
+  web test, which also checks that the privacy page sends nobody to a public page to delete an account.
+
+### 62. A test failed now and then while the API was stopping
+
+- **Symptom:** one test failed in some runs and passed in others.
+- **Root cause:** a fault in the code, not in the test. When a database error reached the background check
+  while the API was shutting down, `StoreAttempt.cs` let it out as an error, and the host threw it out of its
+  own stop. It depended on which came first, the error or the shutdown.
+- **Fix:** an error during a shutdown now ends the check as the cancellation it is part of, with the error
+  kept inside.
+- **Prevention:** `StoreAttemptTests` forces the order instead of waiting for it to happen.
+
+### 63. The dev server watched every copy of the repository
+
+- **Symptom:** with 16 git worktrees under `.claude/worktrees`, the first page of `npm run dev` came about 15
+  seconds late. It was found on 2026-12-23, when a browser test took three to four times as long as before.
+- **Root cause:** Vite watches the whole project folder, and each worktree is a full copy of it.
+- **Fix:** `vite.config.ts` leaves this checkout's own `.claude` folder out. A pattern for any `.claude`
+  would also have matched every file of a dev server that runs inside a worktree.
+- **Prevention:** the reason is written beside the setting. No test measures the start.
+
 ## What caught what
 
 | Gate | Caught |
@@ -738,9 +827,9 @@ reviews before release found the faults in the first fixes of 52 and 53.
 | Azure deployment and sign-in errors | 24, 25, 27 |
 | Infrastructure what-if | 14 |
 | The owner | 30 |
-| Senior reviews of the released code | 35-48, and the later parts of 10 and 12 |
+| Senior reviews of the released code | 35-48, 57-61, and the later parts of 10 and 12 |
 | Reviews of a change before release | 49, 51, and the faults in the first fixes of 12, 37, 38, 40, 43, 45, 52 and 53 |
-| A test run on the combined change | 33, 50 |
+| A test run on the combined change | 33, 50, 62, 63 |
 
 The commits for entries 1-3, 5, 6, 8-13, 15, 26, 28, 29, 31, 32 and 34 do not record how each
 problem was first found.
@@ -765,6 +854,9 @@ problem was first found.
 - A free plan's limit is guarded in its own unit: bytes are counted as bytes, not as requests.
 - Stored data is read by older and newer code, so a change to it follows
   [the guide](DATABASE.md#changing-stored-data).
+- The API gives up on the database before the web app gives up on the API.
+- Whatever waits for a window the page cannot see offers a way out.
+- A test that fails now and then may have found a fault in the code: look there before blaming the test.
 - Work done in parts is tested together before it is committed.
 - Test logs are kept until they are no longer needed.
 - Every workflow started by a push or pull request has path filters, except the secret scan:

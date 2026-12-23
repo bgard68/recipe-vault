@@ -111,7 +111,7 @@ Defined in `server/src/RecipeVault.Domain/Recipes/Recipe.cs`; rules in `RecipeRu
 | `servings` | int | no | 1-100, default 4 |
 | `rating` | int | no | 0-5, default 0 |
 | `favorite` | bool | no | Default `false` |
-| `tags` | string[] | no | Trimmed, lower-cased, duplicates dropped; up to 50 characters each; only the first 12 are kept |
+| `tags` | string[] | no | Trimmed, lower-cased, duplicates dropped; up to 50 characters each; only the first 12 are kept (the recipe form asks the user to remove the rest before it saves) |
 | `ingredients` | Ingredient[] | no | Up to 200; a line with no item is dropped |
 | `steps` | string[] | no | Up to 100, each up to 2,000 characters; blanks dropped |
 | `notes` | string | no | Up to 102,400 characters |
@@ -368,7 +368,8 @@ they load the new web app.
 - **The number of tags and the number ranges of a recipe are different.** The API does not refuse a value
   over them: it drops the extra tags and moves the number into the range, and says nothing
   (`RecipeBuilder.cs`). After lowering one, or after raising one and rolling back, the next save from the
-  recipe form does that to the stored values.
+  recipe form does that to the stored values. With tags it does so only while the web app's limit is higher
+  than the API's: over its own limit the form asks the user to remove some first (`RecipeTagsField.tsx`).
 - Leave time between the two pushes, so that old tabs are closed or reloaded. The app cannot tell you when
   that is.
 
@@ -413,8 +414,9 @@ Later push:
 ## Throttling and failures
 
 The SDK retries a throttled request (429) once, waiting at most 5 seconds, then the API returns
-429 with `Retry-After`. Timeouts and outages return 503. The web app retries those with capped,
-jittered backoff. See [ARCHITECTURE.md](ARCHITECTURE.md#failures-and-retries).
+429 with `Retry-After`. Timeouts and outages return 503; the API gives up on one call to the database
+after 20 seconds (`CosmosCallLimit.cs`). The web app retries those with capped, jittered backoff.
+See [ARCHITECTURE.md](ARCHITECTURE.md#failures-and-retries).
 
 ## Seed data
 

@@ -1,23 +1,25 @@
 import { Pencil, Trash2 } from 'lucide-react';
-import { useId, useLayoutEffect, useRef, useState } from 'react';
-import { itemText, type ItemFields, type ShoppingRow } from '../utils/shoppingList';
+import { useId, useLayoutEffect, useRef } from 'react';
+import type { LineNews, ShownRow } from '../utils/openEdits';
+import { itemText, type ItemFields } from '../utils/shoppingList';
 import { ShoppingListEditForm } from './ShoppingListEditForm';
 
 interface ShoppingListLineProps {
-  row: ShoppingRow;
-  /** Lets the list find this line's checkbox to move focus to it. */
-  lineId: string;
+  /** Its key lets the list find this line's checkbox to move focus to it. */
+  row: ShownRow;
+  /** What another device did to the line while its form is open. */
+  news: LineNews | null;
   onCheck: (checked: boolean) => void;
-  /** `opened` is the row as it was when the form was opened, which is what the user edited. */
-  onEdit: (opened: ShoppingRow, changes: Partial<ItemFields>) => void;
+  /** Whether the form is open is the list's to know: it keeps the line in its place meanwhile. */
+  onOpen: () => void;
+  onCancel: () => void;
+  onSave: (changes: Partial<ItemFields>) => void;
   onDelete: () => void;
 }
 
 /** One line: a wide area to check it off, and buttons to edit and delete it. */
-export function ShoppingListLine({ row, lineId, onCheck, onEdit, onDelete }: ShoppingListLineProps) {
-  const { item } = row;
-  const [opened, setOpened] = useState<ShoppingRow | null>(null);
-  const editing = opened !== null;
+export function ShoppingListLine({ row, news, onCheck, onOpen, onCancel, onSave, onDelete }: ShoppingListLineProps) {
+  const { item, open: editing } = row;
   const wasEditing = useRef(false);
   const editButtonRef = useRef<HTMLButtonElement>(null);
   const htmlId = useId();
@@ -30,17 +32,10 @@ export function ShoppingListLine({ row, lineId, onCheck, onEdit, onDelete }: Sho
     wasEditing.current = editing;
   }, [editing]);
 
-  if (opened) {
+  if (editing) {
     return (
       <li className="shopping-line">
-        <ShoppingListEditForm
-          item={opened.item}
-          onCancel={() => setOpened(null)}
-          onSave={(changes) => {
-            setOpened(null);
-            onEdit(opened, changes);
-          }}
-        />
+        <ShoppingListEditForm item={item} news={news} onCancel={onCancel} onSave={onSave} />
       </li>
     );
   }
@@ -51,7 +46,7 @@ export function ShoppingListLine({ row, lineId, onCheck, onEdit, onDelete }: Sho
         <input
           name="shoppingItemDone"
           type="checkbox"
-          data-line={lineId}
+          data-line={row.key}
           checked={item.checked}
           onChange={(e) => onCheck(e.target.checked)}
           aria-labelledby={`${htmlId}-name`}
@@ -74,7 +69,7 @@ export function ShoppingListLine({ row, lineId, onCheck, onEdit, onDelete }: Sho
         type="button"
         className="icon-btn no-print"
         aria-label={`Edit ${name}`}
-        onClick={() => setOpened(row)}
+        onClick={onOpen}
       >
         <Pencil size={18} aria-hidden="true" />
       </button>

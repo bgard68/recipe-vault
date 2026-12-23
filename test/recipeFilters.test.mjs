@@ -122,9 +122,46 @@ test('"#tag" plus text needs both the tag and the text', () => {
   assert.deepEqual(ids(filterAndSortRecipes(recipes, { ...ALL, search: '#quick chickpea' })), []);
 });
 
-test('the text left beside a "#tag" is still matched as one phrase', () => {
+test('the text left beside a "#tag" is matched word by word', () => {
   assert.deepEqual(ids(filterAndSortRecipes(recipes, { ...ALL, search: '#vegan chickpea curry' })), ['curry']);
-  assert.deepEqual(ids(filterAndSortRecipes(recipes, { ...ALL, search: '#vegan curry chickpea' })), []);
+  assert.deepEqual(ids(filterAndSortRecipes(recipes, { ...ALL, search: '#vegan curry chickpea' })), ['curry']);
+});
+
+test('every word must match, in any order and each in any searched field', () => {
+  const roast = recipe({
+    id: 'roast',
+    title: 'Sunday Roast',
+    description: 'Crispy skin',
+    tags: ['family'],
+    ingredients: [{ item: 'Chicken thighs' }, { item: 'garlic cloves' }],
+  });
+  const list = [roast, ...recipes];
+  const found = (search) => ids(filterAndSortRecipes(list, { ...ALL, search }));
+  assert.deepEqual(found('chicken garlic'), ['roast'], 'two ingredients');
+  assert.deepEqual(found('GARLIC  sunday\tcrispy family'), ['roast'], 'title, description, tag and ingredient');
+  assert.deepEqual(found('chick'), ['curry', 'roast'], 'part of a word');
+  assert.deepEqual(found('chick garl'), ['roast'], 'parts of words');
+  assert.deepEqual(found('chicken coconut'), [], 'each word is in some recipe, but not in one');
+  assert.deepEqual(found('garlic #family chicken'), ['roast'], 'words on both sides of a tag');
+});
+
+test('a word or "#tag" that is repeated is looked up once', () => {
+  // Stand-ins that count the look-ups and always match, so that nothing ends the search early.
+  let lookUps = 0;
+  const always = { includes: () => ++lookUps > 0 };
+  const byWord = recipe({ id: 'word', title: { toLowerCase: () => always } });
+  assert.deepEqual(ids(filterAndSortRecipes([byWord], { ...ALL, search: 'Egg egg '.repeat(1000) })), ['word']);
+  assert.equal(lookUps, 1);
+  lookUps = 0;
+  const byTag = recipe({ id: 'tag', tags: { map: () => always } });
+  assert.deepEqual(ids(filterAndSortRecipes([byTag], { ...ALL, search: '#Egg #egg '.repeat(1000) })), ['tag']);
+  assert.equal(lookUps, 1);
+});
+
+test('a word does not match across the end of one field and the start of the next', () => {
+  const split = recipe({ id: 'split', title: 'Lemon', description: 'ade', tags: ['ab', 'cd'], ingredients: [{ item: 'ef' }] });
+  assert.deepEqual(filterAndSortRecipes([split], { ...ALL, search: 'lemonade' }), []);
+  assert.deepEqual(filterAndSortRecipes([split], { ...ALL, search: 'abcd' }), []);
 });
 
 test('a bare "#" names no tag and is ignored', () => {

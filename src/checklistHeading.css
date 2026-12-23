@@ -1,0 +1,28 @@
+/* The headings of the recipe view's two lists, with their Reset and Uncheck all buttons. */
+.checklist-heading {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 4px 16px;
+}
+
+.checklist-heading h3 {
+  margin-right: auto;
+}
+
+/* The heading's own line is taller, so nothing moves when one appears. */
+.checklist-heading .text-link {
+  min-height: 24px;
+}
+
+/* Tall enough for a finger. The line is as tall from the start, so nothing moves here either, and a
+   button that wraps stays on the right, away from the first checkbox. */
+@media (max-width: 720px) {
+  .checklist-heading {
+    min-height: 44px;
+    justify-content: flex-end;
+  }
+
+  .checklist-heading .text-link {
+    min-height: 44px;
+  }
+}

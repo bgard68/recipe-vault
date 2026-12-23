@@ -102,12 +102,14 @@ export function shouldRetry({
   // this server, not of 429 in general. The rate limiter refuses a request before the endpoint
   // runs, and a throttled Cosmos write (one item, or one atomic batch) saved nothing. A keyed POST
   // that saved its recipes answers with them even if marking its idempotency record completed was
-  // throttled. Two requests can still answer 429 after doing work, and are safe to resend:
+  // throttled. Some requests can still answer 429 after doing work, and are safe to resend:
   // DELETE /api/me/data deletes one recipe at a time, and DELETE /api/shares ends one link at a
   // time. Either can be throttled part-way through; a resend does what is left.
-  // Of the unkeyed POSTs, the samples restore writes a single batch as its last step, so its 429
-  // saved nothing. Making a share link may have ended the earlier link before a 429; a resend makes
-  // a new one, and the first try's link was never returned to anyone.
+  // So can two unkeyed POSTs. Restoring the samples writes them in a single batch, but a reset then
+  // ends the sharing of the versions it overwrote, which can be throttled (SampleRestoreService.cs);
+  // a resend resets the samples again and finishes that. Making a share link may have ended the
+  // earlier link before a 429; a resend makes a new one, and the first try's link was never
+  // returned to anyone.
   // A 502/503/504 may arrive after the work was done.
   return status === 429 || safeToRepeat;
 }
@@ -123,8 +125,9 @@ export interface AttemptOutcome {
  * (a dropped connection or a timeout), or the gateway answered 502/503/504 or similar after
  * passing the request on. False only for 429, which here usually comes from the rate limiter,
  * before the endpoint runs. That is not true of every request: delete-all and stopping all sharing
- * can answer 429 after doing work (see shouldRetry). The answer is used only for a 404 on a resent
- * DELETE of one recipe, whose 429 always means that it deleted nothing.
+ * can answer 429 after doing work (see shouldRetry). For a 404 on a resent DELETE of one recipe
+ * this decides whose delete it was, so that 429 must mean that nothing was deleted. The server sees
+ * to it: when the clean-up after a delete is throttled, it answers 503 (RecipeDeletionService.cs).
  */
 export function mayHaveReachedEndpoint({ status, networkError }: AttemptOutcome): boolean {
   return networkError || status !== 429;

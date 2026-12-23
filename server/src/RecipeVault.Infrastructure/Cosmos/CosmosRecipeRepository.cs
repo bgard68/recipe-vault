@@ -34,7 +34,7 @@ public sealed class CosmosRecipeRepository(Container container, TimeProvider clo
         var query = new QueryDefinition(
                 "SELECT * FROM c WHERE c.userId = @userId AND NOT IS_DEFINED(c.docType) ORDER BY c.updatedAt DESC")
             .WithParameter("@userId", userId);
-        return await CosmosVersionedQuery.RunAsync(container, query, userId, cancellationToken);
+        return await CosmosVersionedQuery.RunAsync(container, query, userId, clock, cancellationToken);
     }
 
     public async Task<int> CountByUserAsync(string userId, CancellationToken cancellationToken)
@@ -64,7 +64,7 @@ public sealed class CosmosRecipeRepository(Container container, TimeProvider clo
         var query = new QueryDefinition("SELECT * FROM c WHERE c.userId = @userId AND NOT IS_DEFINED(c.docType)")
             .WithParameter("@userId", userId);
         long held = 0;
-        await foreach (var stored in CosmosVersionedQuery.StreamAsync(container, query, userId, StoredDocument<Recipe>.Read, cancellationToken))
+        await foreach (var stored in CosmosVersionedQuery.StreamAsync(container, query, userId, StoredDocument<Recipe>.Read, clock, cancellationToken))
         {
             held += exceptIds.Contains(stored.Value.Id) ? 0 : RecipeStorageLimit.SizeOf(stored.Value) + stored.UnknownBytes;
             if (held > bytes)
@@ -233,7 +233,7 @@ public sealed class CosmosRecipeRepository(Container container, TimeProvider clo
             .WithParameter("@userId", userId)
             .WithParameter("@ids", wanted);
         var found = new Dictionary<string, VersionedRecipe>(StringComparer.Ordinal);
-        foreach (var recipe in await CosmosVersionedQuery.RunAsync(container, query, userId, cancellationToken))
+        foreach (var recipe in await CosmosVersionedQuery.RunAsync(container, query, userId, clock, cancellationToken))
         {
             found[recipe.Recipe.Id] = recipe;
         }

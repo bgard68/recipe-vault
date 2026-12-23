@@ -18,8 +18,10 @@ namespace RecipeVault.Infrastructure.Cosmos;
 /// as the Application's exception (<see cref="CosmosStoreFailures"/>). Cosmos DB's own errors can
 /// name a document or partition, which holds the token's hash at most: the token never gets here.
 /// </summary>
-public sealed class CosmosRecipeShareStore(Container container) : IRecipeShareStore
+public sealed class CosmosRecipeShareStore(Container container, TimeProvider? clock = null) : IRecipeShareStore
 {
+    private readonly TimeProvider _clock = clock ?? TimeProvider.System;
+
     /// <summary>Start of the id of every share document; no recipe id can start with it.</summary>
     public const string RecordIdPrefix = "share-";
 
@@ -27,24 +29,24 @@ public sealed class CosmosRecipeShareStore(Container container) : IRecipeShareSt
     public const string LookupId = RecordIdPrefix + "lookup";
 
     public Task<VersionedRecipeShare?> GetAsync(string userId, string recipeId, CancellationToken cancellationToken) =>
-        CosmosStoreFailures.GuardAsync(async () =>
+        CosmosStoreFailures.GuardAsync(async token =>
         {
-            using var response = await container.ReadItemStreamAsync(RecordId(recipeId), new PartitionKey(userId), cancellationToken: cancellationToken);
+            using var response = await container.ReadItemStreamAsync(RecordId(recipeId), new PartitionKey(userId), cancellationToken: token);
             if (response.StatusCode == HttpStatusCode.NotFound)
             {
                 return null;
             }
 
             response.EnsureSuccessStatusCode();
-            var document = (await JsonSerializer.DeserializeAsync<StoredDocument<ShareDocument>>(response.Content, RecipeJson.Options, cancellationToken))?.Value
+            var document = (await JsonSerializer.DeserializeAsync<StoredDocument<ShareDocument>>(response.Content, RecipeJson.Options, token))?.Value
                 ?? throw new InvalidDataException("Cosmos DB returned an empty share record.");
             var etag = response.Headers.ETag ?? throw new InvalidDataException("Cosmos DB returned a share record without an ETag.");
             return new VersionedRecipeShare(
                 new RecipeShare(document.UserId, document.RecipeId, document.TokenHash, document.RecipeCreatedAt), etag);
-        });
+        }, _clock, cancellationToken);
 
     public Task<bool> TrySaveAsync(RecipeShare share, string? version, CancellationToken cancellationToken) =>
-        CosmosStoreFailures.GuardAsync(async () =>
+        CosmosStoreFailures.GuardAsync(async token =>
         {
             // Written whole: a new link starts afresh, without what a newer version of the app kept
             // about the link it replaces.
@@ -53,9 +55,9 @@ public sealed class CosmosRecipeShareStore(Container container) : IRecipeShareSt
             using var body = Serialize(new ShareDocument(
                 id, share.UserId, ShareDocument.ShareDocType, share.RecipeId, share.TokenHash, share.RecipeCreatedAt));
             using var response = version is null
-                ? await container.CreateItemStreamAsync(body, partition, cancellationToken: cancellationToken)
+                ? await container.CreateItemStreamAsync(body, partition, cancellationToken: token)
                 : await container.ReplaceItemStreamAsync(
-                    body, id, partition, new ItemRequestOptions { IfMatchEtag = version }, cancellationToken);
+                    body, id, partition, new ItemRequestOptions { IfMatchEtag = version }, token);
 
             // Created (409), changed (412) or deleted (404) meanwhile: another request was first.
             if (response.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.PreconditionFailed or HttpStatusCode.NotFound)
@@ -65,13 +67,13 @@ public sealed class CosmosRecipeShareStore(Container container) : IRecipeShareSt
 
             response.EnsureSuccessStatusCode();
             return true;
-        });
+        }, _clock, cancellationToken);
 
     public Task<bool> TryDeleteAsync(string userId, string recipeId, string version, CancellationToken cancellationToken) =>
-        CosmosStoreFailures.GuardAsync(async () =>
+        CosmosStoreFailures.GuardAsync(async token =>
         {
             var options = new ItemRequestOptions { IfMatchEtag = version };
-            using var response = await container.DeleteItemStreamAsync(RecordId(recipeId), new PartitionKey(userId), options, cancellationToken);
+            using var response = await container.DeleteItemStreamAsync(RecordId(recipeId), new PartitionKey(userId), options, token);
             if (response.StatusCode == HttpStatusCode.PreconditionFailed)
             {
                 return false;
@@ -79,10 +81,10 @@ public sealed class CosmosRecipeShareStore(Container container) : IRecipeShareSt
 
             EnsureDoneOrGone(response);
             return true;
-        });
+        }, _clock, cancellationToken);
 
     public Task<IReadOnlyList<string>> ListRecipeIdsAsync(string userId, CancellationToken cancellationToken) =>
-        CosmosStoreFailures.GuardAsync<IReadOnlyList<string>>(async () =>
+        CosmosStoreFailures.GuardAsync<IReadOnlyList<string>>(async token =>
         {
             // Both filtered paths are indexed (infra/cosmos-indexing-policy.json).
             var query = new QueryDefinition("SELECT VALUE c.recipeId FROM c WHERE c.userId = @userId AND c.docType = @docType")
@@ -93,17 +95,17 @@ public sealed class CosmosRecipeShareStore(Container container) : IRecipeShareSt
             using var iterator = container.GetItemQueryIterator<string>(query, requestOptions: options);
             while (iterator.HasMoreResults)
             {
-                ids.AddRange(await iterator.ReadNextAsync(cancellationToken));
+                ids.AddRange(await iterator.ReadNextAsync(token));
             }
 
             return ids;
-        });
+        }, _clock, cancellationToken);
 
     public Task AddPendingLookupAsync(ShareLookup lookup, CancellationToken cancellationToken) =>
-        CosmosStoreFailures.GuardAsync(async () =>
+        CosmosStoreFailures.GuardAsync(async token =>
         {
             using var body = Serialize(LookupDocument.From(lookup, (int)IRecipeShareStore.PendingLifetime.TotalSeconds));
-            using var response = await container.CreateItemStreamAsync(body, new PartitionKey(lookup.Partition), cancellationToken: cancellationToken);
+            using var response = await container.CreateItemStreamAsync(body, new PartitionKey(lookup.Partition), cancellationToken: token);
 
             // 409: the SDK sent the create again after its first answer was lost. The partition is
             // named after a fresh 256-bit random token, so what is there is this same lookup.
@@ -111,15 +113,15 @@ public sealed class CosmosRecipeShareStore(Container container) : IRecipeShareSt
             {
                 response.EnsureSuccessStatusCode();
             }
-        });
+        }, _clock, cancellationToken);
 
     public Task<bool> ConfirmLookupAsync(ShareLookup lookup, CancellationToken cancellationToken) =>
-        CosmosStoreFailures.GuardAsync(async () =>
+        CosmosStoreFailures.GuardAsync(async token =>
         {
             // Without a ttl of its own the item no longer expires (the container's default is -1).
             using var body = Serialize(LookupDocument.From(lookup, ttl: null));
             using var response = await container.ReplaceItemStreamAsync(
-                body, LookupId, new PartitionKey(lookup.Partition), cancellationToken: cancellationToken);
+                body, LookupId, new PartitionKey(lookup.Partition), cancellationToken: token);
             if (response.StatusCode == HttpStatusCode.NotFound)
             {
                 return false;
@@ -127,31 +129,31 @@ public sealed class CosmosRecipeShareStore(Container container) : IRecipeShareSt
 
             response.EnsureSuccessStatusCode();
             return true;
-        });
+        }, _clock, cancellationToken);
 
     public Task<ShareLookup?> GetLookupAsync(string tokenHash, CancellationToken cancellationToken) =>
-        CosmosStoreFailures.GuardAsync(async () =>
+        CosmosStoreFailures.GuardAsync(async token =>
         {
             using var response = await container.ReadItemStreamAsync(
-                LookupId, new PartitionKey(ShareLookup.PartitionFor(tokenHash)), cancellationToken: cancellationToken);
+                LookupId, new PartitionKey(ShareLookup.PartitionFor(tokenHash)), cancellationToken: token);
             if (response.StatusCode == HttpStatusCode.NotFound)
             {
                 return null;
             }
 
             response.EnsureSuccessStatusCode();
-            var document = (await JsonSerializer.DeserializeAsync<StoredDocument<LookupDocument>>(response.Content, RecipeJson.Options, cancellationToken))?.Value
+            var document = (await JsonSerializer.DeserializeAsync<StoredDocument<LookupDocument>>(response.Content, RecipeJson.Options, token))?.Value
                 ?? throw new InvalidDataException("Cosmos DB returned an empty share lookup.");
             return new ShareLookup(tokenHash, document.OwnerId, document.RecipeId);
-        });
+        }, _clock, cancellationToken);
 
     public Task DeleteLookupAsync(string tokenHash, CancellationToken cancellationToken) =>
-        CosmosStoreFailures.GuardAsync(async () =>
+        CosmosStoreFailures.GuardAsync(async token =>
         {
             using var response = await container.DeleteItemStreamAsync(
-                LookupId, new PartitionKey(ShareLookup.PartitionFor(tokenHash)), cancellationToken: cancellationToken);
+                LookupId, new PartitionKey(ShareLookup.PartitionFor(tokenHash)), cancellationToken: token);
             EnsureDoneOrGone(response);
-        });
+        }, _clock, cancellationToken);
 
     /// <summary>
     /// The share record's id: a hash of the recipe id, because the recipe id comes from the request's

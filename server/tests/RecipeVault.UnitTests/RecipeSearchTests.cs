@@ -6,8 +6,8 @@ using Xunit;
 namespace RecipeVault.UnitTests;
 
 /// <summary>
-/// The list's <c>q</c> follows the web app's search rules (parseSearch in
-/// src/utils/recipeFilters.ts), one test per rule, so the API and the app find the same recipes.
+/// The rules of the list's <c>q</c>, one test per rule. It reads #tags as the web app's search box
+/// does (parseSearch in src/utils/recipeFilters.ts); unlike the app, the rest is one phrase.
 /// </summary>
 public sealed class RecipeSearchTests
 {

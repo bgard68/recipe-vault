@@ -11,8 +11,8 @@ export interface RecipeFilters {
 interface ParsedSearch {
   /** Tags the recipe must all carry, lower-cased, without the '#'. */
   tags: string[];
-  /** The rest of the search, lower-cased and trimmed; matched as one phrase. */
-  text: string;
+  /** The words of the rest of the search, lower-cased; the recipe must have them all. */
+  words: string[];
 }
 
 /**
@@ -23,12 +23,11 @@ interface ParsedSearch {
 const TAG_PATTERN = /(^|\s)#(?:"([^"]*)(?:"|$)|(\S*))/g;
 
 /**
- * Splits a search into "#tag" words and free text. A word is a "#tag" when it starts with '#';
+ * Splits a search into "#tag" words and other words. A word is a "#tag" when it starts with '#';
  * a tag with spaces is quoted right after the '#': `#"gluten free"`. A quote that is never
  * closed takes the rest of the search as the tag (`#"gluten free` is the tag "gluten free").
- * A quoted tag is trimmed. A bare '#', or `#""`, names no tag and is dropped. The free text
- * keeps its own spacing, so a search without any "#" is matched exactly as it was before tags
- * were understood. Text straight after a closing quote (`#"a"b`) is free text.
+ * A quoted tag is trimmed. A bare '#', or `#""`, names no tag and is dropped. Text straight after
+ * a closing quote (`#"a"b`) is an ordinary word.
  */
 function parseSearch(search: string): ParsedSearch {
   const tags: string[] = [];
@@ -41,22 +40,23 @@ function parseSearch(search: string): ParsedSearch {
         if (tag) tags.push(tag);
         return lead;
       }
-    )
-    .trim();
-  return { tags, text };
+    );
+  // Each once: a long pasted text that repeats its words would be looked up again for every one.
+  return { tags: [...new Set(tags)], words: [...new Set(text.split(/\s+/).filter(Boolean))] };
 }
 
 /**
  * The recipes that match the filters, in the chosen order. The search matches the title,
- * description, tags and ingredient names, case-insensitively. A "#word" in the search keeps
+ * description, tags and ingredient names, case-insensitively: every word must be in one of them,
+ * also as part of a longer word; two words may be in different ones. A "#word" in the search keeps
  * only recipes with a tag equal to that word (case-insensitive, whole tag, not a prefix, so
  * "#veg" does not pull in "vegan" and "vegetarian" alike); `#"gluten free"` does the same for a
- * tag with spaces; several "#words" must all match, and any other text must match as well.
+ * tag with spaces; several "#words" must all match, and the other words must match as well.
  * Returns a new array; the input is not modified.
  */
 export function filterAndSortRecipes(recipes: Recipe[], filters: RecipeFilters): Recipe[] {
   const { search, category, favoritesOnly, sortBy } = filters;
-  const { tags: wantedTags, text: q } = parseSearch(search);
+  const { tags: wantedTags, words } = parseSearch(search);
   const list = recipes.filter((r) => {
     if (category !== 'All' && r.category !== category) return false;
     if (favoritesOnly && !r.favorite) return false;
@@ -66,13 +66,9 @@ export function filterAndSortRecipes(recipes: Recipe[], filters: RecipeFilters):
       const own = r.tags.map((t) => t.trim().toLowerCase().replace(/^#/, ''));
       if (!wantedTags.every((t) => own.includes(t))) return false;
     }
-    if (!q) return true;
-    return (
-      r.title.toLowerCase().includes(q) ||
-      r.description.toLowerCase().includes(q) ||
-      r.tags.some((t) => t.toLowerCase().includes(q)) ||
-      r.ingredients.some((i) => i.item.toLowerCase().includes(q))
-    );
+    if (words.length === 0) return true;
+    const searched = [r.title, r.description, ...r.tags, ...r.ingredients.map((i) => i.item)].map((t) => t.toLowerCase());
+    return words.every((word) => searched.some((t) => t.includes(word)));
   });
 
   return [...list].sort((a, b) => {

@@ -31,13 +31,15 @@ namespace RecipeVault.Infrastructure.Cosmos;
 /// Over a list that does not change, every recipe comes exactly once.
 /// </para>
 /// <para>
-/// A failure that is the store's state (429, 503, 408) leaves as <see cref="RecipeStoreException"/>,
+/// A failure that is the store's state (429, 503, 408, no answer in time) leaves as <see cref="RecipeStoreException"/>,
 /// as through <see cref="CosmosFailureTranslatingRecipeRepository"/>; a token Cosmos DB refuses
 /// (see <see cref="IsRefusedToken"/>) is the caller's mistake and comes back as null.
 /// </para>
 /// </summary>
-public sealed class CosmosRecipePages(Container container) : IRecipePageReader
+public sealed class CosmosRecipePages(Container container, TimeProvider? clock = null) : IRecipePageReader
 {
+    private readonly TimeProvider _clock = clock ?? TimeProvider.System;
+
     /// <summary>Smallest chunk read for a filtered page.</summary>
     public const int FilteredChunk = 50;
 
@@ -56,7 +58,7 @@ public sealed class CosmosRecipePages(Container container) : IRecipePageReader
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(limit, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(limit, MaxChunk);
-        return CosmosStoreFailures.GuardAsync(() => ReadAsync(userId, query, limit, storeToken, cancellationToken));
+        return ReadAsync(userId, query, limit, storeToken, cancellationToken);
     }
 
     private async Task<RecipePage?> ReadAsync(
@@ -83,7 +85,9 @@ public sealed class CosmosRecipePages(Container container) : IRecipePageReader
         var found = new List<VersionedRecipe>(limit);
         for (var chunkNumber = 0; chunkNumber < MaxChunksPerPage; chunkNumber++)
         {
-            if (await ReadChunkAsync(userId, position, cancellationToken) is not { } chunk)
+            // The one call to the store here, each chunk with the whole time limit to itself.
+            var from = position;
+            if (await CosmosStoreFailures.GuardAsync(token => ReadChunkAsync(userId, from, token), _clock, cancellationToken) is not { } chunk)
             {
                 return null;
             }

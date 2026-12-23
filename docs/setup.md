@@ -11,11 +11,12 @@ Everything goes into **one resource group**, the External ID tenant's resource i
 3. [First-time tenant admin](#first-time-tenant-admin)
 4. [After setup: deploy the app](#after-setup-deploy-the-app)
 5. [Shared links: settings and takedown](#shared-links-settings-and-takedown)
-6. [Troubleshooting](#troubleshooting)
-7. [Manual steps (what the scripts do)](#manual-steps-what-the-scripts-do)
-8. [Run the Cosmos DB tests](#run-the-cosmos-db-tests)
-9. [Cost](#cost)
-10. [Tear down](#tear-down)
+6. [Delete a user's sign-in account](#delete-a-users-sign-in-account)
+7. [Troubleshooting](#troubleshooting)
+8. [Manual steps (what the scripts do)](#manual-steps-what-the-scripts-do)
+9. [Run the Cosmos DB tests](#run-the-cosmos-db-tests)
+10. [Cost](#cost)
+11. [Tear down](#tear-down)
 
 ## Prerequisites
 
@@ -198,7 +199,7 @@ $app = az webapp list --resource-group $rg --query "[0].name" --output tsv
 az webapp config appsettings set --resource-group $rg --name $app --settings "Sharing__ReportEmail=<address>" --output none
 ```
 
-- **Anyone who opens a working shared link can see this address**, so use one you are willing to make public. Do not write it into a file in the repository.
+- **Anyone who opens a working shared link can see this address**, and so can every signed-in user, even while sharing is paused, so use one you are willing to make public. Do not write it into a file in the repository.
 - **To change it,** run the same command with the new address. **To turn sharing off,** clear it, or set `Sharing__Enabled` to `false`, which keeps the address. Either way the existing links stop, and they work again when sharing is back on.
 - An address that is not valid also leaves sharing off. The API still starts, and logs one warning without the address.
 - Changing an app setting restarts the API.
@@ -219,7 +220,7 @@ These API settings control sharing. As app settings on the web app, write `__` f
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `Sharing:ReportEmail` | empty | Where reports go. Empty or not valid: sharing is off |
+| `Sharing:ReportEmail` | empty | Where reports go, and where signed-in users write about their account or privacy. Empty or not valid: sharing is off, and the account window has no address to show |
 | `Sharing:Enabled` | `true` | A pause switch: `false` stops every shared link and refuses new ones. Owners can still turn a link off. Nothing stored is changed. A value that is neither `true` nor `false` also pauses sharing, with a warning in the log |
 | `Sharing:BlockedLinks` | empty | Links that were [taken down](#take-down-a-reported-link): SHA-256 hashes of 64 hex characters, separated by commas, at most 100. An entry that is anything else, or more than 100, pauses **all** sharing, with a warning in the log that does not show the value |
 | `RateLimiting:SharedPermitsPerMinute` | 30 | Shared links opened a minute from one address |
@@ -268,6 +269,17 @@ You need the whole link, which a report email contains unless the sender removed
 
 **What opens blocked links again:** removing their hashes from `Sharing__BlockedLinks`, a [deployment without the script](#shared-links-settings-and-takedown) that does not pass them on, and going back to an API build from before this setting existed.
 
+## Delete a user's sign-in account
+
+Signed-in users find the address in `Sharing__ReportEmail` in their account window, also while sharing is paused. Without a valid address the window says that there is none.
+
+1. **Check who is asking.** A sender's address can be faked, so write to the address the user signs in with, in a new email, not a reply, and wait for a yes. Also ask whether they have deleted everything in the app: deleting the account does not delete their recipes, and without it they cannot do that themselves.
+2. Sign in to the [Microsoft Entra admin center](https://entra.microsoft.com) as at least a User Administrator and, with the **Settings** icon, switch to the external tenant.
+3. Go to **Entra ID > Users**, search for that exact email address, because names can repeat, and select the user. Choose **Delete**, then **Yes**.
+4. The account can be restored for 30 days under **Users > Deleted users**. To end that at once, select it there and choose **Delete permanently**, which cannot be undone.
+
+*From Microsoft's documentation, not tried here: [customer accounts](https://learn.microsoft.com/en-us/entra/external-id/customers/how-to-manage-customer-accounts), [deleted users](https://learn.microsoft.com/en-us/entra/fundamentals/users-restore).*
+
 ## Troubleshooting
 
 ### The sign-in window never appears
@@ -291,6 +303,10 @@ The deployment fails with this when the subscription's App Service **F1** limit 
 
 - Use a region where your subscription has F1 quota, for the **whole** resource group. A resource group's region cannot be changed, so this means a new resource group in that region (`-ResourceGroup <name> -Location <region>`), with everything in it. Do not split the app across two groups.
 - Or ask for quota in the current region at https://aka.ms/azure-quota.
+
+### The API log says "the app got no credential for the store"
+
+The API could not get a token for the database from its managed identity, and answers 503. If that goes on, check that the web app's system-assigned managed identity is still on. Turning it off and on again makes a new identity, which needs its own Cosmos DB role: run provisioning again. *Not rehearsed.*
 
 ## Manual steps (what the scripts do)
 

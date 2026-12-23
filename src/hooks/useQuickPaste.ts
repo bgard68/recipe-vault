@@ -1,6 +1,7 @@
 import { useState, type Dispatch, type SetStateAction } from 'react';
 import { ingredientRow, type IngredientRow } from '../utils/formRows';
 import { parsePastedIngredient } from '../utils/pastedAmount';
+import { withoutBullet } from '../utils/pastedText';
 
 export interface UseQuickPasteOptions {
   ingredients: IngredientRow[];
@@ -9,12 +10,23 @@ export interface UseQuickPasteOptions {
 
 export type QuickPaste = ReturnType<typeof useQuickPaste>;
 
-/** One ingredient row per line that is not blank. */
+/** '-1' and '+2': a sign right before a number may be meant, so such a line stays as it was typed. */
+const SIGNED_NUMBER = /^[-+\u2013\u2014][\d\p{No}]/u;
+
+/** The line as an ingredient: without its bullet, and without the check box in '- [ ] 1 onion'. */
+function ingredientText(line: string): string {
+  if (SIGNED_NUMBER.test(line)) return line;
+  const text = withoutBullet(line);
+  return text.startsWith('[') ? withoutBullet(text) : text;
+}
+
+/** One ingredient row per line that is not blank, or only a bullet. */
 function pastedRows(text: string): IngredientRow[] {
   return text
     .split('\n')
     // A line copied from a table has tabs, which the reader does not expect.
     .map((line) => line.replace(/\s+/g, ' ').trim())
+    .map(ingredientText)
     .filter(Boolean)
     .map((line) => ingredientRow(parsePastedIngredient(line)));
 }

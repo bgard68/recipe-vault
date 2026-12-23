@@ -13,6 +13,7 @@ import type { AuthSessionState, StorageMode } from '../types/recipe';
 import { probeUntilAvailable, type BackendProbe } from './authBackendProbe';
 import { reportError, SessionChangedError } from '../utils/errors';
 import { announceSignOut, listenForSignOut } from './authOtherTabs';
+import { endRenewal, renewInWindow } from './authRenewal';
 import { captureApiSession, getCurrentSession, setCurrentSession, updateCurrentSession } from './authSessionStore';
 import { startSignInId, storedSignInId } from './authStoredSignIn';
 import {
@@ -51,6 +52,7 @@ export function replaceMsalClientForTests(create: CreateMsalClient): () => void 
     startOverWithMsalClient(factory);
     activeAccount = null;
     setCurrentSession(null);
+    endRenewal();
   };
   use(create);
   return () => use(createRealMsalClient);
@@ -60,6 +62,7 @@ export function replaceMsalClientForTests(create: CreateMsalClient): () => void 
 export function forgetEntraSignIn(): void {
   activeAccount = null;
   setCurrentSession(null);
+  endRenewal();
   forgetStoredEntraSignIn();
 }
 
@@ -298,10 +301,16 @@ async function acquireToken(
   // Nobody wants a pop-up for an account that signed out meanwhile.
   assertStillSignedIn(isSessionCurrent);
   try {
-    return await pca.acquireTokenPopup({ account, scopes: getRequestScopes() });
+    return await renewInWindow({
+      // The override replaces a window that was given up, which MSAL goes on waiting for.
+      open: () =>
+        pca.acquireTokenPopup({ account, scopes: getRequestScopes(), overrideInteractionInProgress: true }),
+      discard: (late) => forgetUnlessSignedIn(pca, [late.account]),
+    });
   } catch (popupErr) {
-    // acquireTokenPopup throws an AuthError when the pop-up is blocked, closed or fails;
-    // the request then goes out without a token, as above. Anything else is rethrown.
+    // acquireTokenPopup throws an AuthError when the pop-up is blocked or fails, or was not finished
+    // in time; the request then goes out without a token, as above. Anything else is rethrown: the
+    // user went back, or the session ended, and the request must not be sent.
     if (!(popupErr instanceof AuthError)) throw popupErr;
     return null;
   }

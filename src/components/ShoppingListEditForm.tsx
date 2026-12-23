@@ -1,9 +1,12 @@
 import { useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import type { ShoppingItem } from '../types/kitchen';
+import type { LineNews } from '../utils/openEdits';
 import { fieldsProblem, itemText, type ItemFields } from '../utils/shoppingList';
 
 interface ShoppingListEditFormProps {
   item: ShoppingItem;
+  /** What another device did to the line meanwhile. Saving keeps it, and brings back a deleted one. */
+  news: LineNews | null;
   /** Only the fields the user changed, so a change made elsewhere to another field is kept. */
   onSave: (changes: Partial<ItemFields>) => void;
   onCancel: () => void;
@@ -13,9 +16,15 @@ const FIELDS = ['amount', 'unit', 'item'] as const;
 const LABELS = { amount: 'Amount', unit: 'Unit', item: 'Item' };
 /** Fields without a problem, to check one of the user's at a time. */
 const FINE: ItemFields = { amount: '', unit: '', item: 'x' };
+const NEWS: Record<LineNews, string> = {
+  checked: 'This item was checked off elsewhere.',
+  unchecked: 'This item was unchecked elsewhere.',
+  // Not "elsewhere": deleting all data on this device does it too.
+  deleted: 'This item was deleted. Save adds it again.',
+};
 
 /** One line's amount, unit and item. Enter saves, Escape cancels. */
-export function ShoppingListEditForm({ item, onSave, onCancel }: ShoppingListEditFormProps) {
+export function ShoppingListEditForm({ item, news, onSave, onCancel }: ShoppingListEditFormProps) {
   const [before] = useState<ItemFields>({ amount: item.amount, unit: item.unit, item: item.item });
   const [fields, setFields] = useState(before);
   const [problem, setProblem] = useState<{ field: keyof ItemFields; text: string } | null>(null);
@@ -53,6 +62,10 @@ export function ShoppingListEditForm({ item, onSave, onCancel }: ShoppingListEdi
       }}
       noValidate
     >
+      {/* Always in the form, or a screen reader may miss its text. */}
+      <p className="shopping-edit-news no-print" role="status">
+        {news && NEWS[news]}
+      </p>
       {FIELDS.map((field) => (
         <label key={field} className={`field shopping-edit-${field}`}>
           <span>{LABELS[field]}</span>

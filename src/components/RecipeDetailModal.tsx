@@ -1,8 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { useBackdropClose } from '../hooks/useBackdropClose';
 import { useBackStep } from '../hooks/useBackStep';
 import { useDialogFocus } from '../hooks/useDialogFocus';
+import { useChosenServings } from '../hooks/useCookingMemory';
+import { useScreenOn } from '../hooks/useScreenOn';
 import type { Recipe } from '../types/recipe';
+import type { CookingMemory } from '../utils/cookingMemory';
 import { DirectionsList } from './DirectionsList';
 import { IngredientChecklist } from './IngredientChecklist';
 import { RecipeDetailFooter } from './RecipeDetailFooter';
@@ -30,12 +33,14 @@ interface RecipeDetailModalProps {
   onPlan?: (recipe: Recipe, servings: number) => void;
   /** The shopping list is still loading. */
   addToListDisabled?: boolean;
+  /** Keeps the ticks and the chosen servings when the window is closed; without it they go with it. */
+  cookingMemory?: CookingMemory;
 }
 
 /**
  * The recipe view dialog. It owns the dialog itself (focus, Escape, backdrop click) and the
  * chosen servings, which both the servings scaler and the ingredient amounts use; each section
- * keeps its own ticks and confirmations.
+ * has its own ticks and confirmations.
  */
 export function RecipeDetailModal({
   recipe,
@@ -50,8 +55,10 @@ export function RecipeDetailModal({
   onAddToShoppingList,
   onPlan,
   addToListDisabled,
+  cookingMemory,
 }: RecipeDetailModalProps) {
-  const [servings, setServings] = useState(recipe.servings);
+  const [servings, setServings] = useChosenServings(recipe, cookingMemory);
+  useScreenOn();
   const panelRef = useRef<HTMLDivElement | null>(null);
   useDialogFocus(panelRef);
   const backdrop = useBackdropClose(onClose);
@@ -69,10 +76,6 @@ export function RecipeDetailModal({
     if (deleting.current) return false;
     onClose();
   });
-
-  useEffect(() => {
-    setServings(recipe.servings);
-  }, [recipe.id, recipe.servings]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -119,12 +122,14 @@ export function RecipeDetailModal({
               recipeServings={recipe.servings}
               servings={servings}
               onResetServings={() => setServings(recipe.servings)}
+              cookingMemory={cookingMemory}
             />
             <DirectionsList
               recipeId={recipe.id}
               recipeServings={recipe.servings}
               steps={recipe.steps}
               notes={recipe.notes}
+              cookingMemory={cookingMemory}
             />
           </div>
         </div>

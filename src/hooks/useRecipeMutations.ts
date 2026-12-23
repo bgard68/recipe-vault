@@ -1,4 +1,6 @@
+import { useState } from 'react';
 import { errorMessage, isAlreadyGone, isPreconditionFailed, reportError } from '../utils/errors';
+import { RecipeChanges } from '../utils/recipeChanges';
 import type { Recipe, RecipeInput } from '../types/recipe';
 import {
   CHANGED_ELSEWHERE_MESSAGE,
@@ -42,6 +44,8 @@ export function useRecipeMutations(options: UseRecipeMutationsOptions) {
   // Kept per session, as the sample recipes have the same id in every account: one person's
   // unfinished change must not disable the next person's.
   const quickUpdates = useSessionRuns(captureSession);
+  // Not React state: a refresh must see a change at once, not after a render.
+  const [changes] = useState(() => new RecipeChanges());
 
   /**
    * After a 412, shows the recipe as stored now and says so: the quick change is not re-applied
@@ -163,14 +167,22 @@ export function useRecipeMutations(options: UseRecipeMutationsOptions) {
     forgetDuplicates();
   };
 
+  // Each change of an existing recipe, from the click to its end, is known to a refresh.
+  const conflictId = save.conflict?.recipe.id;
   return {
     ...save,
+    handleSave: (input: RecipeInput, editing: Recipe | null, closeForm: () => void) =>
+      changes.during(editing?.id, () => save.handleSave(input, editing, closeForm)),
+    keepMyChanges: () => changes.during(conflictId, save.keepMyChanges),
+    loadTheirVersion: () => changes.during(conflictId, save.loadTheirVersion),
     duplicating,
     quickUpdatingIds: quickUpdates.active,
+    /** What useRefreshRecipes must leave alone. */
+    changes,
     forgetSubmissions,
-    handleToggleFavorite,
-    handleRate,
+    handleToggleFavorite: (recipe: Recipe) => changes.during(recipe.id, () => handleToggleFavorite(recipe)),
+    handleRate: (recipe: Recipe, rating: number) => changes.during(recipe.id, () => handleRate(recipe, rating)),
     handleDuplicate,
-    handleDelete,
+    handleDelete: (recipe: Recipe) => changes.during(recipe.id, () => handleDelete(recipe)),
   };
 }

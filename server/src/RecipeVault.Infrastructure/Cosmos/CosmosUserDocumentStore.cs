@@ -15,21 +15,23 @@ namespace RecipeVault.Infrastructure.Cosmos;
 /// (<see cref="StoredDocument{T}"/>). A throttled or unavailable Cosmos DB leaves here as the
 /// Application's store exception (<see cref="CosmosStoreFailures"/>).
 /// </summary>
-public sealed class CosmosUserDocumentStore(Container container) : IUserDocumentStore
+public sealed class CosmosUserDocumentStore(Container container, TimeProvider? clock = null) : IUserDocumentStore
 {
+    private readonly TimeProvider _clock = clock ?? TimeProvider.System;
+
     public Task<VersionedUserDocument<T>?> GetAsync<T>(string userId, string kind, CancellationToken cancellationToken)
         where T : class =>
-        CosmosStoreFailures.GuardAsync<VersionedUserDocument<T>?>(async () =>
-            await ReadStoredAsync<T>(userId, kind, cancellationToken) is { } stored
+        CosmosStoreFailures.GuardAsync<VersionedUserDocument<T>?>(async token =>
+            await ReadStoredAsync<T>(userId, kind, token) is { } stored
                 ? new VersionedUserDocument<T>(stored.Record.Value.Content, stored.ETag)
-                : null);
+                : null, _clock, cancellationToken);
 
     public Task<string?> TryCreateAsync<T>(string userId, string kind, T document, CancellationToken cancellationToken)
         where T : class =>
-        CosmosStoreFailures.GuardAsync<string?>(async () =>
+        CosmosStoreFailures.GuardAsync<string?>(async token =>
         {
             using var body = Serialize(new StoredDocument<UserDocumentRecord<T>>(Record(userId, kind, document)));
-            using var response = await container.CreateItemStreamAsync(body, new PartitionKey(userId), cancellationToken: cancellationToken);
+            using var response = await container.CreateItemStreamAsync(body, new PartitionKey(userId), cancellationToken: token);
             if (response.StatusCode == HttpStatusCode.Conflict)
             {
                 return null;
@@ -37,13 +39,13 @@ public sealed class CosmosUserDocumentStore(Container container) : IUserDocument
 
             response.EnsureSuccessStatusCode();
             return ETag(response);
-        });
+        }, _clock, cancellationToken);
 
     public Task<string?> TryReplaceAsync<T>(string userId, string kind, T document, string version, CancellationToken cancellationToken)
         where T : class =>
-        CosmosStoreFailures.GuardAsync<string?>(async () =>
+        CosmosStoreFailures.GuardAsync<string?>(async token =>
         {
-            if (await ReadStoredAsync<T>(userId, kind, cancellationToken) is not { } stored
+            if (await ReadStoredAsync<T>(userId, kind, token) is not { } stored
                 || !string.Equals(stored.ETag, version, StringComparison.Ordinal))
             {
                 return null;
@@ -52,7 +54,7 @@ public sealed class CosmosUserDocumentStore(Container container) : IUserDocument
             using var body = Serialize(stored.Record.WithValue(Record(userId, kind, document)));
             var options = new ItemRequestOptions { IfMatchEtag = version };
             using var response = await container.ReplaceItemStreamAsync(
-                body, UserDocumentRecord.IdFor(kind), new PartitionKey(userId), options, cancellationToken);
+                body, UserDocumentRecord.IdFor(kind), new PartitionKey(userId), options, token);
             if (response.StatusCode is HttpStatusCode.PreconditionFailed or HttpStatusCode.NotFound)
             {
                 return null;
@@ -60,18 +62,18 @@ public sealed class CosmosUserDocumentStore(Container container) : IUserDocument
 
             response.EnsureSuccessStatusCode();
             return ETag(response);
-        });
+        }, _clock, cancellationToken);
 
     public Task DeleteAsync(string userId, string kind, CancellationToken cancellationToken) =>
-        CosmosStoreFailures.GuardAsync(async () =>
+        CosmosStoreFailures.GuardAsync(async token =>
         {
             using var response = await container.DeleteItemStreamAsync(
-                UserDocumentRecord.IdFor(kind), new PartitionKey(userId), cancellationToken: cancellationToken);
+                UserDocumentRecord.IdFor(kind), new PartitionKey(userId), cancellationToken: token);
             if (response.StatusCode != HttpStatusCode.NotFound)
             {
                 response.EnsureSuccessStatusCode();
             }
-        });
+        }, _clock, cancellationToken);
 
     private async Task<(StoredDocument<UserDocumentRecord<T>> Record, string ETag)?> ReadStoredAsync<T>(
         string userId,

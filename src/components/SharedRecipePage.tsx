@@ -1,5 +1,6 @@
 import { ChefHat, Clock, ExternalLink, Image, Minus, Plus, Printer, Users } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useScreenOn } from '../hooks/useScreenOn';
 import { useSharedRecipe, type SharedRecipeState } from '../hooks/useSharedRecipe';
 import '../share.css';
 import type { SharedRecipe } from '../types/kitchen';
@@ -245,6 +246,7 @@ function ServingsStat({ servings, onChange }: { servings: number; onChange: (ser
  */
 function SharedRecipeCard({ recipe }: { recipe: SharedRecipe }) {
   const [servings, setServings] = useState(recipe.servings);
+  useScreenOn();
   const photo = safeExternalUrl(recipe.imageUrl);
   const source = safeExternalUrl(recipe.sourceUrl);
 

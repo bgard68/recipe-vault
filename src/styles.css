@@ -831,6 +831,11 @@ button {
   gap: 22px;
 }
 
+/* Save goes to this field while it holds too many tags: with room for the message under it. */
+.form-scroll input[name='tags'] {
+  scroll-margin-bottom: 72px;
+}
+
 .modal-footer {
   display: flex;
   align-items: center;
@@ -1777,6 +1782,10 @@ button {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+.security-card h3 svg {
+  flex-shrink: 0;
 }
 
 .security-card.danger-zone {

@@ -188,9 +188,22 @@
 }
 
 .shopping-edit-item,
+.shopping-edit-news,
 .shopping-edit .form-error,
 .shopping-edit-buttons {
   grid-column: 1 / -1;
+}
+
+.shopping-edit-news {
+  margin: 0;
+  color: var(--text);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+/* Out of the grid, so that it leaves no gap; hidden, a screen reader might miss its text later. */
+.shopping-edit-news:empty {
+  position: absolute;
 }
 
 .shopping-all-done {

@@ -1,10 +1,10 @@
 namespace RecipeVault.Application.Recipes;
 
 /// <summary>
-/// Filters for the recipe list. <paramref name="Search"/> is read as the web app reads its search
-/// box (<see cref="RecipeSearch"/>): <c>#tag</c> filters, and a phrase matched in the title,
-/// description, tags and ingredient items case-insensitively. A <paramref name="Category"/> of
-/// "All" means no filter.
+/// Filters for the recipe list. <paramref name="Search"/> is read by <see cref="RecipeSearch"/>:
+/// <c>#tag</c> filters, as in the web app's search box, and the rest as one phrase (the app looks for
+/// each word) matched in the title, description, tags and ingredient items case-insensitively. A
+/// <paramref name="Category"/> of "All" means no filter.
 /// </summary>
 public sealed record RecipeQuery(string? Search = null, string? Category = null, bool FavoritesOnly = false)
 {

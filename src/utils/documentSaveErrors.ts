@@ -1,11 +1,19 @@
 // What a failed save of a user's document means: whether it may be stored anyway, whether to try
 // again, and what to tell the user.
 import { mayHaveReachedEndpoint } from '../api/retryPolicy';
-import { ApiError, asksForLongWait, errorMessage, isPreconditionFailed, isSessionExpired } from './errors';
+import {
+  ApiError,
+  asksForLongWait,
+  errorMessage,
+  isPreconditionFailed,
+  isSessionExpired,
+  SignInNotRenewedError,
+} from './errors';
 import type { DocumentKind } from './kitchenSanitize';
 
-/** False only when the store certainly refused the save without storing it. */
+/** False only when the store certainly refused the save without storing it, or it was never sent. */
 export function mayHaveBeenSaved(err: unknown): boolean {
+  if (err instanceof SignInNotRenewedError) return err.mayHaveApplied;
   if (!(err instanceof ApiError)) return true;
   const { status, earlierAttemptMayHaveApplied } = err;
   return earlierAttemptMayHaveApplied || (status >= 500 && mayHaveReachedEndpoint({ status, networkError: false }));
@@ -23,10 +31,11 @@ export class IncompleteDocumentError extends Error {
  * Whether to try the same save again without being asked. After a 400 or a 413 only another
  * document can succeed, and after an IncompleteDocumentError only another version of the app. After
  * a 401 the same one can, once the sign-in is renewed, but that may need a pop-up, which a browser
- * allows only after a click: so it waits for the user.
+ * allows only after a click: so it waits for the user. So does one the user gave up instead of
+ * renewing the sign-in: trying again would ask for that window again.
  */
 export function isWorthRetrying(err: unknown): boolean {
-  if (err instanceof IncompleteDocumentError) return false;
+  if (err instanceof IncompleteDocumentError || err instanceof SignInNotRenewedError) return false;
   return !(err instanceof ApiError) || err.status >= 500 || err.status === 429 || err.status === 412;
 }
 

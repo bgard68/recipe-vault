@@ -78,6 +78,12 @@ public sealed partial class SharingOptions
     }
 
     /// <summary>
+    /// Where signed-in users write about their account or their privacy: the same address, or null
+    /// when it is empty or not valid. Pausing sharing does not take it away.
+    /// </summary>
+    public string? ContactEmail => HasValidReportEmail ? ReportEmail : null;
+
+    /// <summary>
     /// What is wrong with the settings, to log at start: the setting's name and never its value,
     /// which may be someone's address. An empty address is not a mistake; it is how sharing is off.
     /// </summary>

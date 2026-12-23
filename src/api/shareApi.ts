@@ -2,7 +2,7 @@
 // (no sign-in). This module must not import MSAL, or authEntra.ts, which does: the shared page
 // loads it. The owner's token source is passed in instead (see useShareLink.ts).
 import type { SharedRecipe } from '../types/kitchen';
-import { ApiError, isDomException } from '../utils/errors';
+import { ApiError, isDomException, SignInNotRenewedError } from '../utils/errors';
 import { RECIPE_LIMITS } from '../utils/pastedLimits';
 import { isReportAddress, isShareToken } from '../utils/shareLink';
 import { API_BASE_URL } from './apiBaseUrl';
@@ -238,13 +238,15 @@ export function toSharedRecipe(value: unknown): SharedRecipe | null {
 }
 
 /**
- * The API refused the request before doing anything, so what was true before still is. Not when the
+ * The API refused the request before doing anything, or the user went back before it was sent (see
+ * SignInNotRenewedError), so what was true before still is. Not when the
  * retry policy had sent it before: that attempt may have done some of its work, even one answered
  * 429, because the store can throttle these requests after a link has ended (see shouldRetry). That
  * is why this asks `retried` and not `earlierAttemptMayHaveApplied`, which leaves a 429 out. The
  * resend after a 401 does not count as `retried`: a 401 did nothing.
  */
 export function wasRefused(err: unknown): boolean {
+  if (err instanceof SignInNotRenewedError) return !err.mayHaveApplied;
   return err instanceof ApiError && [400, 401, 403].includes(err.status) && !err.retried;
 }
 

@@ -121,6 +121,24 @@ export class SessionChangedError extends Error {
 }
 
 /**
+ * Thrown instead of sending a request, or sending it again, when the user went back instead of
+ * renewing the sign-in it needs. The session goes on. mayHaveApplied: as for SessionChangedError.
+ */
+export class SignInNotRenewedError extends Error {
+  readonly mayHaveApplied: boolean;
+
+  constructor(mayHaveApplied: boolean) {
+    super(
+      mayHaveApplied
+        ? 'Your sign-in was not renewed before this finished, but some or all of it may already have been done. Check before trying again.'
+        : 'Your sign-in was not renewed, so this did not finish. Try again when you are ready.'
+    );
+    this.name = 'SignInNotRenewedError';
+    this.mayHaveApplied = mayHaveApplied;
+  }
+}
+
+/**
  * True only when the API refused the request because the sign-in is no longer valid (401). Any
  * other failure (a 500, a timeout, the network) says nothing about the session, so it must not
  * sign the user out.
@@ -158,11 +176,33 @@ export const STILL_SAVING_RETRY_MESSAGE =
   "Still saving - wait a moment, then press Save again. It won't create a duplicate.";
 
 /**
+ * Shown in the recipe form when the user went back instead of renewing the sign-in. Says nothing about
+ * an earlier press of Save, which may have been saved although its answer was lost.
+ */
+export const NOT_RENEWED_IN_FORM_MESSAGE =
+  'Your sign-in was not renewed, so nothing was saved this time. What you typed is still here. Save it when you are ready.';
+
+/** The same for an edit that may have been saved. Saving again repeats it on the same recipe. */
+export const EDIT_NOT_RENEWED_MAY_BE_SAVED_MESSAGE =
+  'Your sign-in was not renewed, so this recipe may or may not be saved. What you typed is still here. Press Save again when you are ready.';
+
+/**
+ * The same for a new recipe. Only an unchanged one keeps its key (keyForSubmission): with its text
+ * changed, Save sends a new key and could save a second recipe.
+ */
+export const NEW_NOT_RENEWED_MAY_BE_SAVED_MESSAGE =
+  'Your sign-in was not renewed, so this recipe may or may not be saved. What you typed is still here. Save it again without changes: that cannot make a second copy.';
+
+/**
  * The message the recipe form shows when saving fails. A 409 means "still saving" only for a
  * new recipe (a keyed POST); for an update it is an edit conflict and keeps its own message.
  */
 export function formSaveErrorMessage(err: unknown, creating: boolean): string {
   if (creating && isKeyedSaveStillRunning(err)) return STILL_SAVING_RETRY_MESSAGE;
+  if (err instanceof SignInNotRenewedError) {
+    if (!err.mayHaveApplied) return NOT_RENEWED_IN_FORM_MESSAGE;
+    return creating ? NEW_NOT_RENEWED_MAY_BE_SAVED_MESSAGE : EDIT_NOT_RENEWED_MAY_BE_SAVED_MESSAGE;
+  }
   return errorMessage(err, 'Could not save recipe.');
 }
 

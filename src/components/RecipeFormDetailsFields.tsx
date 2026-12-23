@@ -8,6 +8,7 @@ import {
 import type { LinkErrors, LinkField } from '../hooks/useLinkErrors';
 import type { RecipeFormDetails, SetRecipeFormField } from '../hooks/useRecipeFormState';
 import { RecipeLinkField } from './RecipeLinkField';
+import { RecipeTagsField } from './RecipeTagsField';
 
 interface RecipeFormDetailsFieldsProps {
   details: RecipeFormDetails;
@@ -141,16 +142,7 @@ export function RecipeFormDetailsFields({
           </div>
         </div>
 
-        <label className="field span-2">
-          <span>Tags (comma-separated)</span>
-          <input
-            name="tags"
-            type="text"
-            value={details.tagsInput}
-            onChange={(e) => setField('tagsInput', e.target.value)}
-            placeholder="weeknight, vegetarian, one-pan"
-          />
-        </label>
+        <RecipeTagsField value={details.tagsInput} onChange={(value) => setField('tagsInput', value)} />
 
         <RecipeLinkField
           name="imageUrl"

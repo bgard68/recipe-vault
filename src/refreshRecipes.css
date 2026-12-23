@@ -1,0 +1,36 @@
+/* The Refresh button in the row of the recipe count (RefreshRecipes.tsx). */
+.hero-counts {
+  display: grid;
+  /* The empty third column takes what a long failure text below needs, not the button's place. */
+  grid-template-columns: auto auto 1fr;
+  align-items: center;
+  gap: 6px 12px;
+  margin-top: 6px;
+}
+
+.hero-counts .hero-subtitle {
+  margin: 0;
+}
+
+.refresh-recipes {
+  white-space: nowrap;
+}
+
+.refresh-recipes[aria-disabled='true'] {
+  cursor: default;
+}
+
+.refresh-failure {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+@media (max-width: 720px) {
+  /* The button is finger-sized here. It may use the space around it, so the recipes stay high up. */
+  .hero-counts {
+    margin-top: 0;
+  }
+  .hero-counts .refresh-recipes {
+    margin-bottom: -4px;
+  }
+}

@@ -1,30 +1,35 @@
-import { ChefHat } from 'lucide-react';
 import { useState } from 'react';
 import { AppFooter } from './components/AppFooter';
 import { AppHeader } from './components/AppHeader';
 import { AuthScreen } from './components/AuthScreen';
 import { DeleteAllDataDialog } from './components/DeleteAllDataDialog';
 import { DemoAccountDialog } from './components/DemoAccountDialog';
+import { ImportRepeatsDialog } from './components/ImportRepeatsDialog';
 import { MealPlanView } from './components/MealPlanView';
 import { PlanRecipeDialog } from './components/PlanRecipeDialog';
 import { RecipeDetailModal } from './components/RecipeDetailModal';
 import { RecipeFormModal } from './components/RecipeFormModal';
 import { RecipeGrid } from './components/RecipeGrid';
 import { RecipeToolbar } from './components/RecipeToolbar';
+import { RenewSignInDialog } from './components/RenewSignInDialog';
 import { RestoreSamplesDialog } from './components/RestoreSamplesModal';
 import { SaveConflictDialog } from './components/SaveConflictDialog';
 import { SecurityModal } from './components/SecurityModal';
+import { SessionCheck } from './components/SessionCheck';
 import { ShareRecipeDialog } from './components/ShareRecipeDialog';
 import { ShoppingListView } from './components/ShoppingListView';
 import { useAppView } from './hooks/useAppView';
+import { useCookingMemory } from './hooks/useCookingMemory';
 import { useDeleteAllData } from './hooks/useDeleteAllData';
 import { useImportExport } from './hooks/useImportExport';
+import { useImportRepeats } from './hooks/useImportRepeats';
 import { useKitchen } from './hooks/useKitchen';
 import { useMissingRecipes } from './hooks/useMissingRecipes';
 import { useRecipeFilters } from './hooks/useRecipeFilters';
 import { useRecipeForm } from './hooks/useRecipeForm';
 import { useRecipeMutations } from './hooks/useRecipeMutations';
 import { useRecipes } from './hooks/useRecipes';
+import { useRefreshRecipes } from './hooks/useRefreshRecipes';
 import { useRestoreSamples } from './hooks/useRestoreSamples';
 import { useSession } from './hooks/useSession';
 import { useSessionEnd } from './hooks/useSessionEnd';
@@ -41,6 +46,7 @@ export function App() {
   const { authReady, session, storageMode, captureSession } = auth;
   const recipeList = useRecipes(auth);
   const { recipes, setRecipes, versions, loading, loadError, fetchUserRecipes, clearRecipes, cancelLoad } = recipeList;
+  const cookingMemory = useCookingMemory(session?.userId);
   const filters = useRecipeFilters(recipes);
   const { view, viewName, mainRef, changeView, resetView } = useAppView();
   const recipesReady = !loading && loadError === null;
@@ -73,9 +79,12 @@ export function App() {
 
   const recipeContext = { storageMode, captureSession, notify: showToast, setRecipes, setSelectedRecipe, versions };
   const mutations = useRecipeMutations({ ...recipeContext, recipes, selectedRecipe, onCreated: showCreated });
+  const refresh = useRefreshRecipes({ ...recipeContext, ...recipeList, selectedRecipe, changes: mutations.changes });
   const restore = useRestoreSamples(recipeContext);
+  const importRepeats = useImportRepeats();
   const importExport = useImportExport({
     recipes,
+    askAboutRepeats: importRepeats.ask,
     storageMode,
     captureSession,
     notify: showToast,
@@ -132,22 +141,7 @@ export function App() {
   /** Also leaves the demo: both end on the sign-in screen. useSessionEnd above cleans up. */
   const handleSignOut = () => kitchen.signOutWhenSaved(auth.endSession);
 
-  if (!authReady) {
-    return (
-      <div className="auth-page">
-        <div className="empty-state">
-          <ChefHat size={38} />
-          <p>Checking session...</p>
-          {auth.slowStart && (
-            <p role="status">
-              Waking up the recipe service. After a quiet spell this can take up to a minute and a
-              half.
-            </p>
-          )}
-        </div>
-      </div>
-    );
-  }
+  if (!authReady) return <SessionCheck slowStart={auth.slowStart} />;
 
   if (!session) {
     return (
@@ -189,6 +183,7 @@ export function App() {
               displayName={session.displayName}
               recipeCount={recipes.length}
               countsKnown={recipesReady}
+              refresh={refresh}
               favoriteCount={filters.favoriteCount}
               search={filters.search}
               onSearchChange={filters.setSearch}
@@ -232,6 +227,7 @@ export function App() {
       {selectedRecipe && (
         <RecipeDetailModal
           recipe={selectedRecipe}
+          cookingMemory={cookingMemory}
           editDisabled={mutations.quickUpdatingIds.has(selectedRecipe.id)}
           onClose={() => setSelectedRecipe(null)}
           onEdit={(r) => {
@@ -302,8 +298,11 @@ export function App() {
         />
       )}
 
+      <ImportRepeatsDialog repeats={importRepeats} />
       <RestoreSamplesDialog restore={restore} isDemo={auth.isDemo} />
       <DeleteAllDataDialog state={deleteAll} isDemo={auth.isDemo} />
+      {/* The last window, so that it is on top of all others: each of them can be waiting for it. */}
+      <RenewSignInDialog />
 
       {/* Always in the page, or a screen reader may miss its text. */}
       <div className="toast no-print" role="status">

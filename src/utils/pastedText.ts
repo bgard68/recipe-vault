@@ -213,6 +213,13 @@ export function cleanMarkupLines(raw: string): string[] {
   return splitLines(toPlainText(raw.replace(LINE_BREAKS, ' ').replace(/\n/g, ' ')));
 }
 
+const BULLET = /^(?:[-*+\u2022\u2023\u25E6\u25AA\u25CF\u25CB\u25A2\u25A1\u2610\u2611\u2713\u2714\u00B7\u2013\u2014]|\[[ x]?\]) ?/i;
+
+/** The line without the bullet, dash or check box a list puts in front of it. */
+export function withoutBullet(line: string): string {
+  return line.replace(BULLET, '');
+}
+
 /** At most `max` code units, never ending in half a character. */
 export function shorten(text: string, max: number): string {
   if (text.length <= max) return text;

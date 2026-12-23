@@ -1,4 +1,5 @@
-/* The sign-in screen: the Microsoft sign-in (EntraSignIn) and what the app does (AuthScreen). */
+/* The sign-in screen: the Microsoft sign-in (EntraSignIn) and what the app does (AuthScreen). Also the
+   button of the window that renews the sign-in (RenewSignInDialog). */
 .sign-in-status,
 .sign-in-note {
   text-align: center;
@@ -9,7 +10,8 @@
   margin-top: -14px;
 }
 
-.auth-form .btn[aria-disabled='true'] {
+.auth-form .btn[aria-disabled='true'],
+.modal-footer .btn[aria-disabled='true'] {
   opacity: 0.6;
   cursor: not-allowed;
 }

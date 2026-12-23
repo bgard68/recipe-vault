@@ -12,6 +12,7 @@ import { useBackStep } from '../hooks/useBackStep';
 import { useDialogFocus } from '../hooks/useDialogFocus';
 import type { AuthSessionState } from '../types/recipe';
 import { errorMessage as messageOf, reportError } from '../utils/errors';
+import { AccountContact } from './AccountContact';
 import { SignInTimeLeft } from './SignInTimeLeft';
 import { StopAllSharing } from './StopAllSharing';
 
@@ -224,6 +225,9 @@ export function SecurityModal({
               </button>
             </div>
           </section>
+
+          {/* Only a Microsoft sign-in has an account that somebody else has to delete. */}
+          {isEntra && <AccountContact />}
         </div>
       </div>
     </div>

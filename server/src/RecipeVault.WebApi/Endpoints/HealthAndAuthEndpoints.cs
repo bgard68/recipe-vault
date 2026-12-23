@@ -50,8 +50,15 @@ internal static class HealthAndAuthEndpoints
         })).AllowAnonymous();
 
         // Sign-in required (the fallback policy): anonymous callers get the 401 before this runs.
-        app.MapGet("/api/auth/me", (HttpContext context, RecipeService recipes) =>
-            Results.Json(new { storage = recipes.StorageBackend, user = ClientUser.SignedIn(context.User) }));
+        // contactEmail is left out when there is no valid address. It is given only here and with a
+        // shared recipe, never to a caller who has neither a sign-in nor a working link.
+        app.MapGet("/api/auth/me", (HttpContext context, RecipeService recipes, IOptionsMonitor<SharingOptions> sharing) =>
+            Results.Json(new
+            {
+                storage = recipes.StorageBackend,
+                user = ClientUser.SignedIn(context.User),
+                contactEmail = sharing.CurrentValue.ContactEmail,
+            }));
 
         return app;
     }

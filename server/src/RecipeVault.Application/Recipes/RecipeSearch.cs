@@ -4,9 +4,9 @@ using RecipeVault.Domain.Recipes;
 namespace RecipeVault.Application.Recipes;
 
 /// <summary>
-/// The list's search (<c>GET /api/recipes?q=</c>), read by the same rules as the web app's search
-/// box (<c>parseSearch</c> in <c>src/utils/recipeFilters.ts</c>), so the API and the app agree on
-/// what a search finds:
+/// The list's search (<c>GET /api/recipes?q=</c>). It reads <c>#tag</c> as the web app's search box
+/// does (<c>parseSearch</c> in <c>src/utils/recipeFilters.ts</c>). Unlike the app, which looks for
+/// each word, it takes the rest as one phrase:
 /// <list type="bullet">
 /// <item><c>#word</c> at the start or after whitespace is a tag filter: the recipe must have a tag
 /// equal to <c>word</c>, case-insensitively and whole (<c>#veg</c> does not match <c>vegan</c>).

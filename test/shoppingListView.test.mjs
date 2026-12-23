@@ -533,3 +533,125 @@ test('the clear dialog closes when the list is emptied elsewhere, and does not c
   assert.ok(screen.queryByRole('alertdialog') === null, 'it was not asked for again');
   assert.deepEqual(changes, []);
 });
+
+const amountField = () => screen.getByLabelText('Amount');
+const news = () => document.querySelector('.shopping-edit [role="status"]').textContent;
+const setAll = (checked, ...ids) => elsewhere((items) => items.map((item) => (ids.includes(item.id) ? { ...item, checked } : item)));
+
+/** Opens the form, types an amount and leaves focus in it, as somebody who is still typing. */
+function startTyping(name, amount) {
+  press(button(`Edit ${name}`));
+  act(() => amountField().focus());
+  type(amountField(), amount);
+}
+
+test('an item checked off elsewhere keeps the edit being typed, and saving it keeps the check', () => {
+  show([BEEF, SALT]);
+  startTyping('2 lb beef', '3');
+  const field = amountField();
+  setAll(true, 'beef');
+  assert.ok(amountField() === field && document.activeElement === field, 'the same field, still with the focus');
+  assert.equal(field.value, '3');
+  assert.equal(news(), 'This item was checked off elsewhere.');
+  assert.match(document.querySelector('.hero-subtitle').textContent, /^1 to buy, 1 done$/);
+  assert.deepEqual(shownRows(), ['salt'], 'not in Done as well');
+  save();
+  assert.deepEqual(current.items[0], { ...BEEF, amount: '3', checked: true });
+  assert.deepEqual(shownRows(), ['salt', '3 lb beef']);
+  assert.equal(said(), '3 lb beef saved');
+  assert.ok(document.activeElement === box('salt'), 'the line went to Done, so focus goes on');
+});
+
+test('an item unchecked elsewhere keeps the edit too', () => {
+  show([SALT, MILK]);
+  startTyping('milk', '1');
+  setAll(false, 'milk');
+  assert.equal(news(), 'This item was unchecked elsewhere.');
+  assert.deepEqual([amountField().value, document.activeElement === amountField()], ['1', true]);
+  save();
+  assert.deepEqual(current.items[1], { ...MILK, amount: '1', checked: false });
+});
+
+test('cancelling after that leaves the item as it is elsewhere, and focus on the page', () => {
+  show([BEEF, SALT]);
+  startTyping('2 lb beef', '3');
+  setAll(true, 'beef');
+  fireEvent.click(button('Cancel'));
+  assert.deepEqual(changes, []);
+  assert.deepEqual(shownRows(), ['salt', '2 lb beef']);
+  assert.ok(document.activeElement === box('salt'), 'focus goes on');
+});
+
+test('a row of several lines: a new total is done only when all of it was checked off', () => {
+  const eggs = [line('a', { amount: '2', item: 'eggs' }), line('b', { amount: '1', item: 'egg' })];
+  for (const [ids, checked] of [[['a', 'b'], true], [['a'], false], [['b'], false]]) {
+    show(eggs);
+    startTyping('3 eggs', '5');
+    setAll(true, ...ids);
+    assert.equal(amountField().value, '5');
+    save();
+    assert.deepEqual(current.items, [{ ...eggs[0], amount: '5', checked }], ids.join());
+    cleanup();
+  }
+});
+
+test('an edit is kept when its line would join one before it, or its first line is deleted', () => {
+  const [done, eggs] = [line('a', { amount: '2', item: 'eggs', checked: true }), line('b', { amount: '1', item: 'eggs' })];
+  show([done, eggs]);
+  startTyping('1 eggs', '6');
+  setAll(false, 'a');
+  assert.deepEqual([amountField().value, news()], ['6', '']);
+  assert.deepEqual(shownRows(), ['2 eggs'], 'the other line is still there to check off');
+  save();
+  assert.deepEqual(current.items.map(({ amount }) => amount), ['2', '6']);
+  cleanup();
+
+  show([{ ...done, checked: false }, eggs, SALT]);
+  startTyping('3 eggs', '6');
+  elsewhere((items) => items.slice(1));
+  assert.equal(amountField().value, '6');
+  save();
+  assert.deepEqual(current.items, [{ ...eggs, amount: '6' }, SALT]);
+});
+
+test('an item deleted elsewhere keeps the edit, and Save adds it again', () => {
+  show([BEEF]);
+  startTyping('2 lb beef', '3');
+  elsewhere(() => []);
+  assert.deepEqual([amountField().value, document.activeElement === amountField()], ['3', true]);
+  assert.equal(news(), 'This item was deleted. Save adds it again.');
+  assert.ok(screen.queryByText('Nothing to buy') === null, 'not while it is being edited');
+  save();
+  const [{ id, ...added }, ...others] = current.items;
+  assert.deepEqual([{ id: 'beef', ...added }, others], [{ ...BEEF, amount: '3' }, []]);
+  assert.notEqual(id, 'beef');
+  assert.equal(said(), '3 lb beef added');
+
+  // Also with nothing changed: that is what the form says Save does.
+  press(button('Edit 3 lb beef'));
+  elsewhere(() => []);
+  save();
+  assert.deepEqual(names(), ['beef']);
+});
+
+test('two forms are open at a time, each in its place', () => {
+  show([BEEF, SALT, EGGS]);
+  press(button('Edit salt'));
+  press(button('Edit 2 lb beef'));
+  setAll(true, 'beef', 'salt');
+  elsewhere((items) => [...items].reverse());
+  const forms = screen.getAllByRole('form').map((form) => form.getAttribute('aria-label'));
+  assert.deepEqual(forms, ['Edit salt', 'Edit 2 lb beef'], 'in the order of the list');
+  assert.deepEqual(shownRows(), ['6 eggs']);
+});
+
+test('clearing the items closes the forms that are open on them', () => {
+  show([SALT, MILK]);
+  press(button('Edit milk'));
+  fireEvent.click(button('Clear done'));
+  assert.deepEqual([names(), screen.queryAllByRole('form').length], [['salt'], 0]);
+  press(button('Edit salt'));
+  fireEvent.click(button('Clear all'));
+  fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Clear all' }));
+  assert.ok(screen.getByText('Nothing to buy'));
+});

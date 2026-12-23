@@ -99,11 +99,14 @@ internal sealed class StartupStoreCheck(
             {
                 // The slow attempts can go on for a whole outage, so they are logged below the
                 // shipped log level: the error above and the answer that ends it tell the story.
+                // Types only: a message can hold addresses or ids. The cause is what tells a
+                // timeout from a refused connection, both of which are a RecipeStoreException.
                 logger.Log(
                     attempt < quickAttempts ? LogLevel.Information : LogLevel.Debug,
-                    "Start-up store check: attempt {Attempt} failed ({ErrorType}); trying again",
+                    "Start-up store check: attempt {Attempt} failed ({ErrorType}, cause {Cause}); trying again",
                     attempt,
-                    error.GetType().Name);
+                    error.GetType().Name,
+                    error.InnerException?.GetType().Name);
             }
 
             await Task.Delay(

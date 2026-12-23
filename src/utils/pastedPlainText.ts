@@ -4,7 +4,7 @@ import { fitsWaiting, isClearInSteps, mayWait, named, nameOf, readLabelled, setV
 import { PASTE_LIMITS, RECIPE_LIMITS } from './pastedLimits';
 import { emptyParts, isGroupHeading, isIngredientGroup, type PastedParts } from './pastedParts';
 import { endWithoutSignOff, isExclaimedTitle, isGreeting, isShortTitle, mayBeGreeting } from './pastedSurroundings';
-import { cleanLines } from './pastedText';
+import { cleanLines, withoutBullet } from './pastedText';
 
 // Reads a recipe from text copied off a page, one line at a time, by its headings and labels.
 
@@ -41,7 +41,6 @@ function readHeading(line: string): { section: Section; name: string; rest: stri
   return inline ? { section: inline, name, rest: line.slice(colon + 1).replace(/^[*_ ]+/, '') } : null;
 }
 
-const BULLET = /^(?:[-*+\u2022\u2023\u25E6\u25AA\u25CF\u25CB\u25A2\u25A1\u2610\u2611\u2713\u2714\u00B7\u2013\u2014]|\[[ x]?\]) ?/i;
 const STEP_NUMBER = /^(?:(?:step )?\d{1,3}[.):](?= |$)|step \d{1,3}$|\d{1,3}$) ?/i;
 
 /** A step's usual first words, to notice one among text that is being left out. */
@@ -52,7 +51,7 @@ const OTHER_COUNTS =
   /\b(?:kcal|cal|calories|kj|mg|mcg|fat|saturates|carb\w*|protein|fibre|fiber|sodium|cholesterol|stars?|votes?|ratings?|likes?|ago)\b|\d ?g (?:of )?(?:sugars?|salt)\b/i;
 
 function looksLikeRecipe(line: string): boolean {
-  const text = line.replace(BULLET, '');
+  const text = withoutBullet(line);
   if (/^(?:step )?\d{1,3}[.):] /i.test(text) || STEP_WORDS.test(text)) return true;
   return !OTHER_COUNTS.test(text) && parsePastedIngredient(text).amount !== '';
 }
@@ -187,16 +186,16 @@ class PlainTextReader {
     const { parts } = this;
     switch (this.section) {
       case 'ingredients': {
-        const text = line.replace(BULLET, '').replace(/^\d{1,3}[.)] /, '');
+        const text = withoutBullet(line).replace(/^\d{1,3}[.)] /, '');
         if (isIngredientGroup(text)) parts.groupHeadings++;
         else if (text && parts.ingredients.length <= RECIPE_LIMITS.MaxIngredients) parts.ingredients.push(text);
         return;
       }
       case 'steps':
-        this.addStep(line.replace(BULLET, ''));
+        this.addStep(withoutBullet(line));
         return;
       case 'notes': {
-        const text = line.replace(BULLET, '');
+        const text = withoutBullet(line);
         if (text) parts.notes.push(text);
         return;
       }

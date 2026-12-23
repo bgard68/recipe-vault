@@ -49,7 +49,12 @@ internal sealed class StoreOutageWatch(
                 return error;
             }
 
-            logger.LogInformation("Store check: attempt {Attempt} failed ({ErrorType}); trying again", attempt + 1, error.GetType().Name);
+            // Types only, as in StartupStoreCheck.
+            logger.LogInformation(
+                "Store check: attempt {Attempt} failed ({ErrorType}, cause {Cause}); trying again",
+                attempt + 1,
+                error.GetType().Name,
+                error.InnerException?.GetType().Name);
             await Task.Delay(schedule.RetryDelays[attempt], stoppingToken);
         }
     }
