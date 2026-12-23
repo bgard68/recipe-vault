@@ -5,6 +5,9 @@ Azure Cosmos DB, all on free tiers, with a **zero-secret, keyless architecture**
 API keys, connection strings or tokens stored in plaintext in docs, `.env`, `appsettings*.json`,
 Bicep templates or app settings.
 
+**[Try it live](https://yellow-flower-0913ee710.4.azurestaticapps.net/?demo)**: the demo needs no account and
+keeps its recipes only in your browser.
+
 [![CI](https://github.com/bgard68/recipe-vault/actions/workflows/ci.yml/badge.svg)](https://github.com/bgard68/recipe-vault/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/bgard68/recipe-vault/actions/workflows/codeql.yml/badge.svg)](https://github.com/bgard68/recipe-vault/actions/workflows/codeql.yml)
 
