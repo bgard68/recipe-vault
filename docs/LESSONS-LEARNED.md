@@ -837,12 +837,24 @@ in `14ef2f6`, the commit that added entries 52 to 56, but was not written down t
   unread then, so the test still shows that a list counts before it is finished.
 - **Prevention:** the cause was shown by holding one write back, not by running the test until it failed.
 
+### 66. A new test brought the emulator crash back
+
+- **Symptom:** the blocking Cosmos DB check failed on `8ba219f`, and so did its automatic retry, so nothing was
+  deployed. A rerun passed.
+- **Root cause:** a test added in `14ef2f6` saved a recipe of 1 MB. The emulator dropped the connection at that
+  save in the first try. In the second it exited at that moment, and the 69 tests after it failed too. The same
+  fault had already moved two other tests with large saves out of the blocking check.
+- **Fix:** the test saves 50 KB. It is about fields that an older version does not know counting towards the
+  size, and the app measures a recipe before it sends anything, so it never needed 1 MB. With either size check
+  broken on purpose, the test still fails.
+- **Prevention:** `CosmosStoredShapeTests` refuses to send the emulator a document of more than 60 KB.
+
 ## What caught what
 
 | Gate | Caught |
 | --- | --- |
 | CodeQL | 4 |
-| CI failures and kept logs | 16, 18, 21, 22, 64 |
+| CI failures and kept logs | 16, 18, 21, 22, 64, 66 |
 | Manual 20-run soak | 19 |
 | Local runs | 17, 20, 33, 65 |
 | Dependabot | 23 |

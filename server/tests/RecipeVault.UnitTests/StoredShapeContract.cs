@@ -191,14 +191,17 @@ public abstract class StoredShapeContract
     {
         var user = NewUser("size");
         var large = NewerRecipe(user, "r-1");
-        large[Extra] = new string('n', 1_000_000);
+        // Not larger: a save of 1 MB sometimes crashes the Cosmos DB emulator. The notes below are
+        // refused before anything is sent.
+        large[Extra] = new string('n', 50_000);
         await PutRecipeAsync(large);
 
-        Assert.True(await Recipes.HoldsMoreThanAsync(user, 1_000_000, new HashSet<string>(), None));
-        Assert.False(await Recipes.HoldsMoreThanAsync(user, 1_010_000, new HashSet<string>(), None));
+        Assert.True(await Recipes.HoldsMoreThanAsync(user, 50_000, new HashSet<string>(), None));
+        Assert.False(await Recipes.HoldsMoreThanAsync(user, 60_000, new HashSet<string>(), None));
 
+        // They fit without the unknown field, and not with it.
         var read = (await Recipes.GetForUpdateAsync(user, "r-1", None))!;
-        var notes = new string('n', RecipeBatchLimitBytes - 900_000);
+        var notes = new string('n', RecipeBatchLimitBytes - 25_000);
         await Assert.ThrowsAnyAsync<InvalidOperationException>(
             () => Recipes.ReplaceAsync(read.Recipe with { Notes = notes }, read.Version, None));
         Assert.Equal(string.Empty, (string)(await StoredRecipeAsync(user, "r-1"))["notes"]!);

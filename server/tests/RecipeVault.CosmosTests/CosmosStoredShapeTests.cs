@@ -42,9 +42,16 @@ public sealed class CosmosStoredShapeTests(CosmosEmulatorFixture fixture) : Stor
         await PutAsync(CosmosDocuments.ShareLookup(share, withoutInLookup));
     }
 
+    /// <summary>
+    /// Most bytes a document of these tests may have: a save of 1 MB sometimes crashes the emulator,
+    /// and every test after it then fails too (see <see cref="EmulatorLargeBatch"/>).
+    /// </summary>
+    private const int MaxDocumentBytes = 60_000;
+
     private async Task PutAsync(JsonObject document)
     {
         using var body = new MemoryStream(Encoding.UTF8.GetBytes(document.ToJsonString()));
+        Assert.InRange(body.Length, 1, MaxDocumentBytes);
         using var response = await fixture.Container.UpsertItemStreamAsync(body, new PartitionKey((string)document["userId"]!));
         response.EnsureSuccessStatusCode();
     }
