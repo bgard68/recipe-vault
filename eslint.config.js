@@ -26,7 +26,7 @@ export default tseslint.config(
     ],
   },
   {
-    files: ['src/**/*.{ts,tsx}', ...E2E_TS, 'e2e/**/*.mjs'],
+    files: ['src/**/*.{ts,tsx}', ...E2E_TS, 'e2e/**/*.mjs', 'test/support/**/*.ts'],
     languageOptions: {
       parser: tseslint.parser,
     },

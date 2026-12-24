@@ -2,7 +2,7 @@
 // preview does.
 import './support/dom.mjs';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { afterEach, beforeEach, test } from 'node:test';
 import { cleanup, render } from '@testing-library/react';
 import { createElement as h } from 'react';
@@ -12,6 +12,7 @@ import { sanitizeRecipe } from '../src/api/recipeSanitize.ts';
 import { localDeleteRecipe, localLoadRecipes, localRestoreSampleRecipes } from '../src/api/recipesLocal.ts';
 import { RecipeCard } from '../src/components/RecipeCard.tsx';
 import { DEMO_RECIPES } from '../src/data/demoRecipes.ts';
+import { SAMPLE_PHOTOS } from '../src/data/samplePhotos.ts';
 import { INITIAL_RECIPES } from '../src/data/seedRecipes.ts';
 
 const OF_ACCOUNTS = JSON.parse(
@@ -26,6 +27,9 @@ const DEMO_ONLY = [
   'seed-cheesy-chicken-chili',
   'seed-bean-cheese-dip',
   'seed-mexican-chili',
+  'seed-neiman-marcus-casserole',
+  'seed-lizs-baked-spaghetti',
+  'seed-aunt-suzis-meat-loaf',
 ];
 
 /** What a picture file of each type starts with, and where. */
@@ -93,19 +97,23 @@ test('they are recipes as the app would save them, with nothing cut off or left 
   assert.equal(made, 0);
 });
 
-test('each shows a photo of its own, which is in the project', () => {
+function photoOnCard(recipe) {
   const noop = () => undefined;
-  const photos = DEMO_RECIPES.map((recipe) => {
-    render(h(RecipeCard, { recipe, onOpen: noop, onToggleFavorite: noop }));
-    const address = document.querySelector('img')?.getAttribute('src');
-    cleanup();
-    return address;
-  });
+  render(h(RecipeCard, { recipe, onOpen: noop, onToggleFavorite: noop }));
+  const address = document.querySelector('img')?.getAttribute('src');
+  cleanup();
+  return address;
+}
+
+test('a photo is optional; each there is belongs to one recipe, and is in the project', () => {
+  const photos = DEMO_RECIPES.map(photoOnCard).filter((photo) => photo !== undefined);
+  assert.deepEqual(photos.toSorted(), Object.values(SAMPLE_PHOTOS).toSorted());
   const folder = new URL('../src/assets/sampleRecipes/', import.meta.url).href;
+  assert.deepEqual(photos.map((photo) => photo.slice(folder.length)).toSorted(), readdirSync(new URL(folder)).toSorted());
   for (const photo of photos) {
     assert.ok(photo?.startsWith(folder), photo);
     const [start, signature] = SIGNATURES[photo.split('.').pop()];
     assert.equal(readFileSync(new URL(photo)).toString('latin1', start, start + signature.length), signature, photo);
   }
-  assert.equal(new Set(photos).size, OF_ACCOUNTS.length + DEMO_ONLY.length);
+  assert.equal(new Set(photos).size, photos.length);
 });
