@@ -26,4 +26,6 @@ export const SAMPLE_PHOTOS: Readonly<Record<string, string>> = {
   'seed-cheesy-chicken-chili': new URL('../assets/sampleRecipes/cheesy-chicken-chili.jpg', import.meta.url).href,
   'seed-bean-cheese-dip': new URL('../assets/sampleRecipes/champion-bean-cheese-dip.jpg', import.meta.url).href,
   'seed-mexican-chili': new URL('../assets/sampleRecipes/mexican-chili.jpg', import.meta.url).href,
+  'seed-aunt-suzis-meat-loaf': new URL('../assets/sampleRecipes/meat-loaf.jpg', import.meta.url).href,
+  'seed-kellis-taco-soup': new URL('../assets/sampleRecipes/taco-soup.jpg', import.meta.url).href,
 };

@@ -24,6 +24,7 @@ window.happyDOM.settings.handleDisabledFileLoadingAsSuccess = true;
 const DEMO_ONLY = [
   'seed-snickerdoodles',
   'seed-saltine-toffee',
+  'seed-white-trash',
   'seed-cheesy-chicken-chili',
   'seed-bean-cheese-dip',
   'seed-mexican-chili',
