@@ -3,13 +3,19 @@
 import type { Recipe } from '../types/recipe';
 import { DEMO_OVEN_DINNERS } from './demoOvenDinners.ts';
 import { DEMO_SLOW_COOKER } from './demoSlowCooker.ts';
+import { DEMO_SOUPS } from './demoSoups.ts';
 import { DEMO_SWEETS } from './demoSweets.ts';
 import { INITIAL_RECIPES } from './seedRecipes.ts';
 
 /** The demo's own localStorage list (recipesLocal.ts): no account and no local preview uses this id. */
 export const DEMO_USER_ID = 'demo-user';
 
-const DEMO_ONLY_RECIPES: readonly Recipe[] = [...DEMO_SWEETS, ...DEMO_SLOW_COOKER, ...DEMO_OVEN_DINNERS];
+const DEMO_ONLY_RECIPES: readonly Recipe[] = [
+  ...DEMO_SWEETS,
+  ...DEMO_SLOW_COOKER,
+  ...DEMO_OVEN_DINNERS,
+  ...DEMO_SOUPS,
+];
 
 /** Every sample recipe there is. */
 export const DEMO_RECIPES: readonly Recipe[] = [...INITIAL_RECIPES, ...DEMO_ONLY_RECIPES];
