@@ -287,7 +287,7 @@ test('an open recipe window follows the list, so an edit from it is made on what
   fireEvent.click(button('Soup'));
   await answer(read, list([NEW_SOUP, 'v2'], [BREAD, 'v1']));
   assert.ok(dialogOpen('Onion soup'));
-  assert.equal(toast(), 'This recipe was changed elsewhere and has been reloaded.');
+  assert.equal(toast(), 'This recipe was changed elsewhere. The latest version is shown now.');
   fireEvent.click(button('Edit Recipe'));
   assert.equal(document.querySelector('input[name="title"]').value, 'Onion soup');
   fireEvent.click(button('Save Changes'));
@@ -316,7 +316,7 @@ const count = () => Number(document.querySelector('.hero-subtitle').textContent.
 
 test('a recipe that the pages missed is asked for by itself, and only a 404 takes it off the list', async () => {
   for (const [name, response, open, message] of [
-    ['edited meanwhile', () => json(200, NEW_SOUP, { ETag: '"v2"' }), 'Onion soup', 'This recipe was changed elsewhere and has been reloaded.'],
+    ['edited meanwhile', () => json(200, NEW_SOUP, { ETag: '"v2"' }), 'Onion soup', 'This recipe was changed elsewhere. The latest version is shown now.'],
     ['not known', () => json(500, { error: 'Down.' }), 'Soup', 'Some recipes could not be checked. Refresh again.'],
     ['deleted', () => json(404, { error: 'Not found.' }), null, 'This recipe was deleted elsewhere.'],
   ]) {

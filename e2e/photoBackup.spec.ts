@@ -1,9 +1,9 @@
 // A backup with the user's own picture, in the demo, end to end (see playwright.config.ts): into the
 // app, out of it again as a file, and that file back in. The browser itself opens and shrinks the picture.
-import { readFile } from 'node:fs/promises';
 import type { Page } from '@playwright/test';
 import { expect, recipeCardTitle } from './fixtures';
 import { test } from './kitchenFixtures';
+import { readDownload } from './downloads';
 import { photoOnCard, pickBackup } from './photoSteps';
 import { apiPaths, watch } from './traffic';
 import { message, openRecipe } from './views';
@@ -58,7 +58,7 @@ test('a picture goes into the demo with a backup, out with the next one, and in 
   await expect(dialog.getByRole('button', { name: 'Save file' })).toBeFocused();
   const download = page.waitForEvent('download');
   await dialog.getByRole('button', { name: 'Save file' }).click();
-  const saved = await readFile(await (await download).path(), 'utf8');
+  const saved = await readDownload(await download);
   await expect(dialog).toBeHidden();
   await expect(page.getByRole('button', { name: 'Export recipes' })).toBeFocused();
 

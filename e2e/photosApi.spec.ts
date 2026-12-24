@@ -1,8 +1,8 @@
 // The user's own picture of a recipe in an account, through the real UI and the real API (see
 // playwright.config.ts): what the API is given and gives back, and what is left on the device.
 import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
 import type { APIRequestContext, Locator, Page, Response } from '@playwright/test';
+import { readDownload } from './downloads';
 import { expect, listRecipes, recipeCardTitle, signIn, test } from './fixtures';
 import { look, photoOnCard, pickBackup, pickFile } from './photoSteps';
 import { message, openRecipe } from './views';
@@ -160,7 +160,7 @@ test('a backup brings the picture back after its recipe was deleted', async ({ p
   const dialog = page.getByRole('dialog', { name: 'Your backup is ready' });
   const download = page.waitForEvent('download');
   await dialog.getByRole('button', { name: 'Save file' }).click();
-  const backup = await readFile(await (await download).path(), 'utf8');
+  const backup = await readDownload(await download);
 
   const recipe = await openRecipe(page, TITLE);
   await recipe.getByRole('button', { name: 'Delete Recipe' }).click();

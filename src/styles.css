@@ -786,10 +786,13 @@ button {
   outline: none;
 }
 
-/* The window's heading has the whole title. */
-.confirm-delete-question {
+.confirm-delete-text {
   flex: 1 1 240px;
   min-width: 0;
+}
+
+/* The window's heading has the whole title. */
+.confirm-delete-question {
   display: -webkit-box;
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;

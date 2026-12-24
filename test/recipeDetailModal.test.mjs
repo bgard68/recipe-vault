@@ -112,7 +112,7 @@ test('scaling servings scales each row of a shared id on its own', () => {
   fireEvent.click(screen.getByRole('button', { name: 'Increase servings' }));
   fireEvent.click(screen.getByRole('button', { name: 'Increase servings' }));
   assert.deepEqual(rowTexts(), ['2 cup flour', '4 tbsp sugar', '2 egg']);
-  fireEvent.click(screen.getByRole('button', { name: 'Reset (2 srv)' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Reset servings to 2' }));
   assert.deepEqual(rowTexts(), ['1 cup flour', '2 tbsp sugar', '1 egg']);
 });
 

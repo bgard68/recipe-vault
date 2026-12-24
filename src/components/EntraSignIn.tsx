@@ -15,7 +15,7 @@ interface EntraSignInProps {
 
 const STATUS: Partial<Record<SignInStep, string>> = {
   stalled:
-    'Finish signing in in the Microsoft window. It may be behind this one. If you closed it or cannot find it, start again. That begins from the first step.',
+    'Go to the Microsoft window or tab to finish signing in. It may be behind this one. If you closed it or cannot find it, start again. That begins from the first step.',
   restarting: 'Opening a new Microsoft window. Use that one, and close the earlier one if it is still open.',
   waking:
     'The recipe service sleeps when nobody is using it. Waking it can take up to a minute and a half.',

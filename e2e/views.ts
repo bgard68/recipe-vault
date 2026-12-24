@@ -54,8 +54,8 @@ type DeleteChoice = 'Everything' | 'Recipes' | 'Meal plan' | 'Shopping list';
 /** Deletes the chosen parts through the account window; `button` is the delete button's exact name. */
 export async function deleteMyData(page: Page, kind: 'account' | 'demo', choices: DeleteChoice[], button: string): Promise<void> {
   await page.getByRole('button', { name: 'Account', exact: true }).click();
-  await page.getByRole('button', { name: kind === 'demo' ? 'Delete Demo Data…' : 'Delete My Data…' }).click();
-  const dialog = page.getByRole('dialog', { name: kind === 'demo' ? 'Delete demo data' : 'Delete my data' });
+  await page.getByRole('button', { name: kind === 'demo' ? 'Delete My Demo Data…' : 'Delete My Data…' }).click();
+  const dialog = page.getByRole('dialog', { name: kind === 'demo' ? 'Delete my demo data' : 'Delete my data' });
   // Nothing is chosen for the user, and typing the word is not enough.
   const boxes = dialog.getByRole('group', { name: 'Choose what to delete' }).getByRole('checkbox');
   await expect(boxes).toHaveCount(4);

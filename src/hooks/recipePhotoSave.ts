@@ -9,12 +9,17 @@ import type { RecipeMutationsApi } from './recipeMutationContext';
 /** What the recipe form does to the picture. Nothing at all when it is left as it is. */
 export type PhotoChange = { kind: 'set'; jpeg: Blob } | { kind: 'remove' };
 
-export const PHOTO_NOT_SAVED_MESSAGE =
-  "Your recipe is saved, but the photo isn't. Press Save again, or remove the photo.";
-export const NO_ROOM_FOR_PHOTO_MESSAGE =
-  "Your recipe is saved, but there's no room for its photo. Remove the photo, then press Save again.";
-export const PHOTO_NOT_REMOVED_MESSAGE =
-  'Your recipe is saved, but the old photo is still there. Press Save again.';
+/** Names the form's own button. "Create Recipe" could be feared to make a second recipe. */
+function failureMessage(change: PhotoChange, cause: unknown, isNew: boolean): string {
+  const again = isNew ? 'Create Recipe again' : 'Save Changes again';
+  const noSecond = isNew ? " It won't create a duplicate." : '';
+  if (change.kind === 'remove') {
+    return `Your recipe is saved, but the old photo is still there. Press ${again}.${noSecond}`;
+  }
+  return isNoRoom(cause)
+    ? `Your recipe is saved, but there's no room for its photo. Remove the photo, then press ${again}.${noSecond}`
+    : `Your recipe is saved, but the photo isn't. Press ${again}, or remove the photo.${noSecond}`;
+}
 
 interface PhotoFailure {
   cause: unknown;
@@ -87,7 +92,8 @@ export async function savePhotoChange(
   api: Pick<RecipeMutationsApi, 'putPhoto' | 'deletePhoto' | 'getRecipe'>,
   { id, photo: before }: Recipe,
   change: PhotoChange,
-  target: PhotoTarget
+  /** `isNew`: the form is for a new recipe, not for an edit. */
+  { isNew, ...target }: PhotoTarget & { isNew: boolean }
 ): Promise<VersionedRecipe> {
   try {
     return change.kind === 'set' ? await api.putPhoto(id, change.jpeg) : await api.deletePhoto(id);
@@ -97,9 +103,7 @@ export async function savePhotoChange(
     const latest = unclear ? await readAgain(api, id, target) : null;
     const now = latest?.recipe.photo;
     if (latest && (change.kind === 'set' ? now && now !== before : !now)) return latest;
-    let message = PHOTO_NOT_REMOVED_MESSAGE;
-    if (change.kind === 'set') message = isNoRoom(cause) ? NO_ROOM_FOR_PHOTO_MESSAGE : PHOTO_NOT_SAVED_MESSAGE;
-    throw new PhotoNotSavedError(message, { cause, unclear, latest });
+    throw new PhotoNotSavedError(failureMessage(change, cause, isNew), { cause, unclear, latest });
   }
 }
 

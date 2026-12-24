@@ -25,7 +25,7 @@ const NOT_SAVED =
 const NEW_MAYBE_SAVED =
   'Your sign-in was not renewed, so this recipe may or may not be saved. What you typed is still here. Save it again without changes: that cannot make a second copy.';
 const MAYBE_SAVED =
-  'Your sign-in was not renewed, so this recipe may or may not be saved. What you typed is still here. Press Save again when you are ready.';
+  'Your sign-in was not renewed, so this recipe may or may not be saved. What you typed is still here. Press Save Changes again when you are ready.';
 const NOT_DONE = 'Your sign-in was not renewed, so this did not finish. Try again when you are ready.';
 
 const SOUP = {

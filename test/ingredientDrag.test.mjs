@@ -295,7 +295,7 @@ test('a held Enter key does not keep showing and hiding the arrows', () => {
 
 test('the form says how to reorder', () => {
   editForm(FLOUR, OIL);
-  assert.ok(screen.getByText('Drag the dots to reorder, or tap them for arrows.'));
+  assert.ok(screen.getByText('Drag the dots to reorder, or press them for arrows.'));
 });
 
 test('the only row cannot be reordered: its grip is disabled and the form does not explain it', () => {

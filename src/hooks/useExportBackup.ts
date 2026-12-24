@@ -8,6 +8,8 @@ import { errorMessage, reportError } from '../utils/errors';
 import { photosText } from '../utils/photoMessages';
 import { collectPhotos, type PhotoSource } from '../utils/photoTransfers';
 
+const exported = (count: number) => `Exported ${count} recipe${count === 1 ? '' : 's'}`;
+
 interface UseExportBackupOptions {
   recipes: Recipe[];
   storageMode: StorageMode;
@@ -105,7 +107,7 @@ export function useExportBackup({ recipes, storageMode, captureSession, notify }
     const total = recipes.filter((recipe) => recipe.photo).length;
     if (total === 0) {
       saveToFile(recipes, new Map());
-      notify(`Exported ${recipes.length} recipes`);
+      notify(exported(recipes.length));
       return;
     }
     run.current = { recipes, total, isCurrent: captureSession(), controller: new AbortController() };
@@ -123,7 +125,7 @@ export function useExportBackup({ recipes, storageMode, captureSession, notify }
     saveToFile(listed, view.photos);
     close();
     const photos = view.photos.size > 0 ? ` and ${photosText(view.photos.size)}` : '';
-    notify(`Exported ${listed.length} recipes${photos}`);
+    notify(`${exported(listed.length)}${photos}`);
   };
 
   return { view, handleExport, retry, save, close };

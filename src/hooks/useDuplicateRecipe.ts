@@ -3,7 +3,7 @@ import { getCurrentSession } from '../api/authSessionStore';
 import { stableStringify } from '../api/idempotencyKey';
 import type { VersionedRecipe } from '../api/recipesApi';
 import type { Recipe, RecipeInput } from '../types/recipe';
-import { errorMessage, isKeyedSaveStillRunning, reportError, STILL_SAVING_MESSAGE } from '../utils/errors';
+import { isKeyedSaveStillRunning, reportError, requestErrorMessage, STILL_SAVING_MESSAGE } from '../utils/errors';
 import { withoutHttpLinks } from '../utils/format';
 import { copySavedMessage, copyTitle, freeCopyMark } from '../utils/recipeCopy';
 import { withSavedFirst } from '../utils/recipeList';
@@ -198,7 +198,7 @@ export function useDuplicateRecipe(ctx: DuplicateRecipeContext) {
       reportError('Duplicate recipe', err);
       if (!isCurrent()) return;
       // A 409 means the copy is still being saved, not that it failed.
-      notify(isKeyedSaveStillRunning(err) ? STILL_SAVING_MESSAGE : errorMessage(err, 'Could not duplicate recipe'));
+      notify(isKeyedSaveStillRunning(err) ? STILL_SAVING_MESSAGE : requestErrorMessage(err, 'Could not duplicate recipe'));
     } finally {
       runs.end(run);
     }

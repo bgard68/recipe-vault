@@ -136,7 +136,7 @@ export function DeleteAllDataModal({
           <div className="header-badges">
             <Trash2 size={20} className="accent-icon" />
             <h2 id="delete-all-title" className="modal-heading">
-              {isDemo ? 'Delete demo data' : 'Delete my data'}
+              {isDemo ? 'Delete my demo data' : 'Delete my data'}
             </h2>
           </div>
           <button
@@ -144,7 +144,7 @@ export function DeleteAllDataModal({
             className="icon-btn"
             onClick={onClose}
             disabled={busy}
-            aria-label={isDemo ? 'Close delete demo data' : 'Close delete my data'}
+            aria-label={isDemo ? 'Close delete my demo data' : 'Close delete my data'}
           >
             <X size={20} />
           </button>

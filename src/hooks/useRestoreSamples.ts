@@ -3,7 +3,7 @@ import { getCurrentSession } from '../api/authSessionStore';
 import { restoreSampleRecipes } from '../api/recipesApi';
 import type { RecipeVersions } from '../api/recipeVersions';
 import { canonicalSampleId, type SampleRestoreMode } from '../api/sampleRestore';
-import { errorMessage, reportError } from '../utils/errors';
+import { reportError, requestErrorMessage } from '../utils/errors';
 import { trackWrite } from '../utils/writesInFlight';
 import type { Recipe, StorageMode } from '../types/recipe';
 import { useSessionRuns, type SessionRun } from './useSessionRuns';
@@ -76,7 +76,7 @@ export function useRestoreSamples({
     } catch (err) {
       reportError('Restore sample recipes', err);
       // After a session change the dialog is the next person's: the failure is only logged.
-      if (!run || run.isCurrent()) setRestoreError(errorMessage(err, 'Could not restore the sample recipes'));
+      if (!run || run.isCurrent()) setRestoreError(requestErrorMessage(err, 'Could not restore the sample recipes'));
     } finally {
       if (run) runs.end(run);
     }

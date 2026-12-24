@@ -40,7 +40,9 @@ export function IngredientChecklist({
   const rowKeys = occurrenceKeys(ingredients.map((ing) => ing.id));
 
   const actions: HeadingAction[] = [];
-  if (scaleFactor !== 1) actions.push({ label: `Reset (${recipeServings} srv)`, onClick: onResetServings });
+  if (scaleFactor !== 1) {
+    actions.push({ label: 'Reset servings', name: `Reset servings to ${recipeServings}`, onClick: onResetServings });
+  }
   if (ticked.size > 0) actions.push({ label: 'Uncheck all', name: 'Uncheck all ingredients', onClick: clear });
 
   return (

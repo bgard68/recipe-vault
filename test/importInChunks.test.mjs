@@ -435,6 +435,17 @@ test('browser-preview mode has no request limits: everything is imported in one 
   assert.deepEqual(notes, ['Imported 250 recipes']);
 });
 
+test("a file that the browser cannot open is told in plain words, not in the browser's", async () => {
+  const { result, notes } = renderImport();
+  for (const name of ['NotReadableError', 'NotFoundError', 'SecurityError']) {
+    const text = async () => {
+      throw new DOMException('The requested file could not be read, typically due to permission problems.', name);
+    };
+    await act(() => result.current.hook.handleImportFile({ target: { value: 'x', files: [{ text }] } }));
+    assert.equal(notes.pop(), 'Nothing was imported: that file could not be read. Try choosing it again.');
+  }
+});
+
 test('a file that is not JSON, or not a backup, says so', async () => {
   const { result, notes, pick } = renderImport();
   await act(() =>
@@ -442,6 +453,6 @@ test('a file that is not JSON, or not a backup, says so', async () => {
   );
   await act(() => pick({ other: 1 }));
   const NOT_A_BACKUP =
-    "Nothing was imported: that file isn't a Recipe Vault backup, or it is damaged. Choose a file you saved with the Export button.";
+    "Nothing was imported: that file isn't a RecipeVault backup, or it is damaged. Choose a file you saved with “Export recipes”.";
   assert.deepEqual(notes, [NOT_A_BACKUP, NOT_A_BACKUP]);
 });

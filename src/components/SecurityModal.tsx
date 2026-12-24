@@ -188,8 +188,9 @@ export function SecurityModal({
               <ShieldAlert size={16} className="inline-icon" /> Think Someone Else Got In?
             </h3>
             <p className="muted-copy">
-              Sign out here, and on every other device you use: signing out here does not sign out the
-              others. If somebody else may know your password, change it too.
+              Sign out here, in any other tab where you signed in, and on every other device you use:
+              signing out here does not sign out the others. If somebody else may know your password,
+              change it too.
             </p>
             <div>
               <button
@@ -198,7 +199,7 @@ export function SecurityModal({
                 onClick={onSignOut}
               >
                 <LogOut size={16} />
-                Sign Out This Device
+                Sign Out Here
               </button>
             </div>
           </section>

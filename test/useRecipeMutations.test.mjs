@@ -215,10 +215,12 @@ test('412 on delete and the user says no: nothing deleted, the latest version sh
     deleteRecipe: [conflict('"v7"')],
     getRecipe: [{ recipe: recipe({ title: 'Kept' }), etag: '"v7"' }],
   });
-  const { result } = setup({ api, confirm: () => false });
+  const { result, toasts } = setup({ api, confirm: () => false });
   await act(() => result.current.mutations.handleDelete(recipe()));
   assert.equal(calls.filter((c) => c.name === 'deleteRecipe').length, 1);
   assert.equal(result.current.recipes[0].title, 'Kept');
+  // They decided against it, so nothing asks them to try again.
+  assert.deepEqual(toasts, ['This recipe was changed elsewhere. The latest version is shown now.']);
 });
 
 test('favorite and rating on one recipe never overlap: the second click is ignored while the first is in flight', async () => {

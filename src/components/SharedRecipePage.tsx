@@ -103,7 +103,7 @@ function SharedRecipeView({ token }: { token: string }) {
           <>
             <SharedRecipeCard recipe={state.recipe} />
             <div className="shared-origin">
-              <p>Written by a RecipeVault user. RecipeVault has not checked it.</p>
+              <p>Shared by a RecipeVault user. RecipeVault has not checked it.</p>
               <p className="no-print">
                 <a
                   className="text-link"

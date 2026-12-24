@@ -7,6 +7,7 @@ import {
   errorMessage,
   isPreconditionFailed,
   isSessionExpired,
+  SIGN_IN_EXPIRED_MESSAGE,
   SignInNotRenewedError,
 } from './errors';
 import type { DocumentKind } from './kitchenSanitize';
@@ -70,9 +71,7 @@ function failureReason(err: unknown, { name, rowsName }: Names): string {
   // fetch rejects with a TypeError, worded differently by each browser, when nothing answered.
   if (err instanceof TypeError) return 'The recipe service could not be reached.';
   if (isPreconditionFailed(err)) return 'It keeps being changed in another tab or on another device.';
-  if (isSessionExpired(err)) {
-    return 'Your sign-in could not be renewed. Try again. If that does not help, sign out and sign in again.';
-  }
+  if (isSessionExpired(err)) return SIGN_IN_EXPIRED_MESSAGE;
   // The API's own message counts bytes, which says nothing about what to do.
   if (err instanceof ApiError && err.status === 413) {
     return `The ${name} has become too large to save. Remove some ${rowsName}, and the rest will be saved.`;

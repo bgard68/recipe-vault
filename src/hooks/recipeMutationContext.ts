@@ -40,7 +40,11 @@ export interface RecipeMutationContext {
 }
 
 /** Shown when a quick change (favorite, rating) hit a newer version, which is now shown. */
-export const CHANGED_ELSEWHERE_MESSAGE = 'This recipe was changed elsewhere and has been reloaded.';
+export const CHANGED_ELSEWHERE_MESSAGE =
+  'This recipe was changed elsewhere. The latest version is shown now. Check it, then try again.';
+
+/** The same where the user has nothing to try again: after a refresh, or a delete they decided against. */
+export const LATEST_SHOWN_MESSAGE = 'This recipe was changed elsewhere. The latest version is shown now.';
 
 /** Shown when a recipe being changed turns out to have been deleted elsewhere. */
 export const DELETED_ELSEWHERE_MESSAGE = 'This recipe was deleted elsewhere.';

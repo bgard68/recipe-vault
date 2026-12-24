@@ -60,7 +60,7 @@ const asksOnLeave = () => {
 
 const LINES = '2 tbsp olive oil\r\n\r\n1\u00BD\tcups flour\n<b>salt</b>';
 
-test('Save includes the lines left in the quick-paste box, as Parse & Append would', async () => {
+test('Save includes the lines left in the quick-paste box, as Add to ingredients would', async () => {
   const { sent } = renderForm();
   type('title', 'Bread');
   type('ingredientItem', 'yeast');
@@ -80,7 +80,7 @@ test('Save includes the lines left in the quick-paste box, as Parse & Append wou
   type('title', 'Bread');
   type('ingredientItem', 'yeast');
   quickPaste(LINES);
-  press('Parse & Append');
+  press('Add to ingredients');
   press('Create Recipe');
   await waitFor(() => assert.equal(appended.sent.length, 1));
   assert.deepEqual(withoutIds(appended.sent[0].ingredients), saved);

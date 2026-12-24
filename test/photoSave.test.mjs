@@ -10,9 +10,12 @@ import { useRecipeMutations } from '../src/hooks/useRecipeMutations.ts';
 import { ApiError, RequestTimeoutError } from '../src/utils/errors.ts';
 import { jpegOf } from './support/photos.mjs';
 
-const NOT_SAVED = "Your recipe is saved, but the photo isn't. Press Save again, or remove the photo.";
-const NO_ROOM = "Your recipe is saved, but there's no room for its photo. Remove the photo, then press Save again.";
-const NOT_REMOVED = 'Your recipe is saved, but the old photo is still there. Press Save again.';
+const NEW_NOT_SAVED =
+  "Your recipe is saved, but the photo isn't. Press Create Recipe again, or remove the photo. It won't create a duplicate.";
+const NOT_SAVED = "Your recipe is saved, but the photo isn't. Press Save Changes again, or remove the photo.";
+const NEW_NO_ROOM =
+  "Your recipe is saved, but there's no room for its photo. Remove the photo, then press Create Recipe again. It won't create a duplicate.";
+const NOT_REMOVED = 'Your recipe is saved, but the old photo is still there. Press Save Changes again.';
 const PHOTO = 'aaaaaaaaaaaaaaaa';
 
 const realError = console.error;
@@ -179,9 +182,9 @@ test('a removed picture is removed after the edit was saved', async () => {
 });
 
 for (const [name, error, message] of [
-  ['the connection drops', new TypeError('Failed to fetch'), NOT_SAVED],
-  ['the service is busy', new ApiError('Too many', 429), NOT_SAVED],
-  ['it is the 101st', new ApiError('100 at most', 422), NO_ROOM],
+  ['the connection drops', new TypeError('Failed to fetch'), NEW_NOT_SAVED],
+  ['the service is busy', new ApiError('Too many', 429), NEW_NOT_SAVED],
+  ['it is the 101st', new ApiError('100 at most', 422), NEW_NO_ROOM],
 ]) {
   test(`a new recipe whose picture fails because ${name} is not saved twice by trying again`, async () => {
     const fake = fakeApi();

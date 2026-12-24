@@ -138,8 +138,8 @@ export function RecipeFormModal({
     } catch (err) {
       reportError('Save recipe', err);
       photo.noteFailedSave(err);
-      // A new recipe still being saved (409) keeps the form open with a "press Save again"
-      // message; Save then resends the same key, so it cannot save twice.
+      // A new recipe still being saved (409) keeps the form open and asks for its button to be
+      // pressed again, which resends the same key, so it cannot save twice.
       setError({ message: formSaveErrorMessage(err, !initial) });
     }
   };

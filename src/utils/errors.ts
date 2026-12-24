@@ -2,9 +2,58 @@
 // writes to the browser console, where a developer reproducing a problem will look.
 import { isLongWait } from '../api/retryPolicy.ts';
 
-/** The error's own message when it is an Error, otherwise the caller's fallback text. */
+/** The API's answer (ApiResults.cs) to a request without a valid sign-in. */
+const NOT_SIGNED_IN = 'Authentication required.';
+
+export const UNREACHABLE_MESSAGE = 'The recipe service could not be reached. Check your connection.';
+export const SIGN_IN_EXPIRED_MESSAGE =
+  'Your sign-in could not be renewed. Try again. If that does not help, sign out and sign in again.';
+
+/** The API's technical messages in the words of the page; any other message as it is. */
+function inPlainWords(message: string): string {
+  if (message === NOT_SIGNED_IN) return SIGN_IN_EXPIRED_MESSAGE;
+  // The second is authenticatedFetch's, for an answer without a message.
+  if (message === 'Internal server error.' || /^Request failed \(\d+\)$/.test(message)) {
+    return 'Something went wrong in the recipe service. Please try again.';
+  }
+  // BoundedBodyReader.cs, which counts bytes. The meal plan, the shopping list and the import have words of
+  // their own for a 413.
+  if (/^Request body is larger than \d+ bytes\.$/.test(message)) {
+    return 'This recipe is too large to save. Shorten its text and try again.';
+  }
+  // RecipeLink.cs, in an import after "Recipe 3: ". The form calls these fields by other names.
+  return message
+    .replace(/\bimageUrl must be /, 'Photo URL must be ')
+    .replace(/\bsourceUrl must be /, 'Source URL must be ')
+    .replace(/ must be an http(?:s|\(s\)) URL\.$/, ' must be a full web address that starts with https://.');
+}
+
+/** The error's own message, in plain words, when it is an Error, otherwise the caller's fallback text. */
 export function errorMessage(err: unknown, fallback: string): string {
+  if (err instanceof ApiError) return inPlainWords(err.message);
   return err instanceof Error ? err.message : fallback;
+}
+
+/** The same for a request to the recipe service, which may not have been reached at all. */
+export function requestErrorMessage(err: unknown, fallback: string): string {
+  // fetch rejects with a TypeError, worded differently by each browser, when nothing answered.
+  if (err instanceof TypeError) return UNREACHABLE_MESSAGE;
+  // A success answer to a write whose body is not JSON (authenticatedFetch), so it may have been done.
+  if (err instanceof SyntaxError) {
+    return 'The answer from the recipe service could not be read, so this may or may not have been done. Check before trying again.';
+  }
+  return errorMessage(err, fallback);
+}
+
+/** The same while the recipe form is open: signing out, or closing it to check, would lose what was typed. */
+export function openFormErrorMessage(err: unknown, fallback: string): string {
+  if (err instanceof ApiError && err.message === NOT_SIGNED_IN) {
+    return 'Your sign-in could not be renewed. What you typed is still here. Wait a minute, then try again. Signing out would lose it.';
+  }
+  if (err instanceof SyntaxError) {
+    return 'The answer from the recipe service could not be read, so this recipe may or may not be saved. What you typed is still here. Press Save Changes again when you are ready.';
+  }
+  return requestErrorMessage(err, fallback);
 }
 
 /**
@@ -170,10 +219,10 @@ export const STILL_SAVING_MESSAGE = 'Still saving - refresh in a few seconds to 
 
 /**
  * Shown in the recipe form when saving a new recipe is still running. The form stays open with
- * the input, and Save resends it with the same key, so pressing it again cannot save twice.
+ * the input, and its button resends it with the same key, so pressing it again cannot save twice.
  */
 export const STILL_SAVING_RETRY_MESSAGE =
-  "Still saving - wait a moment, then press Save again. It won't create a duplicate.";
+  "Still saving - wait a moment, then press Create Recipe again. It won't create a duplicate.";
 
 /**
  * Shown in the recipe form when the user went back instead of renewing the sign-in. Says nothing about
@@ -184,7 +233,7 @@ export const NOT_RENEWED_IN_FORM_MESSAGE =
 
 /** The same for an edit that may have been saved. Saving again repeats it on the same recipe. */
 export const EDIT_NOT_RENEWED_MAY_BE_SAVED_MESSAGE =
-  'Your sign-in was not renewed, so this recipe may or may not be saved. What you typed is still here. Press Save again when you are ready.';
+  'Your sign-in was not renewed, so this recipe may or may not be saved. What you typed is still here. Press Save Changes again when you are ready.';
 
 /**
  * The same for a new recipe. Only an unchanged one keeps its key (keyForSubmission): with its text
@@ -203,7 +252,11 @@ export function formSaveErrorMessage(err: unknown, creating: boolean): string {
     if (!err.mayHaveApplied) return NOT_RENEWED_IN_FORM_MESSAGE;
     return creating ? NEW_NOT_RENEWED_MAY_BE_SAVED_MESSAGE : EDIT_NOT_RENEWED_MAY_BE_SAVED_MESSAGE;
   }
-  return errorMessage(err, 'Could not save recipe.');
+  // Unchanged, a new recipe keeps its key, as after a sign-in that was not renewed.
+  if (creating && err instanceof SyntaxError) {
+    return 'The answer from the recipe service could not be read, so this recipe may or may not be saved. What you typed is still here. Save it again without changes: that cannot make a second copy.';
+  }
+  return openFormErrorMessage(err, 'Could not save recipe.');
 }
 
 /** True when err is a DOMException whose name is one of the given names. */

@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { getCurrentSession } from '../api/authSessionStore';
 import { stableStringify } from '../api/idempotencyKey';
 import type { VersionedRecipe } from '../api/recipesApi';
-import { errorMessage, isAlreadyGone, isPreconditionFailed, reportError } from '../utils/errors';
+import { isAlreadyGone, isPreconditionFailed, openFormErrorMessage, reportError } from '../utils/errors';
 import type { Recipe, RecipeInput } from '../types/recipe';
 import { withSavedFirst } from '../utils/recipeList';
 import { trackWrite } from '../utils/writesInFlight';
@@ -129,7 +129,7 @@ export function useRecipeSave(ctx: UseRecipeSaveOptions) {
         const unclear = savedWithoutPhoto.current?.unclear ?? false;
         savedWithoutPhoto.current = { recipe, content: stableStringify(input), unclear };
         const saved = await ctx.trackChange(stored.id, () =>
-          savePhotoChange(api, stored, photo, { storageMode, isCurrent })
+          savePhotoChange(api, stored, photo, { storageMode, isCurrent, isNew: !isEdit })
         );
         if (!isCurrent()) return;
         recordSaved(saved);
@@ -208,7 +208,7 @@ export function useRecipeSave(ctx: UseRecipeSaveOptions) {
   /**
    * Saves the form: an update when `editing` is set, otherwise a new recipe. Errors reach the
    * form, which shows them and keeps the input; for a new recipe still being saved (409) it asks
-   * the user to press Save again, which reuses the key while the input is unchanged. An update
+   * the user to press its button again, which reuses the key while the input is unchanged. An update
    * refused because the recipe changed elsewhere (412) opens the conflict dialog instead.
    *
    * A picture that fails after the recipe was saved is a PhotoNotSavedError. Saving again then goes on
@@ -263,7 +263,7 @@ export function useRecipeSave(ctx: UseRecipeSaveOptions) {
         return;
       }
       reportError('Save recipe', err);
-      if (isCurrent()) notify(errorMessage(err, 'Could not save recipe.'));
+      if (isCurrent()) notify(openFormErrorMessage(err, 'Could not save recipe.'));
     } finally {
       runs.end(run);
     }
@@ -289,7 +289,7 @@ export function useRecipeSave(ctx: UseRecipeSaveOptions) {
         return;
       }
       reportError('Load latest recipe', err);
-      if (isCurrent()) notify(errorMessage(err, 'Could not load the latest version.'));
+      if (isCurrent()) notify(openFormErrorMessage(err, 'Could not load the latest version.'));
     } finally {
       runs.end(run);
     }

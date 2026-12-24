@@ -2,7 +2,7 @@
 
 [Back to the main README](../README.md)
 
-**3,995 tests** across eleven suites, run in CI on every change to code, tests or CI's own workflow.
+**4,007 tests** across eleven suites, run in CI on every change to code, tests or CI's own workflow.
 Tests are the specification: a failing test means the code is wrong until shown otherwise, and
 no test is weakened, skipped or moved out of a blocking check without the owner's approval.
 
@@ -13,7 +13,7 @@ no test is weakened, skipped or moved out of a blocking check without the owner'
 | `server/tests/RecipeVault.UnitTests` | xUnit | 893 | nothing | Domain rules, the service layer, sharing, the local file store, keeping what a newer version stored, idempotency, failure mapping, architecture rules, the Cosmos DB indexing policy covering every query |
 | `server/tests/RecipeVault.ApiTests` | xUnit, ASP.NET Core test host | 829 | nothing | Every endpoint over HTTP: auth, Entra tokens, conditional requests, idempotency keys, the meal plan and shopping list, shared links, blocking one of them, choosing what to delete, limits, request bodies, rate limiting, the daily traffic limit, errors, CORS, the start-up store check |
 | `server/tests/RecipeVault.CosmosTests` | xUnit | 202 | Cosmos DB emulator (Docker) | The Cosmos DB store against the real emulator: contract, versions, keeping what a newer version stored, limits, idempotency, sample seeding, the cap's count charge, paging, deleting all of a user's data, the meal plan and shopping list, shared links |
-| `test/*.test.mjs` | Node test runner | 1,934 | nothing | Web app: API client, sign-in, staying signed in after a reload, the Back button, retries, timeouts, idempotency keys, import, conflicts, holidays, dragging ingredients, the meal plan, the shopping list, sharing, scaling amounts, hooks, components, accessibility, architecture rules |
+| `test/*.test.mjs` | Node test runner | 1,946 | nothing | Web app: API client, sign-in, staying signed in after a reload, the Back button, retries, timeouts, idempotency keys, import, conflicts, holidays, dragging ingredients, the meal plan, the shopping list, sharing, scaling amounts, hooks, components, accessibility, architecture rules |
 | `e2e/*.spec.ts` | Playwright (Chromium) | 46 | nothing (starts its own API and sites) | The real UI against the real API, end to end, the browser's Back button, and dragging with a mouse and a finger |
 | `scripts/test_deploy_targets.py` | Python unittest | 12 | Python | Which part of the app a push deploys (`scripts/deploy-targets.py`) |
 | `scripts/test_deploy_guard.py` | Python unittest | 16 | Python, git | That a deploy never replaces newer code that already succeeded (`scripts/deploy-guard.py`) |
@@ -161,12 +161,13 @@ The demo, pasting a recipe, and the legal pages:
 | `demoWording` | The delete-all and restore-samples dialogs speak of the demo in the demo, and keep their wording for a signed-in user |
 | `legalPages` | `privacy.html` and `terms.html` have no scripts or inline styles, load only their own stylesheet and the tab icon, hold no email address and are part of the build |
 | `legalPagesIcon` | Both pages have the app's tab icon |
+| `plainMessages` | A lost connection, the API's technical answers, a failed Microsoft window and a photo that was not saved are told in plain words, with the names the buttons and fields really have |
 | `parsePastedRecipeEmail` | A recipe pasted from an email: greetings and sign-offs are not taken for the title or a step |
 | `parsePastedRecipeSurroundings` | More greetings, sign-offs and a recipe card's unit and scale buttons are left out, and titles, steps and ingredients that resemble them stay |
 | `quickPasteIngredients` | The form's quick paste list: an amount is read whole or left in the item as written, and a bullet or check box in front is taken off |
 | `recipeFormTags` | With more than 12 tags the form says how many to remove, and saves nothing until then |
 | `recipeFormUnsaved` | Text still in a paste box: Save includes the quick paste lines, and closing the form or leaving the page asks first |
-| `recipeFormFocus` | Focus after removing a row, after Parse & Append and on a refused link, and a held Enter key does not go on to the next button |
+| `recipeFormFocus` | Focus after removing a row, after Add to ingredients and on a refused link, and a held Enter key does not go on to the next button |
 
 The meal plan, the shopping list, sharing and deleting data:
 

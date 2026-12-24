@@ -17,12 +17,12 @@ function explanation(part: DataPart, isDemo: boolean): string {
   switch (part) {
     case 'recipes':
       return isDemo
-        ? 'Every demo recipe, including the samples. If you keep the meal plan, it still shows the recipe names.'
-        : 'Every recipe, including the samples. Links you have shared stop working. If you keep your meal plan, it still shows the recipe names.';
+        ? 'Every demo recipe, including the samples. If you keep the meal plan or shopping list, it still shows the recipe names.'
+        : 'Every recipe, including the samples. Links you have shared stop working. If you keep your meal plan or shopping list, it still shows the recipe names.';
     case 'mealPlan':
       return 'Every planned meal. Your recipes stay unless you choose them too.';
     case 'shoppingList':
-      return 'Every item, ticked or not.';
+      return 'Every item, checked or not.';
   }
 }
 

@@ -4,7 +4,7 @@ import { importRecipes } from '../api/recipesApi';
 import type { RecipeVersions } from '../api/recipeVersions';
 import { MAX_BACKUP_BYTES, readFilePhotos, type FilePhotos, type PhotosByPlace } from '../utils/backupPhotos';
 import { ApiError, errorMessage, isDomException, reportError } from '../utils/errors';
-import { importMessage, mayHaveBeenSaved, NOT_A_BACKUP, type ImportOutcome } from '../utils/importMessage';
+import { FILE_UNREADABLE, importMessage, mayHaveBeenSaved, NOT_A_BACKUP, type ImportOutcome } from '../utils/importMessage';
 import { photosForListed, photosForSaved, type SavedChunk } from '../utils/importPhotos';
 import {
   halve,
@@ -246,7 +246,10 @@ export function useImportExport({
       // session change the message is nobody's to see, so it is only logged.
       reportError('Import recipes', err);
       if (mine.isCurrent()) {
-        notify(err instanceof SyntaxError ? NOT_A_BACKUP : errorMessage(err, 'Import failed'));
+        // The names file.text() rejects with; the browser's own words for them say little.
+        const unreadable = isDomException(err, 'NotReadableError', 'NotFoundError', 'SecurityError');
+        const other = unreadable ? FILE_UNREADABLE : errorMessage(err, 'Import failed');
+        notify(err instanceof SyntaxError ? NOT_A_BACKUP : other);
       }
     } finally {
       // Let go already when the session changed (above); `run` may then be the next session's.

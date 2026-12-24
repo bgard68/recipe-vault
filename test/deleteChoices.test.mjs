@@ -630,8 +630,8 @@ test('the words: the demo never mentions an account or shared links; signed in, 
   const dialog = () => screen.getByRole('dialog');
   const help = () => box('recipes').parentElement.nextElementSibling.textContent;
   assert.doesNotMatch(dialog().textContent, /account|sign-in|shared|link/i);
-  assert.equal(document.getElementById('delete-all-title').textContent, 'Delete demo data');
-  assert.ok(screen.getByRole('button', { name: 'Close delete demo data' }));
+  assert.equal(document.getElementById('delete-all-title').textContent, 'Delete my demo data');
+  assert.ok(screen.getByRole('button', { name: 'Close delete my demo data' }));
   assert.equal(
     document.getElementById(dialog().getAttribute('aria-describedby')).textContent,
     'What you choose is deleted from this browser permanently. This cannot be undone. Export first if you may ' +
@@ -639,7 +639,7 @@ test('the words: the demo never mentions an account or shared links; signed in, 
   );
   assert.equal(
     help(),
-    'Every demo recipe, including the samples. If you keep the meal plan, it still shows the recipe names.'
+    'Every demo recipe, including the samples. If you keep the meal plan or shopping list, it still shows the recipe names.'
   );
 
   view.rerender({ isDemo: false });
@@ -652,7 +652,7 @@ test('the words: the demo never mentions an account or shared links; signed in, 
   );
   assert.equal(
     help(),
-    'Every recipe, including the samples. Links you have shared stop working. If you keep your meal plan, it ' +
+    'Every recipe, including the samples. Links you have shared stop working. If you keep your meal plan or shopping list, it ' +
       'still shows the recipe names.'
   );
   for (const input of document.querySelectorAll('fieldset input')) {

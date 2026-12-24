@@ -10,7 +10,7 @@ import {
   type DocumentPart,
   type PartCounts,
 } from '../utils/deleteParts';
-import { errorMessage, reportError } from '../utils/errors';
+import { reportError, requestErrorMessage } from '../utils/errors';
 import { hasUnansweredWrite, subscribeToWrites } from '../utils/writesInFlight';
 import type { MealPlan, ShoppingList } from '../types/kitchen';
 import type { Recipe, StorageMode } from '../types/recipe';
@@ -185,7 +185,7 @@ export function useDeleteAllData({
       if (recipesChosen) failedIn.current = null;
     } catch (err) {
       reportError('Delete data', err);
-      if (shownIn === opening.current) setDeleteAllError(errorMessage(err, 'Could not delete what you chose'));
+      if (shownIn === opening.current) setDeleteAllError(requestErrorMessage(err, 'Could not delete what you chose'));
       // After a session change the next message and the list are someone else's, or no one's.
       if (!run.isCurrent() || !recipesChosen) return;
       failedIn.current = run.isCurrent;

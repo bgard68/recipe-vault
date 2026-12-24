@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { errorMessage, isAlreadyGone, isPreconditionFailed, reportError } from '../utils/errors';
+import { isAlreadyGone, isPreconditionFailed, reportError, requestErrorMessage } from '../utils/errors';
 import { RecipeChanges } from '../utils/recipeChanges';
 import type { Recipe, RecipeInput } from '../types/recipe';
 import {
   CHANGED_ELSEWHERE_MESSAGE,
   DEFAULT_RECIPE_API,
+  LATEST_SHOWN_MESSAGE,
   removeDeletedElsewhere,
   removeRecipe,
   showLatest,
@@ -52,19 +53,19 @@ export function useRecipeMutations(options: UseRecipeMutationsOptions) {
    * After a 412, shows the recipe as stored now and says so: the quick change is not re-applied
    * on top of someone else's edit without the user seeing it. A 404 means it was deleted.
    */
-  const reloadChanged = async (recipe: Recipe, isCurrent: () => boolean) => {
+  const reloadChanged = async (recipe: Recipe, isCurrent: () => boolean, message: string) => {
     try {
       const latest = await api.getRecipe(recipe.id, storageMode);
       if (!isCurrent()) return;
       showLatest(options, latest);
-      notify(CHANGED_ELSEWHERE_MESSAGE);
+      notify(message);
     } catch (err) {
       if (isAlreadyGone(err)) {
         if (isCurrent()) removeDeletedElsewhere(options, recipe.id);
         return;
       }
       reportError('Reload changed recipe', err);
-      if (isCurrent()) notify(errorMessage(err, 'This recipe was changed elsewhere and could not be reloaded.'));
+      if (isCurrent()) notify(requestErrorMessage(err, 'This recipe was changed elsewhere and could not be reloaded.'));
     }
   };
 
@@ -87,7 +88,7 @@ export function useRecipeMutations(options: UseRecipeMutationsOptions) {
       showLatest(options, saved);
     } catch (err) {
       if (isPreconditionFailed(err) && isCurrent()) {
-        await reloadChanged(recipe, isCurrent);
+        await reloadChanged(recipe, isCurrent, CHANGED_ELSEWHERE_MESSAGE);
         return;
       }
       // A 404: deleted elsewhere, so there is nothing left to favorite or rate.
@@ -96,7 +97,7 @@ export function useRecipeMutations(options: UseRecipeMutationsOptions) {
         return;
       }
       reportError(action, err);
-      if (isCurrent()) notify(errorMessage(err, fallback));
+      if (isCurrent()) notify(requestErrorMessage(err, fallback));
     } finally {
       quickUpdates.end(run);
     }
@@ -122,7 +123,7 @@ export function useRecipeMutations(options: UseRecipeMutationsOptions) {
       // sample recipes have the same id in every account.
       if (!isPreconditionFailed(err) || !isCurrent()) throw err;
       if (!confirm(DELETE_CHANGED_PROMPT)) {
-        await reloadChanged(recipe, isCurrent);
+        await reloadChanged(recipe, isCurrent, LATEST_SHOWN_MESSAGE);
         return false;
       }
       // The 412 should carry the current version; if it did not, read it. A 404 then means it
@@ -158,7 +159,7 @@ export function useRecipeMutations(options: UseRecipeMutationsOptions) {
         return;
       }
       reportError('Delete recipe', err);
-      if (isCurrent()) notify(errorMessage(err, 'Could not delete recipe'));
+      if (isCurrent()) notify(requestErrorMessage(err, 'Could not delete recipe'));
     }
   };
 

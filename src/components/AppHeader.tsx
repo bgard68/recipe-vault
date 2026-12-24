@@ -106,7 +106,7 @@ export function AppHeader({
             className="icon-btn wide-only"
             onClick={onExport}
             disabled={cannotExport}
-            title={cannotExport ? 'Export is available once your recipes have loaded' : 'Export recipes as JSON'}
+            title={cannotExport ? 'Export is available once your recipes have loaded' : 'Export recipes to a file'}
             aria-label="Export recipes"
           >
             <Download size={18} />
@@ -116,7 +116,7 @@ export function AppHeader({
             className="icon-btn wide-only"
             onClick={chooseImportFile}
             disabled={cannotImport}
-            title={importing ? 'Importing recipes…' : 'Import recipes from JSON'}
+            title={importing ? 'Importing recipes…' : 'Import recipes from a file'}
             aria-label="Import recipes"
           >
             <Upload size={18} />
@@ -148,7 +148,7 @@ export function AppHeader({
             type="button"
             className="icon-btn"
             onClick={onToggleTheme}
-            title="Toggle theme"
+            title="Switch between light and dark"
             aria-label="Toggle color theme"
           >
             {theme === 'light' ? <Moon size={18} /> : <Sun size={18} />}

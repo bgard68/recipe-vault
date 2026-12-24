@@ -10,7 +10,7 @@ import { openRecipe, pressForToken } from './views';
 import { DEAD_LINK, WORDS } from './words';
 
 // Fixed by the specification.
-const SHARED_BY = 'Written by a RecipeVault user. RecipeVault has not checked it.';
+const SHARED_BY = 'Shared by a RecipeVault user. RecipeVault has not checked it.';
 
 // The API shares recipes only when it has an address for reports. playwright.config.ts must start
 // it with Sharing__ReportEmail set to this one; without it every sharing test here fails.

@@ -278,11 +278,11 @@ test('the photo is asked for only after a click that names its site, without a r
   assert.match(screen.getByRole('alert').textContent, /photo could not be loaded/);
 });
 
-test('the page names the source site, says who wrote it, and links to the app and the legal pages', async () => {
+test('the page names the source site, says who shared it, and links to the app and the legal pages', async () => {
   page();
   const source = await screen.findByRole('link', { name: /Original source: cook\.example/ });
   assert.match(source.getAttribute('rel'), /noopener noreferrer/);
-  assert.match(document.body.textContent, /Written by a RecipeVault user\. RecipeVault has not checked it\./);
+  assert.match(document.body.textContent, /Shared by a RecipeVault user\. RecipeVault has not checked it\./);
   const href = (name) => screen.getByRole('link', { name }).getAttribute('href');
   assert.deepEqual([href('Open RecipeVault'), href('Privacy Policy'), href('Terms of Use')], ['/', '/privacy.html', '/terms.html']);
 });

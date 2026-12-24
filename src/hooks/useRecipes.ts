@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { loadRecipes, type LoadResult } from '../api/recipesApi';
 import { RecipeVersions } from '../api/recipeVersions';
-import { errorMessage, isDomException, isSessionExpired, reportError } from '../utils/errors';
+import { isDomException, isSessionExpired, reportError, requestErrorMessage } from '../utils/errors';
 import type { AuthSessionState, Recipe, StorageMode } from '../types/recipe';
 
 interface UseRecipesOptions {
@@ -93,7 +93,7 @@ export function useRecipes({
         } else {
           // A 500, a timeout or the network says nothing about the session: stay signed in
           // and offer a retry.
-          setLoadError(errorMessage(err, 'Could not load your recipes.'));
+          setLoadError(requestErrorMessage(err, 'Could not load your recipes.'));
         }
       } finally {
         if (inFlight.current === controller) inFlight.current = null;

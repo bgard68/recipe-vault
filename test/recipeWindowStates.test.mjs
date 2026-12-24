@@ -38,7 +38,7 @@ test('a step says whether it is ticked', () => {
 test('Reset, which goes away when it is pressed, leaves focus on the heading beside it', () => {
   render(recipeWindow(RECIPE));
   fireEvent.click(screen.getByRole('button', { name: 'Increase servings' }));
-  const reset = screen.getByRole('button', { name: 'Reset (2 srv)' });
+  const reset = screen.getByRole('button', { name: 'Reset servings to 2' });
   reset.focus();
   fireEvent.click(reset);
   assert.equal(reset.isConnected, false);
@@ -53,7 +53,7 @@ test('new servings are announced, also when they are reset', () => {
   assert.equal(announced?.textContent, '2');
   fireEvent.click(screen.getByRole('button', { name: 'Increase servings' }));
   assert.equal(announced.textContent, '3');
-  fireEvent.click(screen.getByRole('button', { name: 'Reset (2 srv)' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Reset servings to 2' }));
   assert.equal(announced.textContent, '2');
   assert.equal(announced.isConnected, true, 'the same element, or nothing would be read out');
 });

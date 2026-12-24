@@ -62,9 +62,9 @@ export function DemoAccountDialog({ onClose, onSignIn, onDeleteAllData }: DemoAc
               recipe service.
             </p>
             <p className="muted-copy">
-              A real account starts with its own recipes. To take your demo recipes with you, close
-              this window, press the Export button at the top of the page (on a phone, it is under
-              More), then import that file after you sign in.
+              A new account starts with a few sample recipes, not your demo recipes. To take your demo
+              recipes with you, close this window, press the Export button at the top of the page (on a
+              phone, it is under More), then import that file after you sign in.
             </p>
             <div>
               <button type="button" className="btn btn-primary" onClick={onSignIn}>
@@ -76,16 +76,18 @@ export function DemoAccountDialog({ onClose, onSignIn, onDeleteAllData }: DemoAc
 
           <section className="security-card danger-zone">
             <h3>
-              <Trash2 size={16} className="inline-icon" /> Delete Demo Data
+              <Trash2 size={16} className="inline-icon" /> Delete My Demo Data
             </h3>
             <p className="muted-copy">
-              Choose to delete the demo recipes, meal plan, shopping list, or all of them. This cannot be
-              undone.
+              This demo is saved only in this browser, and anyone who uses this browser shares it. Deleting
+              from it changes nothing in any other browser. You choose what goes: the recipes, meal plan,
+              shopping list, or all of them. This cannot be undone. &ldquo;Restore sample recipes&rdquo; at the
+              top of the page (on a phone, under More) brings back only the original recipes, not ones you added.
             </p>
             <div>
               <button type="button" className="btn btn-danger-outline" onClick={onDeleteAllData}>
                 <Trash2 size={16} />
-                Delete Demo Data…
+                Delete My Demo Data…
               </button>
             </div>
           </section>

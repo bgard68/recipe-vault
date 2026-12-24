@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import type { LoadResult } from '../api/recipesApi';
 import type { Recipe } from '../types/recipe';
-import { errorMessage, isSessionExpired } from '../utils/errors';
+import { errorMessage, isSessionExpired, SIGN_IN_EXPIRED_MESSAGE } from '../utils/errors';
 import { checkMissedRecipes, mayMissRecipes } from '../utils/missedRecipes';
 import type { RecipeChanges } from '../utils/recipeChanges';
 import { diffRecipes, withDiff } from '../utils/recipeRefresh';
 import {
-  CHANGED_ELSEWHERE_MESSAGE,
   DEFAULT_RECIPE_API,
   DELETED_ELSEWHERE_MESSAGE,
+  LATEST_SHOWN_MESSAGE,
   type RecipeMutationContext,
 } from './recipeMutationContext';
 import type { useRecipes } from './useRecipes';
@@ -44,9 +44,7 @@ export interface RecipeRefresh {
 function failureReason(error: unknown): string {
   // fetch rejects with a TypeError, worded differently by each browser, when nothing answered.
   if (error instanceof TypeError) return 'The recipe service could not be reached.';
-  if (isSessionExpired(error)) {
-    return 'Your sign-in could not be renewed. Try again. If that does not help, sign out and sign in again.';
-  }
+  if (isSessionExpired(error)) return SIGN_IN_EXPIRED_MESSAGE;
   return errorMessage(error, 'Something went wrong.');
 }
 
@@ -84,7 +82,7 @@ export function useRefreshRecipes(options: UseRefreshRecipesOptions): RecipeRefr
     // In one message, because a second one would replace the first.
     const news: string[] = [];
     if (openId !== undefined && removed.has(openId)) news.push(DELETED_ELSEWHERE_MESSAGE);
-    else if (openId !== undefined && changed.has(openId)) news.push(CHANGED_ELSEWHERE_MESSAGE);
+    else if (openId !== undefined && changed.has(openId)) news.push(LATEST_SHOWN_MESSAGE);
     if (!allKnown) news.push(NOT_ALL_CHECKED_MESSAGE);
     options.notify(news.join(' ') || UP_TO_DATE_MESSAGE);
   };

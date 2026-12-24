@@ -731,15 +731,15 @@ test('an addition pressed again after the warning is asked about again', async (
   assert.equal(isSignedOut(), true);
 });
 
-test('"Sign Out This Device" in the account window asks about an unsaved change too', async () => {
+test('"Sign Out Here" in the account window asks about an unsaved change too', async () => {
   await start();
   failSaves(400);
   await addToList('Soup');
   click('Account');
-  click('Sign Out This Device');
+  click('Sign Out Here');
   await toastIs(LIST_UNSAVED);
   assert.equal(isSignedOut(), false);
-  click('Sign Out This Device');
+  click('Sign Out Here');
   assert.equal(isSignedOut(), true);
 });
 

@@ -20,7 +20,7 @@ function paste(text) {
   render(h(Editor));
   fireEvent.click(screen.getByRole('button', { name: 'Quick paste list' }));
   fireEvent.change(screen.getByLabelText(/one per line/), { target: { value: text } });
-  fireEvent.click(screen.getByRole('button', { name: 'Parse & Append' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Add to ingredients' }));
   const values = (label) => screen.getAllByLabelText(label).map((input) => input.value);
   const [amounts, units, items] = [values('Quantity'), values('Unit'), values('Ingredient')];
   return amounts.map((amount, i) => [amount, units[i], items[i]]);

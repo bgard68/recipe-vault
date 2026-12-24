@@ -1,5 +1,5 @@
 // Why a sharing request failed, in plain words. The full error goes to the console (reportError).
-import { ApiError, asksForLongWait, RequestTimeoutError, SignInNotRenewedError } from './errors';
+import { ApiError, asksForLongWait, RequestTimeoutError, SignInNotRenewedError, UNREACHABLE_MESSAGE } from './errors';
 
 /** The API's 403 while its owner has sharing switched off. */
 const SHARING_PAUSED = 'Sharing is turned off for now.';
@@ -10,7 +10,7 @@ const SHARING_PAUSED_EXPLAINED =
 /** `notFound`: what a 404 means for this request; by default nothing more is known. */
 export function shareProblem(err: unknown, notFound = 'Please try again.'): string {
   if (err instanceof RequestTimeoutError || err instanceof SignInNotRenewedError) return err.message;
-  if (err instanceof TypeError) return 'The recipe service could not be reached. Check your connection.';
+  if (err instanceof TypeError) return UNREACHABLE_MESSAGE;
   if (err instanceof ApiError) {
     if (err.status === 401) return 'Your sign-in has expired. Sign in again.';
     if (err.status === 403) return err.message === SHARING_PAUSED ? SHARING_PAUSED_EXPLAINED : err.message;

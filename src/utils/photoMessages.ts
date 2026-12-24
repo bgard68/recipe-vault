@@ -5,7 +5,7 @@ import { MAX_PHOTOS } from './photoFormat';
 
 /** When a file is refused before it is read (MAX_BACKUP_BYTES). */
 export const BACKUP_TOO_BIG =
-  'Nothing was imported: that file is over 64 MB. Choose a file you saved with the Export button.';
+  'Nothing was imported: that file is over 64 MB. Choose a file you saved with “Export recipes”.';
 
 const NAMED_TITLES = 3;
 

@@ -86,13 +86,13 @@ export function IngredientEditor({ ingredients, setIngredients, quickPaste }: In
             placeholder={'Paste one ingredient per line:\n2 tbsp olive oil\n1/2 cup grated parmesan\n3 cloves garlic, minced'}
           />
           <button type="button" className="btn btn-secondary" onClick={appendPasted}>
-            Parse &amp; Append
+            Add to ingredients
           </button>
         </div>
       )}
 
       {ingredients.length > 1 && (
-        <p className="ingredient-hint">Drag the dots to reorder, or tap them for arrows.</p>
+        <p className="ingredient-hint">Drag the dots to reorder, or press them for arrows.</p>
       )}
 
       <div

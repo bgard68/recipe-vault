@@ -28,8 +28,9 @@ export interface RecipeList {
 
 /** Thrown when the API's paging cannot be followed; the list shown would be incomplete. */
 export class IncompleteListError extends Error {
-  constructor(reason: string) {
-    super(`Could not load your whole recipe list (${reason}). Please try again.`);
+  /** `reason`: for the console, where the error is logged; the user can do nothing with it. */
+  constructor(readonly reason: string) {
+    super('Could not load your whole recipe list. Please try again.');
     this.name = 'IncompleteListError';
   }
 }

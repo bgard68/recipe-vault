@@ -3,8 +3,8 @@
 import {
   ApiError,
   asksForLongWait,
-  errorMessage,
   isKeyedSaveStillRunning,
+  requestErrorMessage,
   RequestTimeoutError,
   SignInNotRenewedError,
 } from './errors';
@@ -27,10 +27,13 @@ export interface ImportOutcome {
   failure: { error: unknown; chunk: ImportChunk } | null;
 }
 
-const PICK_EXPORTED = 'Choose a file you saved with the Export button.';
+const PICK_EXPORTED = 'Choose a file you saved with “Export recipes”.';
 
 /** When the file is not JSON (or was cut off), or is JSON without a list of recipes. */
-export const NOT_A_BACKUP = `Nothing was imported: that file isn't a Recipe Vault backup, or it is damaged. ${PICK_EXPORTED}`;
+export const NOT_A_BACKUP = `Nothing was imported: that file isn't a RecipeVault backup, or it is damaged. ${PICK_EXPORTED}`;
+
+/** When the browser cannot open the file, for example because it was moved or another program holds it. */
+export const FILE_UNREADABLE = 'Nothing was imported: that file could not be read. Try choosing it again.';
 
 /** When the file's list is empty, or none of its entries has a title. */
 export const NO_RECIPES_IN_FILE = `Nothing was imported: that file has no recipes with a title. ${PICK_EXPORTED}`;
@@ -88,7 +91,7 @@ export function mayHaveBeenSaved(err: unknown): boolean {
 function reasonFor({ error, chunk }: NonNullable<ImportOutcome['failure']>): string {
   if (isKeyedSaveStillRunning(error)) return IMPORT_STILL_SAVING;
   if (error instanceof SyntaxError) return IMPORT_ANSWER_UNREADABLE;
-  const message = errorMessage(error, 'Import failed');
+  const message = requestErrorMessage(error, 'Import failed');
   return sentence(
     message.replace(/^Recipe (\d+):/, (whole, n: string) => {
       const entry = chunk[Number(n) - 1];

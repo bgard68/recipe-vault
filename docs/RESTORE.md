@@ -228,11 +228,11 @@ The rest of this page (pointing the API back, free tier, per-user restore) appli
 
 Any signed-in user can keep their own backup, with no Azure access:
 
-- **Export** (the download button in the header, "Export recipes as JSON"; on a phone, **More > Export
+- **Export** (the download button in the header, "Export recipes to a file"; on a phone, **More > Export
   recipes**) saves the recipes loaded in the app to `recipe-vault-backup-<YYYY-MM-DD>.json`, a JSON array of recipes
   (`src/hooks/useImportExport.ts`). Sample recipes are included. The button works only once the
   list has loaded.
-- **Import** ("Import recipes from JSON"; on a phone, **More > Import recipes**) reads a JSON array of recipes, or an object with a
+- **Import** ("Import recipes from a file"; on a phone, **More > Import recipes**) reads a JSON array of recipes, or an object with a
   `recipes` array, and adds them to the signed-in user's account. Import **adds**: it does not
   replace or merge, and every recipe gets a new id. If the list already has some of the file's
   recipes, the app asks first: import only the new ones, import all with copies, or cancel. Only a

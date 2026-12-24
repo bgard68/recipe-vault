@@ -24,6 +24,7 @@ export function RecipeDetailFooter({ recipe, editDisabled = false, onEdit, onDel
   // Each press removes the button that had focus. The question gets it, not Confirm Delete, which a
   // held Enter key would press; after the question, the Delete button has it again.
   const questionId = useId();
+  const warningId = useId();
   const questionRef = useRef<HTMLDivElement>(null);
   const deleteRef = useRef<HTMLButtonElement>(null);
   const wasAsking = useRef(false);
@@ -55,10 +56,20 @@ export function RecipeDetailFooter({ recipe, editDisabled = false, onEdit, onDel
   return (
     <div className="modal-footer no-print">
       {confirmDelete ? (
-        <div ref={questionRef} className="confirm-delete" role="group" aria-labelledby={questionId} tabIndex={-1}>
-          <span id={questionId} className="confirm-delete-question">
-            Delete &ldquo;{recipe.title}&rdquo;?
-          </span>
+        <div
+          ref={questionRef}
+          className="confirm-delete"
+          role="group"
+          aria-labelledby={questionId}
+          aria-describedby={warningId}
+          tabIndex={-1}
+        >
+          <div className="confirm-delete-text">
+            <span id={questionId} className="confirm-delete-question">
+              Delete &ldquo;{recipe.title}&rdquo;?
+            </span>
+            <span id={warningId}>This cannot be undone.</span>
+          </div>
           <div className="confirm-delete-actions">
             <button
               type="button"

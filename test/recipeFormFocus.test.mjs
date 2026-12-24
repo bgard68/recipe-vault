@@ -92,11 +92,11 @@ for (const { kind, input, left, add } of LISTS) {
   });
 }
 
-test('Parse & Append hands the focus to the button that opens the box, which ignores a held Enter', () => {
+test('Add to ingredients hands the focus to the button that opens the box, which ignores a held Enter', () => {
   renderForm();
   fireEvent.click(screen.getByRole('button', { name: 'Quick paste list' }));
   fireEvent.change(document.querySelector('[name="bulkIngredients"]'), { target: { value: '1 egg' } });
-  const append = screen.getByRole('button', { name: 'Parse & Append' });
+  const append = screen.getByRole('button', { name: 'Add to ingredients' });
   append.focus(); // A real click does this; fireEvent.click alone does not.
   fireEvent.click(append);
   assert.equal(document.activeElement.textContent, 'Quick paste list');
@@ -106,10 +106,10 @@ test('Parse & Append hands the focus to the button that opens the box, which ign
   );
 });
 
-test('Parse & Append with nothing to add keeps the focus where it is', () => {
+test('Add to ingredients with nothing to add keeps the focus where it is', () => {
   renderForm();
   fireEvent.click(screen.getByRole('button', { name: 'Quick paste list' }));
-  const append = screen.getByRole('button', { name: 'Parse & Append' });
+  const append = screen.getByRole('button', { name: 'Add to ingredients' });
   append.focus();
   fireEvent.click(append);
   assert.ok(document.activeElement === append);

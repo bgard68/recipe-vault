@@ -110,7 +110,7 @@ test('a file with nothing to import says what is wrong and what to do', async ()
     await act(async () => (await view.pick(text)).done);
     assert.deepEqual(view.notes, [message], text);
     assert.equal(view.sent.length, 0, text);
-    assert.match(message, /^Nothing was imported: .*Export button\.$/);
+    assert.match(message, /^Nothing was imported: .*“Export recipes”\.$/);
     cleanup();
     restoreApi();
   }

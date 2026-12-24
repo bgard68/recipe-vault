@@ -78,11 +78,11 @@ test('keyForSubmission makes real keys in the accepted format by default', () =>
   assert.match(keyForSubmission(null, { title: 'Soup' }).key, IDEMPOTENCY_KEY_PATTERN);
 });
 
-test('the form says "press Save again" for a new recipe still saving, never for an update', () => {
+test('the form says "press Create Recipe again" for a new recipe still saving, never for an update', () => {
   const stillRunning = new ApiError('still processing', 409);
   assert.equal(formSaveErrorMessage(stillRunning, true), STILL_SAVING_RETRY_MESSAGE);
   assert.doesNotMatch(STILL_SAVING_RETRY_MESSAGE, /will appear|saved\b/i);
-  assert.match(STILL_SAVING_RETRY_MESSAGE, /Save again/);
+  assert.match(STILL_SAVING_RETRY_MESSAGE, /press Create Recipe again/);
   // On an update, 409 is an edit conflict and keeps the server's message.
   assert.equal(formSaveErrorMessage(stillRunning, false), 'still processing');
   assert.equal(formSaveErrorMessage(new ApiError('Title is required', 400), true), 'Title is required');

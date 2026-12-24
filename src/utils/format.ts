@@ -67,7 +67,7 @@ export function formatMinutes(totalMinutes: number): string {
   if (totalMinutes < 60) return `${totalMinutes} min`;
   const hrs = Math.floor(totalMinutes / 60);
   const mins = totalMinutes % 60;
-  return mins === 0 ? `${hrs} hr` : `${hrs} hr ${mins}m`;
+  return mins === 0 ? `${hrs} hr` : `${hrs} hr ${mins} min`;
 }
 
 export function parseIngredientLine(line: string, id: string) {

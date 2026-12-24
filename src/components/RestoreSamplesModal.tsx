@@ -117,8 +117,8 @@ export function RestoreSamplesModal({
           <section className="security-card danger-zone">
             <h3>Reset samples to original</h3>
             <p className="muted-copy">
-              Also puts edited sample recipes back to the original: your edits to the sample
-              recipes will be lost.
+              Also puts sample recipes you changed back to the original. Your changes to them will be
+              lost, including notes, ratings and photos you added.
               {/* The server dates a reset sample as new, which ends its link. The demo cannot share. */}
               {!isDemo && ' Shared links to any sample recipe will stop working.'}
             </p>
