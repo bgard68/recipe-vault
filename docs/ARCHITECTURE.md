@@ -50,8 +50,10 @@ choice below is marked with where its reason is recorded.
   `99686c5`). F1 is free but has a daily CPU quota and unloads when idle, which shaped the rate
   limits, the trimmed deploy package and the 90-second wake-up wait.
 - **Entra External ID.** Sign-up, sign-in, password and passcode handling, MFA and signing-key
-  rotation are Microsoft's, so the app stores no password and handles none (README). Free up to
-  50,000 monthly active users.
+  rotation are Microsoft's, so the app stores no password and asks for none (README). The
+  sign-in card can make one for a new user to copy to Microsoft's page: only in the browser's memory,
+  never stored, sent or logged (`src/components/PasswordMaker.tsx`). Free up to 50,000 monthly active
+  users.
 - **MSAL with tokens in `sessionStorage`.** The owner chose this over memory in December 2026, so that
   a reload stays signed in. The account and its access, ID and refresh tokens stay in the tab until
   sign-out or until the tab is closed (`src/api/entraClient.ts`). MSAL stores them there as plain text,

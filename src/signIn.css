@@ -1,23 +1,350 @@
-/* The sign-in screen: the Microsoft sign-in (EntraSignIn) and what the app does (AuthScreen). Also the
-   button of the window that renews the sign-in (RenewSignInDialog). */
-.sign-in-status,
-.sign-in-note {
-  text-align: center;
+/* The sign-in screen (AuthScreen, EntraSignIn, PasswordMaker). Also the button of the window that renews
+   the sign-in (RenewSignInDialog). */
+
+/* The same light card in both themes: it lies on a photo, which has only one. */
+.sign-in-page {
+  --surface: #fffdf9;
+  --surface-muted: #fffdf9;
+  --bg: #fffdf9;
+  --border: #d8cba6;
+  --text: #13263a;
+  --text-muted: #33485c;
+  --control-border: #0b6b66;
+  --accent: #0b6b66;
+  --accent-hover: #0b6b66;
+  --accent-soft: #eaf3ee;
+  --danger: #8c1d18;
+  --danger-soft: #fdecea;
+  --teal: #0b6b66;
+  color-scheme: light;
+  position: relative;
+  /* Keeps the photo's layer above this page's own background. */
+  isolation: isolate;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 24px 16px;
+  background: #e9c9a0;
+  color: #13263a;
+}
+
+/* A layer of its own, which stays in place while a long card scrolls. */
+.sign-in-page::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background: url('./assets/signIn/patio.webp') 60% center / cover no-repeat;
+}
+
+.sign-in-card {
+  max-width: 480px;
+  padding: 32px 40px 16px;
+  gap: 16px;
+  border-color: #c9b98a;
+  border-radius: 16px;
+  background: rgba(255, 252, 246, 0.92);
+  backdrop-filter: blur(10px);
+}
+
+.sign-in-card :focus-visible {
+  outline: 3px solid var(--text);
+  outline-offset: 2px;
+}
+
+.sign-in-card .auth-brand {
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+
+.sign-in-card .brand-mark {
+  flex: none;
+}
+
+.sign-in-card .auth-title {
+  font-family: inherit;
+  font-size: 1.2rem;
+  font-weight: 400;
+  letter-spacing: 0.3px;
+  text-transform: uppercase;
+}
+
+.sign-in-welcome {
+  margin: 8px 0 2px;
+  color: var(--teal);
+  font: 700 1.7rem/1.3 Consolas, Menlo, 'Courier New', monospace;
+}
+
+.sign-in-card .auth-subtitle {
+  margin: 0;
+  color: inherit;
+  font-size: 1rem;
+}
+
+.sign-in-card .auth-form {
+  gap: 8px;
+}
+
+.sign-in-card .btn {
+  min-height: 48px;
+  border-width: 1.5px;
+  border-radius: 12px;
+  font-size: 1rem;
+}
+
+.sign-in-card .btn-primary {
+  border-color: #a8472a;
+  background: linear-gradient(90deg, #f2933f, #e8654f);
+  color: #1d1208;
+}
+
+.sign-in-card .btn-primary:hover:not(:disabled) {
+  background: linear-gradient(90deg, #ec8a35, #df5a44);
+}
+
+.sign-in-card .btn-primary:disabled {
+  opacity: 1;
+  border-color: #8a7a5c;
+  background: #f0dfc8;
+  color: #4a3d2a;
+}
+
+.sign-in-card .btn-secondary {
+  color: var(--teal);
+}
+
+.sign-in-card .btn-secondary:hover {
+  background: #eaf3ee;
+}
+
+.sign-in-card .btn-secondary[aria-disabled='true'] {
+  border-color: #6b7a87;
+  background: #efece4;
+  color: #4a5d6e;
+  cursor: not-allowed;
+}
+
+.sign-in-card .sign-in-status {
+  color: var(--text);
+  font-size: 0.94rem;
+}
+
+.sign-in-card .form-error,
+.sign-in-card .alert-banner {
+  border: 1px solid #b3261e;
+  border-radius: 12px;
+  font-size: 0.94rem;
+}
+
+.sign-in-card .alert-info {
+  border-color: var(--teal);
+  background: #eaf3ee;
+}
+
+.sign-in-card .alert-info code {
+  background: #fff;
+}
+
+.sign-in-card .field input {
+  min-height: 48px;
+  border: 1.5px solid var(--teal);
+  border-radius: 12px;
+  font-size: 1rem;
+}
+
+.sign-in-card .input-with-icon svg,
+.sign-in-card .field input::placeholder {
+  color: #4a5d6e;
 }
 
 /* The status line stays in the page to be announced; while empty it takes no room in the form. */
 .sign-in-status:empty {
-  margin-top: -14px;
+  margin-top: -8px;
 }
 
-.auth-form .btn[aria-disabled='true'],
 .modal-footer .btn[aria-disabled='true'] {
   opacity: 0.6;
   cursor: not-allowed;
 }
 
+/* A list that reads as one paragraph. */
 .sign-in-benefits {
-  margin: 0;
   padding-left: 0;
   list-style: none;
+}
+
+.sign-in-benefits li {
+  display: inline;
+}
+
+.sign-in-legal .text-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  text-decoration: underline;
+}
+
+/* The password maker */
+.password-maker {
+  /* Holds the .sr-only texts. */
+  position: relative;
+  margin-top: 8px;
+  border-block: 1px solid var(--border);
+}
+
+.password-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 0;
+  border: 0;
+  background: none;
+  color: var(--teal);
+  font-weight: 600;
+  text-align: left;
+}
+
+.password-toggle svg {
+  flex: none;
+}
+
+.password-toggle[aria-expanded='true'] svg {
+  transform: rotate(90deg);
+}
+
+.password-box {
+  display: flex;
+  align-items: center;
+  min-height: 56px;
+  padding-left: 14px;
+  border: 2px solid var(--teal);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.password-text {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  margin-right: 10px;
+  color: var(--teal);
+  font: 600 1.06rem Consolas, Menlo, monospace;
+  overflow-wrap: anywhere;
+}
+
+.password-text svg {
+  flex: 0 1 22px;
+  min-width: 0;
+  height: 22px;
+}
+
+.password-text svg,
+.chef-face {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.password-show {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  min-width: 100px;
+  min-height: 52px;
+  padding: 0 10px 0 8px;
+  border: 0;
+  border-left: 1.5px solid var(--teal);
+  border-radius: 0 10px 10px 0;
+  background: #eaf3ee;
+  font-weight: 600;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.password-show:active {
+  background: #cfe3d9;
+}
+
+.chef-face {
+  width: 42px;
+  height: 46px;
+  stroke-width: 2.6;
+}
+
+.chef-hat {
+  fill: var(--surface);
+}
+
+.chef-eye {
+  fill: currentColor;
+  stroke: none;
+}
+
+.chef-moustache {
+  stroke: #c93f43;
+  stroke-width: 3;
+}
+
+.password-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.password-actions .btn {
+  flex: 1;
+}
+
+.password-maker .muted-copy {
+  margin-top: 8px;
+}
+
+/* A line is kept free for the message, so that a short one moves nothing. */
+.password-status {
+  min-height: 1.5em;
+}
+
+.password-status + .muted-copy {
+  margin-bottom: 14px;
+}
+
+@media (max-width: 480px) {
+  /* The same part of the photo, at a third of the size. */
+  .sign-in-page::before {
+    background-image: url('./assets/signIn/patio-phone.webp');
+  }
+
+  .sign-in-card {
+    padding: 20px 20px 8px;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .sign-in-card {
+    background: #fffcf6;
+    backdrop-filter: none;
+  }
+}
+
+/* The photo stays out of the way of the colors that the person chose. */
+@media (forced-colors: active) {
+  .sign-in-page::before {
+    display: none;
+  }
+
+  .sign-in-card .brand-mark {
+    border: 1px solid CanvasText;
+  }
+
+  .chef-hat {
+    fill: none;
+  }
+
+  .chef-moustache {
+    stroke: currentColor;
+  }
 }

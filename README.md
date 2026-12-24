@@ -75,7 +75,7 @@ compromised account: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 | Layer | Service | How secrets are eliminated |
 | --- | --- | --- |
-| **User login and token rotation** | **Microsoft Entra External ID** (50,000 MAU/month free) | Handles sign-up, email passcode/password/social login, MFA, and auto-rotated RS256 signing keys. No password exists in the app or the database. |
+| **User login and token rotation** | **Microsoft Entra External ID** (50,000 MAU/month free) | Handles sign-up, email passcode/password/social login, MFA, and auto-rotated RS256 signing keys. No password is stored in the app or the database. |
 | **Browser token handling** | **MSAL (`@azure/msal-browser`)** | `cacheLocation: 'sessionStorage'`: tokens stay in **that tab's `sessionStorage`**, as plain text, until sign-out or until the tab is closed, never in `localStorage` or a cookie. The CSP allows only the app's own scripts. Why, and what removes them: [ARCHITECTURE.md](docs/ARCHITECTURE.md#why-this-stack). |
 | **Frontend hosting** | **Azure Static Web Apps (Free)** | Static assets and TLS only; holds only public OAuth identifiers (no client secret). |
 | **API runtime** | **ASP.NET Core (.NET 11) on Azure App Service, Linux F1 (Free)** | A **system-assigned managed identity** (`DefaultAzureCredential`). Validates Entra RS256 tokens with the framework's JWT bearer handler, which fetches, caches and rotates the signing keys. |
@@ -229,4 +229,4 @@ What went wrong — from a forged identity header to an emulator that drops larg
 those are from Unsplash, under the [Unsplash License](https://unsplash.com/license), but for
 `dinner.webp`, `saltine-toffee.webp`, `snickerdoodles.webp`, `cheesy-chicken-chili.jpg`,
 `champion-bean-cheese-dip.jpg`, `mexican-chili.jpg`, `meat-loaf.jpg` and `taco-soup.jpg`, which
-the owner made with an AI tool.
+the owner made with an AI tool, as they did the sign-in photo in `src/assets/signIn`.

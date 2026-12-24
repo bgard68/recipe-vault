@@ -1,4 +1,3 @@
-import { LogIn } from 'lucide-react';
 import { useEffect, type RefObject } from 'react';
 import { useEntraSignIn, type SignInStep } from '../hooks/useEntraSignIn';
 import type { SignInActions } from '../hooks/useSession';
@@ -15,7 +14,8 @@ interface EntraSignInProps {
 }
 
 const STATUS: Partial<Record<SignInStep, string>> = {
-  stalled: 'Finish signing in in the Microsoft window. If you closed it or cannot find it, start again.',
+  stalled:
+    'Finish signing in in the Microsoft window. It may be behind this one. If you closed it or cannot find it, start again. That begins from the first step.',
   restarting: 'Opening a new Microsoft window. Use that one, and close the earlier one if it is still open.',
   waking:
     'The recipe service sleeps when nobody is using it. Waking it can take up to a minute and a half.',
@@ -46,7 +46,6 @@ export function EntraSignIn({ signIn, onAuthenticated, signInRef }: EntraSignInP
         onKeyDown={ignoreHeldEnter}
         disabled={step !== 'idle'}
       >
-        <LogIn size={17} aria-hidden="true" />
         {step === 'waking' ? 'Waking the service…' : step === 'idle' ? 'Sign In / Create Account' : 'Signing in…'}
       </button>
       {/* Always in the page, or a screen reader may miss its text. */}
@@ -65,7 +64,7 @@ export function EntraSignIn({ signIn, onAuthenticated, signInRef }: EntraSignInP
         </button>
       )}
       <p className="muted-copy sign-in-note">
-        Microsoft handles the sign-in. RecipeVault never sees your password.
+        Microsoft handles the sign-in. RecipeVault never sees what you type there.
       </p>
     </>
   );

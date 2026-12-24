@@ -1609,27 +1609,6 @@ button {
   margin-top: 4px;
 }
 
-.auth-security-notes {
-  border-top: 1px solid var(--border);
-  padding-top: 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.sec-point {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 0.8rem;
-  color: var(--text-muted);
-}
-
-.sec-point svg {
-  color: var(--sage);
-  flex-shrink: 0;
-}
-
 .alert-banner {
   display: flex;
   align-items: flex-start;

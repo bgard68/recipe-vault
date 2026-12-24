@@ -10,7 +10,7 @@ const read = (name) => readFileSync(new URL(name, ASSETS));
 const SCRIPT = Buffer.from('<script>alert(1)</script>.');
 
 test("every photo in the project is a whole picture with only a picture's parts", () => {
-  const names = ['sampleRecipes', 'recipeTypes'].flatMap((folder) =>
+  const names = ['sampleRecipes', 'recipeTypes', 'signIn'].flatMap((folder) =>
     readdirSync(new URL(`${folder}/`, ASSETS)).map((name) => `${folder}/${name}`)
   );
   assert.ok(names.length > 0);

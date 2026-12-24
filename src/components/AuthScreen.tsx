@@ -1,4 +1,4 @@
-import { BookOpen, CalendarDays, ChefHat, KeyRound, Link, Lock, LogIn, ShieldCheck, ShoppingCart, User } from 'lucide-react';
+import { ChefHat, KeyRound, LogIn, ShieldCheck, User } from 'lucide-react';
 import { useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import type { SignInActions } from '../hooks/useSession';
 import '../signIn.css';
@@ -6,14 +6,15 @@ import type { AuthSessionState, StorageMode } from '../types/recipe';
 import { isFocusLost } from '../utils/focus';
 import { EntraSignIn } from './EntraSignIn';
 import { LegalLinks } from './LegalLinks';
+import { PasswordMaker } from './PasswordMaker';
 
 /** What the app does. The last two are about an account, which local preview does not have. */
 const BENEFITS = [
-  { icon: BookOpen, text: 'Save your recipes, or paste in the text of one you found' },
-  { icon: CalendarDays, text: 'Plan your meals for the week' },
-  { icon: ShoppingCart, text: 'Build a shopping list from your recipes' },
-  { icon: Link, text: 'Share a recipe with a link, and turn the link off at any time', needsAccount: true },
-  { icon: Lock, text: 'Your recipes are private to your account unless you share one', needsAccount: true },
+  { text: 'Save your recipes, or paste one in.' },
+  { text: 'Plan your meals.' },
+  { text: 'Build a shopping list.' },
+  { text: 'Share a recipe with a link.', needsAccount: true },
+  { text: 'Your recipes are private to your account unless you share one.', needsAccount: true },
 ];
 
 interface AuthScreenProps {
@@ -56,16 +57,17 @@ export function AuthScreen({
   };
 
   return (
-    <div className="auth-page">
-      <div className="auth-card">
-        <div className="auth-brand">
-          <div className="brand-mark large">
-            <ChefHat size={26} />
-          </div>
-          <div>
+    <div className="auth-page sign-in-page">
+      <div className="auth-card sign-in-card">
+        <div>
+          <div className="auth-brand">
             <h1 className="auth-title">RecipeVault</h1>
-            <p className="auth-subtitle">Your private kitchen notebook</p>
+            <div className="brand-mark large">
+              <ChefHat size={30} aria-hidden="true" />
+            </div>
           </div>
+          <p className="sign-in-welcome">Welcome</p>
+          <p className="auth-subtitle">Your private kitchen notebook</p>
         </div>
 
         {alertMessage && (
@@ -91,9 +93,8 @@ export function AuthScreen({
             <button type="button" className="btn btn-secondary auth-submit" onClick={signIn.openDemo}>
               Try the demo
             </button>
-            <p className="muted-copy" style={{ textAlign: 'center' }}>
-              No account needed. Demo recipes are saved only in this browser.
-            </p>
+            <p className="muted-copy">No account needed. Demo recipes are saved only in this browser.</p>
+            <PasswordMaker />
           </div>
         ) : (
           <>
@@ -129,16 +130,15 @@ export function AuthScreen({
           </>
         )}
 
-        <ul className="auth-security-notes sign-in-benefits">
-          {BENEFITS.filter(({ needsAccount }) => signIn.entraConfigured || !needsAccount).map(({ icon: Icon, text }) => (
-            <li key={text} className="sec-point">
-              <Icon size={15} aria-hidden="true" />
-              <span>{text}</span>
-            </li>
+        {/* The role is for Safari, which takes a list without bullets for no list. */}
+        <ul role="list" className="muted-copy sign-in-benefits">
+          {BENEFITS.filter(({ needsAccount }) => signIn.entraConfigured || !needsAccount).map(({ text }) => (
+            // The space keeps the sentences apart: they are laid out as one paragraph.
+            <li key={text}>{text} </li>
           ))}
         </ul>
 
-        <p className="muted-copy" style={{ textAlign: 'center' }}>
+        <p className="muted-copy sign-in-legal">
           <LegalLinks />
         </p>
       </div>

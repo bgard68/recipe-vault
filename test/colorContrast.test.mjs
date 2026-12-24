@@ -104,6 +104,36 @@ test('text with no background of its own has enough contrast on the surfaces it 
   );
 });
 
+test('the sign-in card, whose colors are the same in both themes, has enough contrast on a photo', () => {
+  const rules = readRules('signIn.css');
+  const card = styleOf(rules, '.sign-in-card').background;
+  const page = styleOf(rules, '.sign-in-page');
+  const primary = styleOf(rules, '.sign-in-card .btn-primary');
+  const [from, to] = primary.background.match(/#[\da-f]{6}/g);
+  const [hoverFrom, hoverTo] = styleOf(rules, '.sign-in-card .btn-primary:hover:not(:disabled)').background.match(/#[\da-f]{6}/g);
+  const restarting = styleOf(rules, ".sign-in-card .btn-secondary[aria-disabled='true']");
+  const low = [];
+  for (const [themeName, colors] of Object.entries(THEMES)) {
+    const theme = { ...colors, ...page };
+    for (const [color, on, minimum] of [
+      ...['--text', '--text-muted', '--teal', '--accent-hover'].map((name) => [`var(${name})`, card, TEXT]),
+      ...['--teal', '--text-muted'].map((name) => [`var(${name})`, 'var(--surface)', TEXT]),
+      ...[from, to, hoverFrom, hoverTo].map((on) => [primary.color, on, TEXT]),
+      ['var(--danger)', 'var(--danger-soft)', TEXT],
+      ['var(--teal)', styleOf(rules, '.sign-in-card .btn-secondary:hover').background, TEXT],
+      [page.color, styleOf(rules, '.password-show').background, TEXT],
+      [page.color, styleOf(rules, '.password-show:active').background, TEXT],
+      [restarting.color, restarting.background, TEXT],
+      [primary['border-color'], card, CONTROL],
+    ]) {
+      // The darkest that a photo can be behind the card.
+      const ratio = contrast(color, on, theme, '#000');
+      if (ratio < minimum) low.push(`${themeName}: ${color} on ${on} is ${ratio.toFixed(2)}`);
+    }
+  }
+  assert.deepEqual(low, []);
+});
+
 test('text is not made fainter with opacity, which these ratios would miss', () => {
   const faint = readdirSync(new URL('../src/', import.meta.url))
     .filter((file) => file.endsWith('.css'))

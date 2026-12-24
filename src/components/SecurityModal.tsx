@@ -177,8 +177,8 @@ export function SecurityModal({
                 <ShieldCheck size={16} className="inline-icon" /> Microsoft Handles Your Sign-In
               </h3>
               <p className="muted-copy">
-                RecipeVault never sees or stores your password. Your sign-in usually renews by itself
-                while you use the app.
+                Microsoft handles your password. RecipeVault never sees what you type there, and never
+                stores it. Your sign-in usually renews by itself while you use the app.
               </p>
             </section>
           )}

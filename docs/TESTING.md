@@ -2,7 +2,7 @@
 
 [Back to the main README](../README.md)
 
-**3,983 tests** across eleven suites, run in CI on every change to code, tests or CI's own workflow.
+**3,995 tests** across eleven suites, run in CI on every change to code, tests or CI's own workflow.
 Tests are the specification: a failing test means the code is wrong until shown otherwise, and
 no test is weakened, skipped or moved out of a blocking check without the owner's approval.
 
@@ -13,8 +13,8 @@ no test is weakened, skipped or moved out of a blocking check without the owner'
 | `server/tests/RecipeVault.UnitTests` | xUnit | 893 | nothing | Domain rules, the service layer, sharing, the local file store, keeping what a newer version stored, idempotency, failure mapping, architecture rules, the Cosmos DB indexing policy covering every query |
 | `server/tests/RecipeVault.ApiTests` | xUnit, ASP.NET Core test host | 829 | nothing | Every endpoint over HTTP: auth, Entra tokens, conditional requests, idempotency keys, the meal plan and shopping list, shared links, blocking one of them, choosing what to delete, limits, request bodies, rate limiting, the daily traffic limit, errors, CORS, the start-up store check |
 | `server/tests/RecipeVault.CosmosTests` | xUnit | 202 | Cosmos DB emulator (Docker) | The Cosmos DB store against the real emulator: contract, versions, keeping what a newer version stored, limits, idempotency, sample seeding, the cap's count charge, paging, deleting all of a user's data, the meal plan and shopping list, shared links |
-| `test/*.test.mjs` | Node test runner | 1,924 | nothing | Web app: API client, sign-in, staying signed in after a reload, the Back button, retries, timeouts, idempotency keys, import, conflicts, holidays, dragging ingredients, the meal plan, the shopping list, sharing, scaling amounts, hooks, components, accessibility, architecture rules |
-| `e2e/*.spec.ts` | Playwright (Chromium) | 44 | nothing (starts its own API and sites) | The real UI against the real API, end to end, the browser's Back button, and dragging with a mouse and a finger |
+| `test/*.test.mjs` | Node test runner | 1,934 | nothing | Web app: API client, sign-in, staying signed in after a reload, the Back button, retries, timeouts, idempotency keys, import, conflicts, holidays, dragging ingredients, the meal plan, the shopping list, sharing, scaling amounts, hooks, components, accessibility, architecture rules |
+| `e2e/*.spec.ts` | Playwright (Chromium) | 46 | nothing (starts its own API and sites) | The real UI against the real API, end to end, the browser's Back button, and dragging with a mouse and a finger |
 | `scripts/test_deploy_targets.py` | Python unittest | 12 | Python | Which part of the app a push deploys (`scripts/deploy-targets.py`) |
 | `scripts/test_deploy_guard.py` | Python unittest | 16 | Python, git | That a deploy never replaces newer code that already succeeded (`scripts/deploy-guard.py`) |
 | `scripts/test_runtime_guard.py` | Python unittest | 14 | Python | That an API build for another .NET version than the web app runs is not deployed (`scripts/runtime-guard.py`) |
@@ -125,6 +125,7 @@ Sign-in, import, list loading and accessibility:
 | `authEntra` | With a fake MSAL client: where tokens are kept, the API gets the access token and never the ID token, renewal falls back to a pop-up, and a renewal that returns another account, or ends after sign-out, is refused and nothing is sent |
 | `useSession` | Replies meant for an earlier session can be told apart, a failed Microsoft sign-out is shown, and the sign-in screen does not wait for the API |
 | `signInAgain`, `signInAgainMsal` | "Start again" after a closed sign-in window: only the latest sign-in signs anybody in, and the second file checks that against the installed MSAL; the account window shows a renewed sign-in |
+| `strongPassword`, `passwordMaker` | The password that the sign-in card makes: every character as likely as any other and all four kinds in it; it is nowhere in the page while hidden, never logged, what is copied is what is shown, and a refused copy leaves it selected |
 | `renewSignIn` | The real app over the installed MSAL: the way out while a request waits for the window that renews the sign-in. Going back keeps what was typed and sends nothing, opening the window again saves once, and a late answer saves nothing and signs nobody in. A window the browser blocks waits for a click, and does not come back by itself after going back |
 | `expiryWhileEditing` | The real app: a 401 on the meal plan or shopping list does not close the open recipe form, and the session ends when the form closes unless a save worked |
 | `accessibility` | Errors are announced, and form errors are scrolled into view; the fields it checks have names; the filters and rating stars say which one is on |
@@ -258,6 +259,9 @@ the arrows.
 device that has no copy, is replaced and removed, and comes back with a backup after its recipe was deleted.
 `photos.spec.ts` and `photoBackup.spec.ts` do the same in the demo, with a picture turned by a phone, one pasted
 from the clipboard, and files that are no picture, broken or hostile.
+
+`passwordMaker.spec.ts`: the password from the sign-in card is copied, pasted with the keyboard on another page,
+and is still the same one on the card; the site neither keeps nor sends it.
 
 `playwright.config.ts` starts the API with a made-up report address, because sharing is off without
 one, and `e2e/start-api.mjs` raises the shared-link rate limits. In every file but `recipes.spec.ts`,
