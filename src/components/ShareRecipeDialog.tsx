@@ -27,9 +27,10 @@ function statusText({ status, link, doing }: Share): string {
   if (status === 'checking') return 'Checking whether this recipe is shared…';
   if (status === 'off') return 'Sharing is off.';
   if (status === 'unknown') return 'We do not know whether sharing is on.';
+  // The API says only that there is a link, not whether it works: sharing may be paused.
   return link
     ? 'Sharing is on. Copy the link now: it is shown only this once.'
-    : 'Sharing is already on. The link cannot be shown again, but you can make a new one.';
+    : 'This recipe already has a link. It cannot be shown again. To get one you can copy, make a new link.';
 }
 
 function ShareDialogPanel({ recipe, onClose }: ShareRecipeDialogProps) {

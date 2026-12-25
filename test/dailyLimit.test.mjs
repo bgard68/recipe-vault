@@ -318,7 +318,7 @@ test('sharing says the limit, not "wait a minute", when checking, making a link 
   intercept = (method, path) => (path.endsWith('/share') ? json(200, { shared: true }) : undefined);
   click('Close sharing');
   click('Share recipe');
-  await screen.findByText(/Sharing is already on/);
+  await screen.findByText(/This recipe already has a link/);
   intercept = (method, path) => {
     if (!path.endsWith('/share')) return undefined;
     return method === 'DELETE' ? usedUp() : json(200, { shared: true });
@@ -326,5 +326,5 @@ test('sharing says the limit, not "wait a minute", when checking, making a link 
   click('Stop sharing');
   assert.equal(await alertText(), `We could not turn sharing off. ${LIMIT}`);
   assert.equal(sent('DELETE', '/api/recipes/r1/share'), 1);
-  assert.ok(screen.getByText(/Sharing is already on/), 'the server still says that it is on');
+  assert.ok(screen.getByText(/This recipe already has a link/), 'the server still says that there is a link');
 });

@@ -356,6 +356,61 @@ test('a conflict asks first, and keeping the changes keeps the picture', async (
   assert.equal(view.closed(), 1);
 });
 
+test('after a conflict, a new recipe is still named by its own button', async () => {
+  const fake = fakeApi();
+  const t = setup(fake);
+  const down = () => new ApiError('Bad photo.', 400);
+  fake.fail.putPhoto = [down(), down()];
+  assert.equal((await t.save(input(), null, SET))?.message, NEW_NOT_SAVED);
+  // Somebody else edits it meanwhile, on another device.
+  await fake.api.updateRecipe('new-1', { title: 'Theirs' }, null, 'cosmos');
+  await t.save(input({ title: 'Mine' }), null, SET);
+  await act(async () => t.result.current.mutations.keepMyChanges());
+  assert.equal(fake.recipes.get('new-1').title, 'Mine');
+  assert.equal(t.toasts.at(-1), NEW_NOT_SAVED);
+  // With its picture it closes the form, and no window opens, as for every other new recipe.
+  assert.equal(await t.save(input({ title: 'Mine' }), null, SET), null);
+  assert.equal(t.closed(), 1);
+  assert.equal(t.result.current.selectedRecipe, null);
+});
+
+for (const [name, editing] of [['a new recipe', null], ['an edit', recipe()]]) {
+  test(`after a kept conflict and a lost answer, removing the picture removes the stored one too: ${name}`, async () => {
+    const fake = fakeApi(...(editing ? [editing] : []));
+    const t = setup(fake);
+    if (editing) {
+      t.versions.set('r1', '"old"');
+    } else {
+      fake.fail.putPhoto = [new ApiError('Bad photo.', 400)];
+      await t.save(input(), null, SET);
+      await fake.api.updateRecipe('new-1', { title: 'Theirs' }, null, 'cosmos');
+    }
+    await t.save(input({ title: 'Mine' }), editing, SET);
+    assert.ok(t.result.current.mutations.conflict);
+    // Stored, but neither the answer nor the recipe read after it arrives.
+    fake.fail.putPhoto = [LOST_ANSWER];
+    fake.fail.get = [new RequestTimeoutError(30_000, null)];
+    await act(async () => t.result.current.mutations.keepMyChanges());
+    const [stored] = fake.recipes.keys();
+    assert.equal(fake.recipes.get(stored).photo, PHOTO);
+    assert.equal(t.closed(), 0);
+    // The form was not told that the picture may be stored, so it says there is nothing to change.
+    assert.equal(await t.save(input({ title: 'Mine' }), editing, null), null);
+    assert.equal(fake.recipes.get(stored).photo, undefined);
+    assert.equal(t.closed(), 1);
+  });
+}
+
+test('taking their version opens the recipe as it is saved now', async () => {
+  const fake = fakeApi(recipe({ title: 'Theirs' }));
+  const t = setup(fake);
+  t.versions.set('r1', '"old"');
+  await t.save(input({ title: 'Mine' }), recipe(), null);
+  await act(() => t.result.current.mutations.loadTheirVersion());
+  assert.equal(t.closed(), 1);
+  assert.equal(t.result.current.selectedRecipe?.title, 'Theirs');
+});
+
 test('taking their version drops the picture', async () => {
   const fake = fakeApi(recipe());
   const view = setup(fake);

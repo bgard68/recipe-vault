@@ -114,6 +114,23 @@ test('numbers that stay right at any servings need no remark', () => {
   }
 });
 
+test('the size of one package or piece stays right wherever it is written', () => {
+  for (const ingredient of [
+    row('1', 'can (10.5 oz)', 'cream of mushroom soup'), row('1', 'large can (28 oz)', 'tomatoes'), row('2', 'cans (400g)', 'beans'),
+    row('2', 'fillets', 'salmon (6 oz each)'), row('4', '', 'chicken breasts (about 8 oz each)'),
+  ]) {
+    const { item, unscaled } = scaleIngredient(ingredient, 2);
+    assert.deepEqual([item, unscaled], [ingredient.item, false], `${ingredient.unit} ${ingredient.item}`);
+  }
+  // Not the size of one: these are another amount, or another thing.
+  for (const ingredient of [
+    row('1', 'can (10.5 oz)', 'soup plus 1 cup water'), row('1', 'can (10.5 oz) plus 2 tbsp', 'soup'), row('1', 'cup (240 ml)', 'milk'),
+    row('2', 'fillets', 'salmon (12 oz)'), row('1 1/2', 'lb', 'chicken breasts (3 cups shredded)'),
+  ]) {
+    assert.equal(scaleIngredient(ingredient, 2).unscaled, true, `${ingredient.unit} ${ingredient.item}`);
+  }
+});
+
 test('a row whose whole amount is in its text is said not to be scaled', () => {
   for (const item of [
     '12-inch tortilla', '1-inch piece ginger', '5cm piece ginger, grated', '1 1/2-inch piece ginger', 'an onion', 'A lemon', 'Juice of a lemon', 'zest from an orange',

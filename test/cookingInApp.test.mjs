@@ -87,7 +87,7 @@ test('a recipe opened from the meal plan has the planned servings every time, an
   const amount = () => document.querySelector('.ing-measure').textContent.trim();
 
   openPlanned(0);
-  assert.deepEqual([...shown(), amount()], [false, ['false', 'false'], '100', '50 cup']);
+  assert.deepEqual([...shown(), amount()], [false, ['false', 'false'], '100', '50 cups']);
   fireEvent.click(document.querySelector('input[name="ingredientDone"]'));
   click(/Boil/);
   click('Decrease servings');

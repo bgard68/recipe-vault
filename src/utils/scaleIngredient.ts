@@ -37,7 +37,7 @@ export function scaleAmount(rawAmount: string, factor: number): string {
 }
 
 /** The scaled amount or range, or null when it is not a quantity that can be read or shown. */
-function scaledQuantity(amount: string, unit: string, factor: number, write: MeasureWriter): WrittenMeasure | null {
+export function scaledQuantity(amount: string, unit: string, factor: number, write: MeasureWriter): WrittenMeasure | null {
   const value = parseQuantity(amount);
   if (value === null) return scaledRange(amount, unit, factor, write);
   return Number.isFinite(value * factor) ? write.one(value * factor, unit) : null;
@@ -115,10 +115,15 @@ const NOT_AN_AMOUNT =
 /** The same beside a scaled amount: '80/20 beef', '00 flour'. */
 const KIND_NUMBER = /(?<!\d)(?:\d{2}\/\d{2}|00)(?!\d)/g;
 /** A package's size, which stays right when the packages are counted: '(14 oz) can', '400g tins'. */
-const PACKAGE_SIZE =
-  /(?<!\d)\(?\d{1,5}(?:\.\d{1,2})?[- ]?(?:fl\.? )?(?:oz|ounces?|g|grams?|kg|ml|l|lbs?|pounds?)\.?\)?[- ](?:tin|can|jar|pack|packet|package|bag|box|bottle|carton|block|sachet|envelope|container|tub)(?:s|es)?\b/gi;
+const SIZE = String.raw`\d{1,5}(?:\.\d{1,2})?[- ]?(?:fl\.? )?(?:oz|ounces?|g|grams?|kg|ml|l|lbs?|pounds?)\.?`;
+const PACKAGE = '(?:tin|can|jar|pack|packet|package|bag|box|bottle|carton|block|sachet|envelope|container|tub)(?:s|es)?';
+const PACKAGE_SIZE = new RegExp(String.raw`(?<!\d)\(?${SIZE}\)?[- ]${PACKAGE}\b`, 'gi');
 /** The same at the start of the unit field, where the package may be named in the item. */
 const PACKAGE_UNIT = new RegExp(`^(?:x |small |medium |large )?${PACKAGE_SIZE.source}`, 'i');
+/** The same after the package, in the unit field: 'can (10.5 oz)'. */
+const SIZE_AFTER_PACKAGE = new RegExp(String.raw`^((?:small |medium |large )?${PACKAGE}) ?\(${SIZE}\)`, 'i');
+/** The size of one piece, which stays right when the pieces are counted: '(6 oz each)'. */
+const SIZE_OF_EACH = new RegExp(String.raw`\((?:about )?${SIZE} each\)`, 'gi');
 const PERCENT = /(?<!\d)\d{1,6}(?:\.\d{1,3})? ?%/g;
 
 const COUNT =
@@ -173,7 +178,11 @@ function unitWithoutSize(unit: string, item: string): string {
   // After an amount, '1/2-inch piece' may be the rest of '1 1/2-inch'.
   if (/^(?:\d{1,6}[/\u2044]|\p{No})/u.test(unit)) return unit;
   const size = PACKAGE_UNIT.exec(`${unit} ${item}`);
-  return unit.slice(size ? size[0].length : 0).replace(NOT_AN_AMOUNT, '').trimStart();
+  return unit
+    .slice(size ? size[0].length : 0)
+    .replace(SIZE_AFTER_PACKAGE, '$1')
+    .replace(NOT_AN_AMOUNT, '')
+    .trimStart();
 }
 
 /** True when the amount is only the start of a number that goes on in the unit or, without one, in the item. */
@@ -239,6 +248,7 @@ export function scaleIngredientWith(
   unread = (unread + item.slice(position)).replace(KIND_NUMBER, '');
   // The dairy product, not an amount.
   unread = unread.replace(/\bhalf and half\b/gi, '');
+  unread = unread.replace(SIZE_OF_EACH, '');
   if (!unit) unread = unread.replace(PACKAGE_SIZE, '');
   // The unit is not scaled either: 'cup plus 2 tbsp', 'cup (120 g)'.
   const unscaled = [unread.replace(NOT_AN_AMOUNT, ''), unitRest].some((text) => hasNumber(text) || OTHER_WORDED_AMOUNT.test(text));

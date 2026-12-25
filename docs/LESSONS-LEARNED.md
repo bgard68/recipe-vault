@@ -531,6 +531,11 @@ the reviews and the combined test run of the sweep's own changes, before release
   because only the number was compared. The review of the change found it. The unit is compared too
   (`IngredientChecklist.tsx`).
 - **Prevention:** the `cookingAmounts` web test covers both.
+- **The shopping list still showed its exact totals,** "3.04 large egg", and a package's size after the
+  package, "can (10.5 oz)", stopped a row from being multiplied. Using the app with the sample
+  recipes at other servings found both; the tests had used rows that come out even. The list now shows
+  what a cook can measure and still stores the exact total (`shoppingText.ts`). The `shoppingAmounts`
+  web test has the rows that were found.
 
 ### 41. A recipe from another device was called deleted
 

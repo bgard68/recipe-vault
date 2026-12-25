@@ -1,13 +1,12 @@
 import { Copy, Printer, RotateCw, ShoppingCart } from 'lucide-react';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { KITCHEN_LIMITS, type ShoppingList, type UserDocument } from '../types/kitchen';
+import type { ShoppingList, UserDocument } from '../types/kitchen';
 import { reportError } from '../utils/errors';
 import { makeId } from '../utils/format';
 import { newsOf, placeOf, rowsWithEdits, type OpenEdit, type ShownRow } from '../utils/openEdits';
 import {
   addItem,
   editRow,
-  itemText,
   listAsText,
   removeCheckedItems,
   removeItems,
@@ -15,6 +14,7 @@ import {
   shoppingRows,
   type ItemFields,
 } from '../utils/shoppingList';
+import { itemText } from '../utils/shoppingText';
 import '../shoppingList.css';
 import { ShoppingListAdd } from './ShoppingListAdd';
 import { ShoppingListClearDialog } from './ShoppingListClearDialog';
@@ -199,7 +199,7 @@ export function ShoppingListView({ list, notify }: ShoppingListViewProps) {
         <legend className="sr-only">Items</legend>
         {ready && (
           <ShoppingListAdd
-            full={value.items.length >= KITCHEN_LIMITS.shoppingItems}
+            count={value.items.length}
             onAdd={(item) => {
               update(addItem(item));
               announce(`${itemText(item)} added`);

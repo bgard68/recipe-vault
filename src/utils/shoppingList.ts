@@ -10,6 +10,7 @@ import { parsePastedIngredient } from './pastedAmount';
 import { shorten } from './pastedText';
 import { REST_OF_NUMBER } from './scaleIngredient';
 import { combine, finishLine, mergedSources, mergeInto, readLine, type Line } from './shoppingCombine';
+import { itemText } from './shoppingText';
 
 export interface RecipeAddition {
   recipe: Recipe;
@@ -185,11 +186,6 @@ export function removeItems(ids: string[]): ListChange {
 export function removeCheckedItems(ids: string[]): ListChange {
   const chosen = new Set(ids);
   return (current) => ({ items: current.items.filter((item) => !(item.checked && chosen.has(item.id))) });
-}
-
-/** '2 lb potatoes', on one line. */
-export function itemText({ amount, unit, item }: ItemFields): string {
-  return [amount, unit, item].join(' ').trim().split(/\s+/).join(' ');
 }
 
 /** What is still to buy, one item a line. */

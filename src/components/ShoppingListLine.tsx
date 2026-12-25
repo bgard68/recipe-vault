@@ -1,7 +1,8 @@
 import { Pencil, Trash2 } from 'lucide-react';
 import { useId, useLayoutEffect, useRef } from 'react';
 import type { LineNews, ShownRow } from '../utils/openEdits';
-import { itemText, type ItemFields } from '../utils/shoppingList';
+import type { ItemFields } from '../utils/shoppingList';
+import { itemText, shownItem } from '../utils/shoppingText';
 import { ShoppingListEditForm } from './ShoppingListEditForm';
 
 interface ShoppingListLineProps {
@@ -24,7 +25,8 @@ export function ShoppingListLine({ row, news, onCheck, onOpen, onCancel, onSave,
   const editButtonRef = useRef<HTMLButtonElement>(null);
   const htmlId = useId();
   const name = itemText(item);
-  const measure = [item.amount, item.unit].filter(Boolean).join(' ');
+  const shown = shownItem(item);
+  const measure = [shown.amount, shown.unit].filter(Boolean).join(' ');
 
   // The form took focus with it when it closed.
   useLayoutEffect(() => {
@@ -55,7 +57,7 @@ export function ShoppingListLine({ row, news, onCheck, onOpen, onCancel, onSave,
         <span className="shopping-text">
           <span id={`${htmlId}-name`} className="shopping-name">
             {measure && <strong>{measure} </strong>}
-            {item.item}
+            {shown.item}
           </span>
           {item.sources.length > 0 && (
             <span id={`${htmlId}-sources`} className="shopping-sources">

@@ -35,22 +35,20 @@ const createdMessage = (message: string, filtersCleared = false): string =>
   filtersCleared ? `${message}. The search and filters were cleared to show it.` : message;
 
 /** A form save refused because the recipe changed elsewhere since the form was opened. */
-export interface SaveConflict {
+export interface SaveConflict extends FormSave {
   /** The recipe as it was when the form opened. */
   recipe: Recipe;
-  /** The user's edits, kept so "Keep my changes" can resend them. */
-  input: RecipeInput;
-  photo: PhotoChange | null;
   /** The recipe's current version, from the 412 response; null if it sent none. */
   currentEtag: string | null;
-  closeForm: () => void;
 }
 
-/** What the form saves. */
+/** What the form saves. A conflict keeps it, so "Keep my changes" can resend it. */
 interface FormSave {
   input: RecipeInput;
   photo: PhotoChange | null;
   closeForm: () => void;
+  /** The form is for a new recipe, also once that is saved and only its picture is not. */
+  isNew: boolean;
 }
 
 interface SavedWithoutPhoto {
@@ -114,7 +112,7 @@ export function useRecipeSave(ctx: UseRecipeSaveOptions) {
   const versionForEdit = (editing: Recipe) =>
     editVersion.current?.id === editing.id ? editVersion.current.etag : versions.get(editing.id);
 
-  const runSave = async (work: SaveWork, { input, photo, closeForm }: FormSave, isEdit: boolean) => {
+  const runSave = async (work: SaveWork, { input, photo, closeForm, isNew }: FormSave) => {
     // `saving` disables the button only after a re-render; a fast double-click gets here twice
     // before that, and the second click must not send a second save.
     const run = runs.begin('save');
@@ -129,7 +127,7 @@ export function useRecipeSave(ctx: UseRecipeSaveOptions) {
         const unclear = savedWithoutPhoto.current?.unclear ?? false;
         savedWithoutPhoto.current = { recipe, content: stableStringify(input), unclear };
         const saved = await ctx.trackChange(stored.id, () =>
-          savePhotoChange(api, stored, photo, { storageMode, isCurrent, isNew: !isEdit })
+          savePhotoChange(api, stored, photo, { storageMode, isCurrent, isNew })
         );
         if (!isCurrent()) return;
         recordSaved(saved);
@@ -137,7 +135,7 @@ export function useRecipeSave(ctx: UseRecipeSaveOptions) {
       }
       savedWithoutPhoto.current = null;
       // Only now: its window would open behind the form while the picture is being sent.
-      if (isEdit) setSelectedRecipe(recipe);
+      if (!isNew) setSelectedRecipe(recipe);
       closeForm();
     } catch (err) {
       // Deleted elsewhere since it was saved: a new recipe is then saved anew by the next try.
@@ -157,17 +155,17 @@ export function useRecipeSave(ctx: UseRecipeSaveOptions) {
 
   // ifMatch undefined means no version is known: the PUT goes without If-Match, as before.
   const updateWork =
-    (editing: Recipe, ifMatch: string | undefined, { input, photo, closeForm }: FormSave): SaveWork =>
+    (editing: Recipe, ifMatch: string | undefined, form: FormSave): SaveWork =>
     async (isCurrent) => {
       let saved: VersionedRecipe;
       try {
         saved = await trackWrite(getCurrentSession()?.userId, () =>
-          api.updateRecipe(editing.id, input, editing, storageMode, ifMatch)
+          api.updateRecipe(editing.id, form.input, editing, storageMode, ifMatch)
         );
       } catch (err) {
         // A 412 is not a failure to report: the form stays open and the user chooses.
         if (!isPreconditionFailed(err)) throw err;
-        if (isCurrent()) setConflict({ recipe: editing, input, photo, currentEtag: err.etag, closeForm });
+        if (isCurrent()) setConflict({ ...form, recipe: editing, currentEtag: err.etag });
         return null;
       }
       if (!isCurrent()) return null;
@@ -221,13 +219,14 @@ export function useRecipeSave(ctx: UseRecipeSaveOptions) {
     closeForm: () => void,
     photo: PhotoChange | null = null
   ) => {
-    const form: FormSave = { input, photo, closeForm };
     const saved = savedWithoutPhoto.current;
-    const isEdit = editing !== null;
-    if (saved?.content === stableStringify(input)) return runSave(async () => saved.recipe, form, isEdit);
-    if (saved?.unclear) return runSave(updateAfterUnclearPhoto(saved, form), form, isEdit);
+    // The form has no picture any more, but one it sent may be stored. It is not told so after a conflict.
+    const change = photo ?? (saved?.unclear ? { kind: 'remove' as const } : null);
+    const form: FormSave = { input, photo: change, closeForm, isNew: editing === null };
+    if (saved?.content === stableStringify(input)) return runSave(async () => saved.recipe, form);
+    if (saved?.unclear) return runSave(updateAfterUnclearPhoto(saved, form), form);
     const stored = saved?.recipe ?? editing;
-    return runSave(stored ? updateWork(stored, versionForEdit(stored), form) : createWork(input), form, isEdit);
+    return runSave(stored ? updateWork(stored, versionForEdit(stored), form) : createWork(input), form);
   };
 
   /** The recipe in conflict turned out deleted elsewhere: drop it, the dialog and the form. */
@@ -254,7 +253,7 @@ export function useRecipeSave(ctx: UseRecipeSaveOptions) {
       // runSave would take the next person's session for its own and save these edits there.
       if (!isCurrent()) return;
       setConflict(null);
-      await runSave(updateWork(c.recipe, etag ?? undefined, c), c, true);
+      await runSave(updateWork(c.recipe, etag ?? undefined, c), c);
     } catch (err) {
       // A 404, from the read or from the resent PUT: the recipe was deleted elsewhere, so there
       // is nothing left to keep the changes in.
@@ -263,7 +262,7 @@ export function useRecipeSave(ctx: UseRecipeSaveOptions) {
         return;
       }
       reportError('Save recipe', err);
-      if (isCurrent()) notify(openFormErrorMessage(err, 'Could not save recipe.'));
+      if (isCurrent()) notify(openFormErrorMessage(err, 'Could not save recipe.', c.isNew));
     } finally {
       runs.end(run);
     }
@@ -280,6 +279,8 @@ export function useRecipeSave(ctx: UseRecipeSaveOptions) {
       const latest = await api.getRecipe(c.recipe.id, storageMode);
       if (!isCurrent()) return;
       showLatest(ctx, latest);
+      // Its window was closed when the form opened, and the dialog says that it shows the recipe.
+      setSelectedRecipe(latest.recipe);
       setConflict(null);
       c.closeForm();
       notify('Loaded the latest version of this recipe.');

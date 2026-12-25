@@ -1,25 +1,29 @@
 import { Plus } from 'lucide-react';
 import { useRef, useState, type FormEvent } from 'react';
-import type { ShoppingItem } from '../types/kitchen';
+import { KITCHEN_LIMITS, type ShoppingItem } from '../types/kitchen';
 import { fieldsProblem, typedItem } from '../utils/shoppingList';
 
 interface ShoppingListAddProps {
-  /** The list holds as many items as it may. */
-  full: boolean;
+  /** How many items the list holds. */
+  count: number;
   onAdd: (item: ShoppingItem) => void;
 }
 
 /** One box to type an item in, such as "2 lb potatoes". Focus stays there for the next one. */
-export function ShoppingListAdd({ full, onAdd }: ShoppingListAddProps) {
+export function ShoppingListAdd({ count, onAdd }: ShoppingListAddProps) {
   const [text, setText] = useState('');
-  const [problem, setProblem] = useState<string | null>(null);
+  const [refused, setRefused] = useState<{ why: string; count: number } | null>(null);
+  // Once the list has changed, as by Clear all, it is about something that is over.
+  if (refused && refused.count !== count) setRefused(null);
+  const problem = refused?.count === count ? refused.why : null;
   const inputRef = useRef<HTMLInputElement>(null);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const item = typedItem(text);
+    const full = count >= KITCHEN_LIMITS.shoppingItems;
     const wrong = full ? 'The list is full. Clear the done items or delete some first.' : fieldsProblem(item);
-    setProblem(wrong);
+    setRefused(wrong ? { why: wrong, count } : null);
     inputRef.current?.focus();
     if (wrong) return;
     onAdd(item);
@@ -41,7 +45,7 @@ export function ShoppingListAdd({ full, onAdd }: ShoppingListAddProps) {
           value={text}
           onChange={(e) => {
             setText(e.target.value);
-            setProblem(null);
+            setRefused(null);
           }}
           aria-invalid={problem !== null}
           aria-describedby={problem ? 'shopping-add-problem' : undefined}

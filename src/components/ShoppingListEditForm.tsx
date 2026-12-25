@@ -1,7 +1,8 @@
 import { useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import type { ShoppingItem } from '../types/kitchen';
 import type { LineNews } from '../utils/openEdits';
-import { fieldsProblem, itemText, type ItemFields } from '../utils/shoppingList';
+import { fieldsProblem, type ItemFields } from '../utils/shoppingList';
+import { itemText } from '../utils/shoppingText';
 
 interface ShoppingListEditFormProps {
   item: ShoppingItem;
@@ -53,7 +54,7 @@ export function ShoppingListEditForm({ item, news, onSave, onCancel }: ShoppingL
   return (
     <form
       className="shopping-edit"
-      aria-label={`Edit ${itemText(before)}`}
+      aria-label={`Edit ${itemText({ ...before, sources: item.sources })}`}
       onSubmit={submit}
       onKeyDown={(e) => {
         if (e.key !== 'Escape') return;

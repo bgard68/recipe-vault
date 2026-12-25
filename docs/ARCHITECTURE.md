@@ -346,7 +346,10 @@ the web app scales and adds up only what it can read with certainty:
 - **A scaled amount is shown there as a cook can measure it,** in a smaller unit if needed: 1/2 cup for 16
   servings is 2 1/2 tbsp for 5, not 0.156 cup. One that is more than 2% off says "about", and one too small
   to measure says "less than". This is only for showing: the shopping list keeps and adds up the exact
-  amounts.
+  amounts, and shows them rounded the same way (`shoppingText.ts`), except pounds, ounces, kilograms and liters, which a
+  scale or a jug shows. An item typed on the list stays as typed.
+- **The word goes with the number,** on both screens: "2 eggs", "1 fillet". Only words whose plural is
+  certain are changed (`plurals.ts`).
 - **On the shopping list,** an ingredient that cannot be multiplied safely keeps its text with the number of
   times in front: "2 x 1 cup plus 2 tbsp flour". Such a row is not added to another one.
 - **Rows for the same thing are shown as one,** with their total, only if both amounts are single numbers

@@ -41,7 +41,7 @@ test('16 servings to 5 gives amounts that can be measured', () => {
 test('an amount that can be measured keeps its unit as it was written', () => {
   assert.deepEqual(
     rowsAt(2, 3, ['1', 'Tablespoon', 'oil'], ['1', 'cup', 'milk'], ['1/4', 'tsp', 'salt'], ['1', 'kg', 'flour'], ['2-3', 'cups', 'stock'], ['1', '(14 oz) can', 'beans']),
-    ['1 1/2 Tablespoon oil', '1 1/2 cup milk', '3/8 tsp salt', '1 1/2 kg flour', '3-4 1/2 cups stock', '1 1/2 (14 oz) can beans']
+    ['1 1/2 Tablespoon oil', '1 1/2 cups milk', '3/8 tsp salt', '1 1/2 kg flour', '3-4 1/2 cups stock', '1 1/2 (14 oz) cans beans']
   );
   // At the recipe's own servings nothing is touched, however odd.
   assert.deepEqual(rowsAt(4, 4, ['0.156', 'cup', 'sugar'], ['5/8', '', 'eggs']), ['0.156 cup sugar', '5/8 eggs']);

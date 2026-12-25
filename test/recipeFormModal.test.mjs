@@ -52,6 +52,8 @@ test('an empty title is not saved and the form says a title is needed', async ()
   submit(form);
   await screen.findByText('Please enter a recipe title.');
   assert.deepEqual(saved, []);
+  fireEvent.change(document.querySelector('input[name="title"]'), { target: { value: 'Bread' } });
+  assert.equal(screen.queryByText('Please enter a recipe title.'), null, 'gone once there is a title');
 });
 
 test('a title of only whitespace is not saved and the form says a title is needed', async () => {

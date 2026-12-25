@@ -480,6 +480,30 @@ test('focus does not jump later because of an edit that left the list as it was'
   assert.ok(document.activeElement === document.body, 'nothing was pressed');
 });
 
+test('a row from a recipe reads as a cook measures it everywhere, and its form has the stored amount', () => {
+  show([line('a', { amount: '3.04', item: 'large eggs', sources: ['Cake'] }), SALT]);
+  const row = box('3 large eggs').closest('li');
+  assert.match(row.textContent, /^3 large eggs/);
+  assert.ok(button('Delete 3 large eggs'));
+  press(button('Edit 3 large eggs'));
+  assert.ok(screen.getByRole('form', { name: 'Edit 3 large eggs' }));
+  assert.equal(screen.getByLabelText('Amount').value, '3.04');
+  fireEvent.click(button('Save'));
+  assert.equal(current.items[0].amount, '3.04', 'nothing was changed');
+  press(box('3 large eggs'));
+  assert.equal(said(), '3 large eggs: done');
+});
+
+test('a refused item is no longer spoken of once the list has changed', () => {
+  show([SALT]);
+  press(button('Add'));
+  assert.ok(screen.getByText('Enter an item.'));
+  press(box('salt'));
+  assert.ok(screen.getByText('Enter an item.'), 'checking one off does not change that');
+  act(() => replaceItems(() => []));
+  assert.ok(!screen.queryByText('Enter an item.'));
+});
+
 test('the heading counts rows, to buy and done', () => {
   show([line('a', { amount: '2', item: 'eggs' }), line('b', { amount: '1', item: 'egg' }), SALT, MILK]);
   assert.match(document.querySelector('.hero-subtitle').textContent, /^2 to buy, 1 done$/);

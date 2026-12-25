@@ -23,7 +23,7 @@ function rowsAt(servings) {
 
 test('doubled, a certain second measure is scaled and any other quantity is said not to be', () => {
   assert.deepEqual(rowsAt(4), [
-    '2 cup (480 ml) milk',
+    '2 cups (480 ml) milk',
     '28 g yeast (1 sachet) (other amounts not scaled)',
     '1 cup plus 2 tbsp flour (not scaled)',
     '3/8 tsp salt',

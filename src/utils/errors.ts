@@ -46,12 +46,15 @@ export function requestErrorMessage(err: unknown, fallback: string): string {
 }
 
 /** The same while the recipe form is open: signing out, or closing it to check, would lose what was typed. */
-export function openFormErrorMessage(err: unknown, fallback: string): string {
+export function openFormErrorMessage(err: unknown, fallback: string, isNew = false): string {
   if (err instanceof ApiError && err.message === NOT_SIGNED_IN) {
     return 'Your sign-in could not be renewed. What you typed is still here. Wait a minute, then try again. Signing out would lose it.';
   }
   if (err instanceof SyntaxError) {
-    return 'The answer from the recipe service could not be read, so this recipe may or may not be saved. What you typed is still here. Press Save Changes again when you are ready.';
+    // Unchanged, a new recipe keeps its key, as after a sign-in that was not renewed.
+    return isNew
+      ? 'The answer from the recipe service could not be read, so this recipe may or may not be saved. What you typed is still here. Save it again without changes: that cannot make a second copy.'
+      : 'The answer from the recipe service could not be read, so this recipe may or may not be saved. What you typed is still here. Press Save Changes again when you are ready.';
   }
   return requestErrorMessage(err, fallback);
 }
@@ -252,11 +255,7 @@ export function formSaveErrorMessage(err: unknown, creating: boolean): string {
     if (!err.mayHaveApplied) return NOT_RENEWED_IN_FORM_MESSAGE;
     return creating ? NEW_NOT_RENEWED_MAY_BE_SAVED_MESSAGE : EDIT_NOT_RENEWED_MAY_BE_SAVED_MESSAGE;
   }
-  // Unchanged, a new recipe keeps its key, as after a sign-in that was not renewed.
-  if (creating && err instanceof SyntaxError) {
-    return 'The answer from the recipe service could not be read, so this recipe may or may not be saved. What you typed is still here. Save it again without changes: that cannot make a second copy.';
-  }
-  return openFormErrorMessage(err, 'Could not save recipe.');
+  return openFormErrorMessage(err, 'Could not save recipe.', creating);
 }
 
 /** True when err is a DOMException whose name is one of the given names. */

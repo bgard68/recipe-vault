@@ -1,9 +1,10 @@
 // A recipe's ingredients at other servings, in amounts a cook can measure: 1/2 cup for 16 servings is
 // 2 1/2 tbsp for 5, not 0.156 cup. Only for showing: scaleIngredient has the exact amounts, which the
 // shopping list stores and adds up.
-import { formatQuantity } from './format';
-import { scaleIngredientWith, type MeasureWriter, type ScaledIngredient } from './scaleIngredient';
-import { readUnit, unitText, writeTotal } from './shoppingUnits';
+import { formatQuantity, parseQuantity } from './format';
+import { agreeInNumber } from './plurals';
+import { scaledQuantity, scaleIngredientWith, type MeasureWriter, type ScaledIngredient } from './scaleIngredient';
+import { readTotal, readUnit, unitText, writeTotal } from './shoppingUnits';
 
 interface Marks {
   /** What is measured of the unit, simplest first: 1 is whole ones, 4 quarters, 10 tenths. */
@@ -46,6 +47,7 @@ const NEAR = 0.07;
 const LARGEST = 1_000_000;
 
 const TBSP_IN_TSP = 3;
+const QUARTER_CUP_IN_TSP = 12;
 /** From here on, cups. */
 const TBSP_BELOW = 8;
 
@@ -110,6 +112,34 @@ function inSmaller(total: number, smaller: Unit): Shown {
   return { ...shown, unit: unitText(total, smaller) };
 }
 
+/**
+ * '3/4 cup + 10 tsp' with the teaspoons as tablespoons, '3/4 cup + 3 1/2 tbsp', which is near enough;
+ * under half a cup without the cup, '5 tbsp + 2 tsp'. 2 2/3 tsp are a tbsp too when that is as near. Null
+ * when there are fewer, or as many as only a person writes.
+ */
+function inTablespoons(written: string): Shown | null {
+  const parts = /^([\d /]+) cups? \+ ([\d /]+) tsp$/.exec(written);
+  const cups = parts && parseQuantity(parts[1]);
+  const rest = parts && parseQuantity(parts[2]);
+  if (!cups || !rest || rest >= QUARTER_CUP_IN_TSP) return null;
+  const cup = readUnit('cup');
+  const total = cups * (cup.known?.size ?? 1) + rest;
+  // What was written can be 0.5% off itself.
+  const isSame = (mark: number) => Math.abs(mark * TBSP_IN_TSP - rest) <= total * (SAME - 0.005);
+  if (rest < TBSP_IN_TSP && !(rest > 2 && isSame(1))) return null;
+  if (rest >= TBSP_IN_TSP && total < TBSP_BELOW * TBSP_IN_TSP) {
+    return { ...writeTotal(total, [readUnit('tbsp')]), remark: '', twoParts: true };
+  }
+  const whole = Math.round(rest / TBSP_IN_TSP);
+  const mark = isSame(whole) ? whole : Math.round((rest / TBSP_IN_TSP) * 2) / 2;
+  const remark = isSame(mark) ? '' : 'about ';
+  // 4 tbsp are a quarter cup: '2 1/4 cups', not '2 cups + 4 tbsp'.
+  const more = mark < TBSP_BELOW / 2 ? cups : cups + 1 / 4;
+  const amount = `${formatQuantity(more)} ${unitText(more, cup)}`;
+  if (more > cups) return { amount, unit: '', remark, twoParts: false };
+  return { amount: `${amount} + ${formatQuantity(mark)} tbsp`, unit: '', remark, twoParts: true };
+}
+
 /** The value as a cook would measure it: in its own unit when that is near enough, else in smaller ones. */
 function measured(value: number, unit: Unit): Shown {
   const own = inUnit(value, unit);
@@ -126,7 +156,7 @@ function measured(value: number, unit: Unit): Shown {
   if (known.system.startsWith('metric')) return inSmaller(total, smaller);
 
   const written = writeTotal(total, [unit]);
-  const split: Shown = { ...written, remark: '', twoParts: !written.unit };
+  const split: Shown = inTablespoons(written.amount) ?? { ...written, remark: '', twoParts: !written.unit };
   const inSpoons = written.unit !== '' && written.unit !== smaller.text;
   if (inSpoons || (split.twoParts && ENDS_WHOLE.test(written.amount))) return split;
   if (markWithin(value, marksOf(unit), NEAR) !== null) return own;
@@ -170,10 +200,56 @@ const forCooking: MeasureWriter = {
   },
 };
 
+/**
+ * True for what adding up or scaling leaves and nobody can measure: '3.04' eggs, '1 1/16 tsp', '33 1/3' g.
+ * Not for a plain part ('1.5') nor for weights in pounds, ounces or kilograms, and liters.
+ */
+function isOdd(text: string, unit: Unit): boolean {
+  const value = parseQuantity(text);
+  if (value === null || value <= 0 || value > LARGEST) return false;
+  const known = unit.known;
+  if (known?.name === 'g' || known?.name === 'ml') {
+    return /\/|\.\d\d/.test(text) && markWithin(value, marksOf(unit), EXACT) === null;
+  }
+  if (known && known.system !== 'us-volume') return false;
+  return markWithin(value, WITH_EIGHTHS, EXACT) === null;
+}
+
+/** A total in two parts, '2 1/3 cups + 2 1/4 tsp', as the recipe window has it; null when it can stay. */
+function twoPartsForCooking(amount: string): Shown | null {
+  const { total, units } = readTotal(amount, '');
+  const known = units[0].known;
+  if (total === null || units.length < 2 || known?.system !== 'us-volume' || total > LARGEST) return null;
+  return inTablespoons(amount) ?? (ENDS_WHOLE.test(amount) ? null : measured(total / known.size, readUnit(known.name)));
+}
+
+/** A stored total or range as a cook reads it: '3.04' as '3', '1.52 tsp' as '1 1/2 tsp'. */
+export function totalForCooking(amount: string, unit: string): { amount: string; unit: string } {
+  const spooned = unit ? null : twoPartsForCooking(amount);
+  if (spooned) {
+    const count = parseQuantity(spooned.amount);
+    const name = count === null ? spooned.unit : unitText(count, readUnit(spooned.unit));
+    return { amount: `${spooned.remark}${spooned.amount}`, unit: name };
+  }
+  const own = readUnit(unit);
+  // '10.7 oz can' is what the label says.
+  const label = own.known ? undefined : readUnit(unit.trim().split(/\s/)[0]).known;
+  if (label && label.system !== 'us-volume') return { amount, unit };
+  const ends = amount.split(/ ?[-\u2013\u2014] ?| (?:to|or) /);
+  const shown = ends.some((end) => isOdd(end, own)) ? scaledQuantity(amount, unit, 1, forCooking) : null;
+  if (!shown) return { amount, unit };
+  const measuredIn = readUnit(shown.unit);
+  if (shown.amount === '3' && measuredIn.known?.name === 'tsp') return { amount: `${shown.remark}1`, unit: 'tbsp' };
+  const count = parseQuantity(shown.amount);
+  return { amount: `${shown.remark}${shown.amount}`, unit: count === null ? shown.unit : unitText(count, measuredIn) };
+}
+
 /** An ingredient for `factor` times the servings, as the cook reads it; its unit may be another one. */
 export function ingredientForCooking(
   ingredient: { amount: string; unit: string; item: string },
   factor: number
 ): ScaledIngredient & { unit: string } {
-  return scaleIngredientWith(ingredient, factor, forCooking);
+  const scaled = scaleIngredientWith(ingredient, factor, forCooking);
+  // What is not scaled stays as it was written.
+  return scaled.amount === ingredient.amount.trim() ? scaled : agreeInNumber(scaled);
 }

@@ -53,7 +53,7 @@ test('ticks and servings are still there when the recipe is opened again, and ar
   assert.deepEqual([tickedIngredients(), tickedSteps(), servings()], [[], [], '2']);
   show({ recipe: null });
   show({ recipe: { ...SOUP, ingredients: [...SOUP.ingredients], steps: [...SOUP.steps] } });
-  assert.deepEqual([tickedIngredients(), tickedSteps(), servings()], [['3 cup peas'], [0, 3], '3']);
+  assert.deepEqual([tickedIngredients(), tickedSteps(), servings()], [['3 cups peas'], [0, 3], '3']);
 });
 
 test('nothing is written to the browser storage or the address', () => {

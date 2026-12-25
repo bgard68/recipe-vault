@@ -233,6 +233,13 @@
     gap: 10px;
   }
   .meal-day {
-    padding: 12px 10px;
+    padding: 12px 8px;
+  }
+  /* So that 'Snickerdoodles' stays whole in the narrowest column. */
+  .meal-entry {
+    padding: 8px 6px;
+  }
+  .meal-entry-title {
+    font-size: 0.875rem;
   }
 }

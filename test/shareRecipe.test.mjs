@@ -104,7 +104,7 @@ for (const [name, answer] of [
     render(dialog());
     await screen.findByText('We do not know whether sharing is on.');
     assert.match(screen.getByRole('alert').textContent, /could not check whether this recipe is shared/);
-    assert.doesNotMatch(text(), /Sharing is off|Sharing is on/);
+    assert.doesNotMatch(text(), /Sharing is off|Sharing is on|already has a link/);
     assert.ok(!screen.queryByRole('button', { name: 'Create a link' }));
   });
 }
@@ -115,7 +115,7 @@ test('until the first check is answered, the dialog says neither on nor off', as
   render(dialog());
   await waitFor(() => assert.deepEqual(methods(), ['GET']));
   assert.match(text(), /Checking whether this recipe is shared/);
-  assert.doesNotMatch(text(), /Sharing is off|Sharing is on/);
+  assert.doesNotMatch(text(), /Sharing is off|Sharing is on|already has a link/);
   await act(async () => check.resolve(json(200, { shared: false })));
   await screen.findByText('Sharing is off.');
 });
@@ -140,7 +140,7 @@ test('creating a link shows it once; opening the dialog again only says that sha
   answers.GET = shared(true);
   await open(true);
   assert.ok(!screen.queryByLabelText('Link to this recipe'));
-  assert.match(text(), /already on.*cannot be shown again/);
+  assert.match(text(), /already has a link.*cannot be shown again/);
 });
 
 test('focus is on Copy link after a link was made and after it was replaced', async () => {
@@ -259,7 +259,7 @@ test('when neither the stop nor the check after it is answered, it says that it 
   await open(true);
   click('Stop sharing');
   await screen.findByText('We do not know whether sharing is on.');
-  assert.doesNotMatch(text(), /Sharing is off|Sharing is on/);
+  assert.doesNotMatch(text(), /Sharing is off|Sharing is on|already has a link/);
   click('Check again');
   await screen.findByText('Sharing is off.');
 });
@@ -272,7 +272,7 @@ test('a lost answer to Create a link leaves what the server says: on, with no li
   await open(false);
   click('Create a link');
   assert.match((await screen.findByRole('alert')).textContent, /could not make a link.*could not be reached/);
-  assert.match(text(), /Sharing is already on/);
+  assert.match(text(), /This recipe already has a link/);
   assert.equal(methods().filter((m) => m === 'POST').length, 1, 'an unanswered POST was sent again');
 });
 
@@ -309,10 +309,10 @@ test('when another request changed sharing at the same time, it says so and clai
   click('Create a link');
   assert.equal((await screen.findByRole('alert')).textContent, `We could not make a link. ${conflict}`);
   assert.match(text(), /We do not know whether sharing is on\./);
-  assert.doesNotMatch(text(), /Sharing is off|Sharing is on|Sharing is already on/);
+  assert.doesNotMatch(text(), /Sharing is off|Sharing is on|already has a link/);
   assert.deepEqual(methods(), ['GET', 'POST']);
   click('Check again');
-  await screen.findByText(/Sharing is already on/);
+  await screen.findByText(/This recipe already has a link/);
 });
 
 test('a hostile token in the answer is never shown as a link', async () => {

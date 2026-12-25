@@ -23,6 +23,8 @@ import { RecipeFormDetailsFields } from './RecipeFormDetailsFields';
 import { RecipePhotoField } from './RecipePhotoField';
 import { StepsEditor } from './StepsEditor';
 
+const TITLE_MISSING = 'Please enter a recipe title.';
+
 interface RecipeFormModalProps {
   initial?: Recipe | null;
   saving: boolean;
@@ -68,6 +70,8 @@ export function RecipeFormModal({
   // scrolls into view again. The error is at the top of the scrolling fields and Save is in the
   // fixed footer, so without this a failed Save on a scrolled form looks like nothing happened.
   const [error, setError] = useState<{ message: string } | null>(null);
+  // Not once there is a title: it is about something that is over.
+  const shownError = error?.message === TITLE_MISSING && details.title.trim() ? null : error;
   const errorRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (error) errorRef.current?.scrollIntoView({ block: 'nearest' });
@@ -125,7 +129,7 @@ export function RecipeFormModal({
     // The button is disabled then, but the recipe would be saved without the photo.
     if (photo.preparing) return;
     if (!details.title.trim()) {
-      setError({ message: 'Please enter a recipe title.' });
+      setError({ message: TITLE_MISSING });
       return;
     }
     setError(null);
@@ -175,9 +179,9 @@ export function RecipeFormModal({
         </div>
 
         <div ref={scrollRef} className="form-scroll">
-          {error && (
+          {shownError && (
             <div ref={errorRef} className="form-error" role="alert">
-              {error.message}
+              {shownError.message}
             </div>
           )}
 

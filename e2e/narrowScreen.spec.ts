@@ -56,6 +56,24 @@ function questionProblems(question: Locator): Promise<string[]> {
 // Each is a whole journey with several reloads, so it gets longer than the configured 30 seconds.
 test.describe.configure({ timeout: 60_000 });
 
+test('a long recipe name stays whole in the narrowest week with seven columns', async ({ page, api }) => {
+  const recipe = await createRecipe(api, 'Snickerdoodles', [['2', 'cups', 'flour']]);
+  await savePlan(api, [planEntry('e2e-1', WEDNESDAY, recipe, 4)]);
+  await page.setViewportSize({ width: 1100, height: 800 });
+  await signIn(page);
+  const title = (await openView(page, 'Meal plan')).getByRole('button', { name: recipe.title, exact: true });
+  await expect(title).toBeVisible();
+  const lines = () =>
+    title.evaluate(async (button) => {
+      // The font that comes with the page is wider than the one shown until it is there.
+      await document.fonts.ready;
+      const text = document.createRange();
+      text.selectNodeContents(button);
+      return new Set([...text.getClientRects()].map((part) => Math.round(part.top))).size;
+    });
+  await expect.poll(lines, { message: 'lines the one word takes' }).toBe(1);
+});
+
 test('nothing scrolls sideways on a 320 px wide screen', async ({ page, api, openLink }) => {
   const longWord = 'Rindfleischetikettierungsueberwachungssuppe';
   const recipe = await createRecipe(
