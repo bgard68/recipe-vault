@@ -34,4 +34,5 @@ export const SAMPLE_PHOTOS: Readonly<Record<string, string>> = {
   'seed-sausage-balls': new URL('../assets/sampleRecipes/sausage-balls.jpg', import.meta.url).href,
   'seed-cream-cheese-sausage-balls': new URL('../assets/sampleRecipes/cream-cheese-sausage-balls.jpg', import.meta.url).href,
   'seed-sweet-potato-casserole': new URL('../assets/sampleRecipes/sweet-potato-casserole.jpg', import.meta.url).href,
+  'seed-corned-beef-cabbage': new URL('../assets/sampleRecipes/corned-beef-cabbage.jpg', import.meta.url).href,
 };

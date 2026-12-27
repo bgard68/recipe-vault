@@ -2,6 +2,7 @@
 // photos are in samplePhotos.ts; one without a photo shows the picture of its recipe type.
 import type { Recipe } from '../types/recipe';
 import { DEMO_OVEN_DINNERS } from './demoOvenDinners.ts';
+import { DEMO_PRESSURE_COOKER } from './demoPressureCooker.ts';
 import { DEMO_SIDES } from './demoSides.ts';
 import { DEMO_SLOW_COOKER } from './demoSlowCooker.ts';
 import { DEMO_SNACKS } from './demoSnacks.ts';
@@ -19,6 +20,7 @@ const DEMO_ONLY_RECIPES: readonly Recipe[] = [
   ...DEMO_SOUPS,
   ...DEMO_SNACKS,
   ...DEMO_SIDES,
+  ...DEMO_PRESSURE_COOKER,
 ];
 
 /** Every sample recipe there is. */
