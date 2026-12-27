@@ -33,6 +33,9 @@ const DEMO_ONLY = [
   'seed-aunt-suzis-meat-loaf',
   'seed-kellis-taco-soup',
   'seed-stampede-soup',
+  'seed-sausage-balls',
+  'seed-cream-cheese-sausage-balls',
+  'seed-sweet-potato-casserole',
 ];
 
 /** What a picture file of each type starts with, and where. */
