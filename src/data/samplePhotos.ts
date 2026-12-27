@@ -28,4 +28,10 @@ export const SAMPLE_PHOTOS: Readonly<Record<string, string>> = {
   'seed-mexican-chili': new URL('../assets/sampleRecipes/mexican-chili.jpg', import.meta.url).href,
   'seed-aunt-suzis-meat-loaf': new URL('../assets/sampleRecipes/meat-loaf.jpg', import.meta.url).href,
   'seed-kellis-taco-soup': new URL('../assets/sampleRecipes/taco-soup.jpg', import.meta.url).href,
+  'seed-neiman-marcus-casserole': new URL('../assets/sampleRecipes/neiman-marcus-casserole.jpg', import.meta.url).href,
+  'seed-stampede-soup': new URL('../assets/sampleRecipes/stampede-soup.jpg', import.meta.url).href,
+  'seed-white-trash': new URL('../assets/sampleRecipes/white-trash.jpg', import.meta.url).href,
+  'seed-sausage-balls': new URL('../assets/sampleRecipes/sausage-balls.jpg', import.meta.url).href,
+  'seed-cream-cheese-sausage-balls': new URL('../assets/sampleRecipes/cream-cheese-sausage-balls.jpg', import.meta.url).href,
+  'seed-sweet-potato-casserole': new URL('../assets/sampleRecipes/sweet-potato-casserole.jpg', import.meta.url).href,
 };

@@ -69,7 +69,8 @@ export const DEMO_SOUPS: readonly Recipe[] = [
       'Whisk in the half and half. Simmer for 5 minutes.',
       'Add the rotisserie chicken, if you are using it.',
     ],
-    notes: 'The servings, the prep time and the cook time are estimates.',
+    notes:
+      'The servings, the prep time and the cook time are estimates. Substitutions, from another version of this soup: 4 cups of chicken stock instead of the carton of broth, for a thinner soup that makes more. 1/4 cup of cornstarch mixed with 1/4 cup of cold water instead of the butter and flour: stir it in at the end and simmer until thick. 2 cups of heavy cream instead of the half and half, for a richer soup. 2 cups of frozen mixed vegetables, partly thawed, instead of the canned: simmer until tender. 1/2 tsp of black pepper instead of the white, and 1 tsp of kosher salt instead of the salt. You can also simmer a bay leaf in the soup and take it out before serving, and top the soup with 2 tbsp of chopped fresh parsley.',
     createdAt: '2025-02-10T15:00:00.000Z',
     updatedAt: '2025-02-10T15:00:00.000Z',
   },

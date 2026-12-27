@@ -35,7 +35,7 @@ export const DEMO_SIDES: readonly Recipe[] = [
       'Mash the potatoes. Mix in the melted butter, brown sugar, salt and nutmeg, then the eggs. A few lumps are fine. Spread in a 2-quart baking dish.',
       'Choose one topping: this step or one of the next two. Pecan topping: melt the butter and stir in the brown sugar, flour and cinnamon until clumpy. Add the pecans. Scatter it over the potatoes and bake uncovered for about 40 minutes, until browned.',
       'OR marshmallow topping: skip the pecan topping. Bake the potatoes for about 30 minutes, until hot and set. Cover with 2 to 3 cups of mini marshmallows and bake about 10 minutes more, until puffed and golden.',
-      'OR half and half: make half the pecan topping, scatter it over the potatoes and bake for about 30 minutes. Scatter 1 to 2 cups of mini marshmallows on top and bake about 10 minutes more, until puffed and golden.',
+      'OR half and half: make half the pecan topping and scatter it over one side of the dish. Bake for about 30 minutes. Cover the other side with 1 to 1 1/2 cups of mini marshmallows and bake about 10 minutes more, until puffed and golden.',
       'Let cool slightly before serving.',
     ],
     notes:
