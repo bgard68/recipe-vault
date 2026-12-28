@@ -215,7 +215,15 @@ export function App() {
             onAddToShoppingList={kitchen.addToShoppingList}
           />
         )}
-        {view === 'shopping-list' && <ShoppingListView list={kitchen.shoppingList} notify={showToast} />}
+        {view === 'shopping-list' && (
+          <ShoppingListView
+            list={kitchen.shoppingList}
+            recipes={recipes}
+            recipesReady={recipesReady}
+            onAddRecipes={kitchen.addToShoppingList}
+            notify={showToast}
+          />
+        )}
       </main>
 
       <AppFooter isDemo={auth.isDemo} storageMode={storageMode} />

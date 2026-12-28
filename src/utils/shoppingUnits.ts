@@ -112,6 +112,8 @@ export interface Reading {
   /** In the units' smallest unit; null when the amount is not certain. */
   total: number | null;
   units: ShoppingUnit[];
+  /** Of an amount in two parts, what the second comes to: 3 of '1 lb 3 oz'. */
+  rest?: number;
 }
 
 const MEASURES = /^(\d[\d./ ]{0,15}) ?([a-z]{1,11}\.?)(?: (?:\+ )?(\d[\d./ ]{0,15}) ?([a-z]{1,11}\.?))?$/i;
@@ -128,7 +130,7 @@ function readMeasures(text: string): Reading | null {
   // Only a smaller unit goes on with the amount before it.
   if (rest.total === null || !unitsAddUp(first.units[0], rest.units[0])) return null;
   if ((rest.units[0].known?.size ?? Infinity) >= first.units[0].known.size) return null;
-  return { total: first.total + rest.total, units: [...first.units, ...rest.units] };
+  return { total: first.total + rest.total, units: [...first.units, ...rest.units], rest: rest.total };
 }
 
 /** What an amount and its unit come to. */

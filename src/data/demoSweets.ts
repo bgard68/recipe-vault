@@ -7,14 +7,14 @@ export const DEMO_SWEETS: readonly Recipe[] = [
     userId: 'browser-user',
     title: 'Snickerdoodles',
     description: 'Cinnamon sugar cookies with soft centers. The dough needs no chilling.',
-    category: 'Baking',
+    category: 'Snack',
     difficulty: 'Easy',
     prepTime: 15,
     cookTime: 24,
     servings: 24,
     rating: 0,
     favorite: false,
-    tags: ['cookies', 'cinnamon', 'dessert'],
+    tags: ['cookies', 'cinnamon', 'dessert', 'baking', 'holiday'],
     ingredients: [
       { id: 'sd-1', amount: '1', unit: 'cup', item: 'unsalted butter, softened but still slightly cool' },
       { id: 'sd-2', amount: '1 1/2', unit: 'cups', item: 'granulated sugar' },
@@ -52,7 +52,7 @@ export const DEMO_SWEETS: readonly Recipe[] = [
     userId: 'browser-user',
     title: 'Christmas Crack',
     description: 'Saltine toffee: crisp salted crackers under buttery brown sugar toffee and a layer of chocolate.',
-    category: 'Dessert',
+    category: 'Snack',
     difficulty: 'Easy',
     // With the half hour in the fridge.
     prepTime: 45,
@@ -60,7 +60,7 @@ export const DEMO_SWEETS: readonly Recipe[] = [
     servings: 20,
     rating: 0,
     favorite: false,
-    tags: ['christmas', 'candy', 'chocolate'],
+    tags: ['christmas', 'candy', 'chocolate', 'holiday'],
     ingredients: [
       { id: 'st-1', amount: '40', unit: '', item: 'salted saltine crackers, or enough to cover the pan' },
       { id: 'st-2', amount: '1', unit: 'cup', item: 'unsalted butter' },
@@ -94,7 +94,7 @@ export const DEMO_SWEETS: readonly Recipe[] = [
     servings: 12,
     rating: 0,
     favorite: false,
-    tags: ['no-bake', 'candy', 'snack-mix'],
+    tags: ['no-bake', 'candy', 'snack-mix', 'christmas', 'holiday'],
     ingredients: [
       { id: 'wt-1', amount: '12', unit: 'oz', item: "white chocolate, morsels or Baker's bars" },
       { id: 'wt-2', amount: '2', unit: 'tbsp', item: 'crunchy peanut butter' },

@@ -19,21 +19,24 @@ export function FoodRow() {
   ));
 }
 
-/** The chef, who looks at the password while it is shown and shuts their eyes while it is hidden. */
+/**
+ * The chef, who looks at the password while it is shown and shuts their eyes while it is hidden. Both pairs
+ * of eyes are always drawn and the same face stays in the page, so that signIn.css can move from one to the
+ * other: a face that is drawn anew has nothing to move from.
+ */
 export function ChefFace({ looking }: { looking: boolean }) {
   return (
-    <svg className="chef-face" viewBox="6 0 56 62" aria-hidden="true">
+    <svg className={looking ? 'chef-face is-looking' : 'chef-face'} viewBox="6 0 56 62" aria-hidden="true">
       <path className="chef-hat" d="M18 24v-5C9 19 7 9 16 7c3-6 13-7 18-3 5-4 15-3 18 3 9 2 7 12-2 12v5Z" />
       <path d="M17 28v12c0 13 7 20 17 20s17-7 17-20V28" />
-      {looking ? (
-        <>
+      <g className="chef-open">
+        <g className="chef-gaze">
           <ellipse className="chef-eye" cx="27" cy="35" rx="2.3" ry="3.2" />
           <ellipse className="chef-eye" cx="41" cy="35" rx="2.3" ry="3.2" />
-          <path d="M22.5 29.5q4-3 8 0M37.5 29.5q4-3 8 0" />
-        </>
-      ) : (
-        <path d="M22 34q4.5 4 9 0M37 34q4.5 4 9 0" />
-      )}
+        </g>
+        <path className="chef-brows" d="M22.5 29.5q4-3 8 0M37.5 29.5q4-3 8 0" />
+      </g>
+      <path className="chef-shut" d="M22 34q4.5 4 9 0M37 34q4.5 4 9 0" />
       <path className="chef-moustache" d="M34 45C28 42 23 52 10 46M34 45c6-3 11 7 24 1" />
       <path d="M30 53q4 3 8 0" />
     </svg>

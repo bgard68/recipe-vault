@@ -630,6 +630,28 @@ button {
   background: transparent;
 }
 
+/* On a card the tags keep to one line, so that a fourth tag does not make its card, and with it the
+   whole row of cards, taller than the others. Each tag takes the width of its text while there is
+   room, so only a long tag is cut short, and the "+2" stays whole. */
+.recipe-card .tag-row {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: auto;
+  justify-content: start;
+  min-width: 0;
+}
+
+.recipe-card .tag-chip {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.recipe-card .tag-chip.muted {
+  min-width: max-content;
+}
+
 /* Skeleton & Empty */
 .skeleton-card {
   height: 310px;

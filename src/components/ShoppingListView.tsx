@@ -1,8 +1,10 @@
-import { Copy, Printer, RotateCw, ShoppingCart } from 'lucide-react';
+import { BookOpen, Copy, Printer, RotateCw, ShoppingCart } from 'lucide-react';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ShoppingList, UserDocument } from '../types/kitchen';
+import type { Recipe } from '../types/recipe';
 import { reportError } from '../utils/errors';
 import { makeId } from '../utils/format';
+import type { ShoppingAddition } from '../utils/mealPlan';
 import { newsOf, placeOf, rowsWithEdits, type OpenEdit, type ShownRow } from '../utils/openEdits';
 import {
   addItem,
@@ -19,9 +21,16 @@ import '../shoppingList.css';
 import { ShoppingListAdd } from './ShoppingListAdd';
 import { ShoppingListClearDialog } from './ShoppingListClearDialog';
 import { ShoppingListLine } from './ShoppingListLine';
+import { ShoppingRecipePicker } from './ShoppingRecipePicker';
 
 interface ShoppingListViewProps {
   list: UserDocument<ShoppingList>;
+  /** The user's recipes, for "Add from recipes". */
+  recipes: Recipe[];
+  /** False while the recipes are loading or failed to load. */
+  recipesReady: boolean;
+  /** Puts the recipes' ingredients on the list, and tells the user what was added. */
+  onAddRecipes: (additions: ShoppingAddition[]) => void;
   notify: (message: string) => void;
 }
 
@@ -69,12 +78,14 @@ async function copyText(text: string): Promise<boolean> {
 }
 
 /** The shopping list: check items off, add, edit, delete, clear, copy and print. */
-export function ShoppingListView({ list, notify }: ShoppingListViewProps) {
+export function ShoppingListView({ list, recipes, recipesReady, onAddRecipes, notify }: ShoppingListViewProps) {
   const { value, status, saving, problem, update, reload } = list;
   const [confirmingClear, setConfirmingClear] = useState(false);
+  const [pickingRecipes, setPickingRecipes] = useState(false);
   const [announcement, setAnnouncement] = useState({ count: 0, text: '' });
   const { rootRef, headingRef, leaving } = useFocusAfterRemoval();
   const closeClear = useCallback(() => setConfirmingClear(false), []);
+  const closePicker = useCallback(() => setPickingRecipes(false), []);
 
   const [edits, setEdits] = useState<readonly OpenEdit[]>([]);
   // The list as it is, for the counts, and as it is shown: an open form stays in its place.
@@ -90,6 +101,13 @@ export function ShoppingListView({ list, notify }: ShoppingListViewProps) {
     if (!confirmingClear || rows.length > 0) return;
     leaving();
     closeClear();
+  });
+  // No longer ready under "Add from recipes": the button it would give focus back to is gone, and
+  // nothing can be added. It closes, and focus goes to the heading.
+  useLayoutEffect(() => {
+    if (!pickingRecipes || ready) return;
+    leaving();
+    closePicker();
   });
 
   const announce = (text: string) => setAnnouncement((prev) => ({ count: prev.count + 1, text }));
@@ -206,12 +224,21 @@ export function ShoppingListView({ list, notify }: ShoppingListViewProps) {
             }}
           />
         )}
+        {ready && (
+          <div className="shopping-from-recipes no-print">
+            <button type="button" className="btn btn-secondary" onClick={() => setPickingRecipes(true)}>
+              <BookOpen size={16} aria-hidden="true" /> Add from recipes
+            </button>
+          </div>
+        )}
 
         {ready && shown.length === 0 && (
           <div className="empty-state">
             <ShoppingCart size={36} aria-hidden="true" />
             <h3>Nothing to buy</h3>
-            <p>Type an item above, or add the ingredients of a recipe.</p>
+            <p>
+              Type an item above, or choose <span className="shopping-button-name">Add from recipes</span>.
+            </p>
           </div>
         )}
 
@@ -272,6 +299,20 @@ export function ShoppingListView({ list, notify }: ShoppingListViewProps) {
             setEdits([]);
             update(removeItems(rows.flatMap((row) => row.ids)));
             announce('Shopping list cleared');
+          }}
+        />
+      )}
+
+      {/* What was added is told by the app's own message, as from a recipe's window. */}
+      {pickingRecipes && (
+        <ShoppingRecipePicker
+          list={value}
+          recipes={recipes}
+          recipesReady={recipesReady}
+          onClose={closePicker}
+          onAdd={(additions) => {
+            closePicker();
+            onAddRecipes(additions);
           }}
         />
       )}

@@ -14,7 +14,7 @@ export const DEMO_SNACKS: readonly Recipe[] = [
     servings: 15,
     rating: 0,
     favorite: false,
-    tags: ['sausage', 'party', 'baked'],
+    tags: ['sausage', 'party', 'breakfast', 'holiday', 'baking-mix'],
     ingredients: [
       { id: 'sb-1', amount: '1', unit: 'lb', item: 'ground pork sausage, at room temperature' },
       { id: 'sb-2', amount: '2', unit: 'cups', item: 'Pioneer Buttermilk Baking Mix' },
@@ -45,7 +45,7 @@ export const DEMO_SNACKS: readonly Recipe[] = [
     servings: 20,
     rating: 0,
     favorite: false,
-    tags: ['sausage', 'party', 'baked'],
+    tags: ['sausage', 'party', 'holiday', 'snack', 'breakfast', 'baking-mix'],
     ingredients: [
       { id: 'cb-1', amount: '1', unit: 'lb', item: 'hot sausage, uncooked' },
       { id: 'cb-2', amount: '1', unit: '(8 oz) package', item: 'cream cheese, softened' },

@@ -14,7 +14,7 @@ export const DEMO_PRESSURE_COOKER: readonly Recipe[] = [
     servings: 6,
     rating: 0,
     favorite: false,
-    tags: ['beef', 'instant-pot', 'one-pot'],
+    tags: ['beef', 'instant-pot', 'one-pot', "new year's", 'easter'],
     ingredients: [
       { id: 'cbc-1', amount: '3', unit: 'lb', item: 'corned beef brisket, with its spice packet' },
       { id: 'cbc-2', amount: '1', unit: 'medium', item: 'onion, cut into wedges' },
