@@ -202,7 +202,8 @@ const forCooking: MeasureWriter = {
 
 /**
  * True for what adding up or scaling leaves and nobody can measure: '3.04' eggs, '1 1/16 tsp', '33 1/3' g.
- * Not for a plain part ('1.5') nor for weights in pounds, ounces or kilograms, and liters.
+ * By the unit's own marks, as the recipe window measures: '1/8' cup, '2/3' tbsp and '3/8' lb are odd,
+ * '1/8' tsp is not. Nor is a plain part that is a mark: '1.5' tbsp, '1.27' kg.
  */
 function isOdd(text: string, unit: Unit): boolean {
   const value = parseQuantity(text);
@@ -211,16 +212,21 @@ function isOdd(text: string, unit: Unit): boolean {
   if (known?.name === 'g' || known?.name === 'ml') {
     return /\/|\.\d\d/.test(text) && markWithin(value, marksOf(unit), EXACT) === null;
   }
-  if (known && known.system !== 'us-volume') return false;
-  return markWithin(value, WITH_EIGHTHS, EXACT) === null;
+  return markWithin(value, marksOf(unit), EXACT) === null;
 }
 
-/** A total in two parts, '2 1/3 cups + 2 1/4 tsp', as the recipe window has it; null when it can stay. */
+/**
+ * A total in two parts, '2 1/3 cups + 2 1/4 tsp' or '1 lb 3 1/2 oz', as the recipe window has it for a
+ * recipe in the first of its units; null when it stays as it is.
+ */
 function twoPartsForCooking(amount: string): Shown | null {
-  const { total, units } = readTotal(amount, '');
+  const { total, units, rest = 0 } = readTotal(amount, '');
   const known = units[0].known;
-  if (total === null || units.length < 2 || known?.system !== 'us-volume' || total > LARGEST) return null;
-  return inTablespoons(amount) ?? (ENDS_WHOLE.test(amount) ? null : measured(total / known.size, readUnit(known.name)));
+  // Grams and liters are never written in two parts.
+  if (total === null || units.length < 2 || !known?.leads || total > LARGEST) return null;
+  // A second part of a quarter cup, a tablespoon or a pound was typed, '1 cup + 24 tsp', and stays.
+  if (rest >= known.size / Math.max(...known.leads)) return null;
+  return measured(total / known.size, readUnit(known.name));
 }
 
 /** A stored total or range as a cook reads it: '3.04' as '3', '1.52 tsp' as '1 1/2 tsp'. */
@@ -239,7 +245,6 @@ export function totalForCooking(amount: string, unit: string): { amount: string;
   const shown = ends.some((end) => isOdd(end, own)) ? scaledQuantity(amount, unit, 1, forCooking) : null;
   if (!shown) return { amount, unit };
   const measuredIn = readUnit(shown.unit);
-  if (shown.amount === '3' && measuredIn.known?.name === 'tsp') return { amount: `${shown.remark}1`, unit: 'tbsp' };
   const count = parseQuantity(shown.amount);
   return { amount: `${shown.remark}${shown.amount}`, unit: count === null ? shown.unit : unitText(count, measuredIn) };
 }

@@ -222,13 +222,22 @@
   background: var(--surface);
 }
 
-.password-text {
+/* The password and, while it is shown, the note about its comma under it. The two lines fit in the
+   height the box has anyway, so that showing the password moves nothing around the box. */
+.password-lines {
   display: flex;
   flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+  margin-right: 10px;
+}
+
+.password-text {
+  display: flex;
   align-items: center;
   gap: 3px;
   min-width: 0;
-  margin-right: 10px;
   color: var(--teal);
   font: 600 1.06rem Consolas, Menlo, monospace;
   overflow-wrap: anywhere;
@@ -238,6 +247,15 @@
   flex: 0 1 22px;
   min-width: 0;
   height: 22px;
+}
+
+/* Not part of the password: a selection drawn over the box leaves it out. */
+.password-note {
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  line-height: 1.2;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .password-text svg,
@@ -265,6 +283,12 @@
   -webkit-tap-highlight-color: transparent;
 }
 
+/* "Show" is wider than "Hide": the label keeps one width, so that a press does not move the face. */
+.password-show > span {
+  min-width: 2.75em;
+  text-align: left;
+}
+
 .password-show:active {
   background: #cfe3d9;
 }
@@ -279,9 +303,79 @@
   fill: var(--surface);
 }
 
+/* Hidden: the open eyes are there, shut to a line and unseen, under brows that have come down. Unseen by
+   `visibility`: nothing on this card is made fainter. */
+.chef-open {
+  visibility: hidden;
+}
+
 .chef-eye {
   fill: currentColor;
   stroke: none;
+  /* Each eye shuts about its own middle. */
+  transform-box: fill-box;
+  transform-origin: center;
+  transform: scaleY(0.12);
+}
+
+.chef-brows {
+  transform: translateY(2px);
+}
+
+/* Shown: the eyes are open and look left, at the password. */
+.is-looking .chef-open {
+  visibility: visible;
+}
+
+.is-looking .chef-eye {
+  transform: scaleY(1);
+}
+
+.is-looking .chef-brows {
+  transform: translateY(0);
+}
+
+.is-looking .chef-gaze {
+  transform: translateX(-3.5px);
+}
+
+.is-looking .chef-shut {
+  visibility: hidden;
+}
+
+/* Only a press of Show or Hide moves the face, and nothing repeats. Somebody who asked for less motion
+   gets the same two faces without the way between them. */
+@media (prefers-reduced-motion: no-preference) {
+  /* Hide, 200ms: the eyes come back to the middle and shut while the brows drop; at 180ms the arcs take
+     their place, at once. */
+  .chef-gaze {
+    transition: transform 100ms ease-out;
+  }
+
+  .chef-eye,
+  .chef-brows {
+    transition: transform 140ms cubic-bezier(0.4, 0, 1, 1) 60ms;
+  }
+
+  .chef-open,
+  .chef-shut {
+    transition: visibility 0s linear 180ms;
+  }
+
+  /* Show, 400ms: the eyes take the place of the arcs at once, open as the brows rise, and then look left. */
+  .is-looking .chef-open,
+  .is-looking .chef-shut {
+    transition: visibility 0s linear 0s;
+  }
+
+  .is-looking .chef-eye,
+  .is-looking .chef-brows {
+    transition: transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+
+  .is-looking .chef-gaze {
+    transition: transform 240ms cubic-bezier(0.2, 0.8, 0.2, 1) 160ms;
+  }
 }
 
 .chef-moustache {
@@ -303,12 +397,18 @@
   margin-top: 8px;
 }
 
-/* A line is kept free for the message, so that a short one moves nothing. */
+/* Two lines are kept free for the message, so that one of one or two lines moves nothing. Only the
+   message that copying was refused is longer: on a phone it takes three, and the card grows by one. */
 .password-status {
-  min-height: 1.5em;
+  min-height: 3em;
 }
 
 .password-status + .muted-copy {
+  margin-bottom: 14px;
+}
+
+/* With no password there is no paragraph after the message, which keeps the same room below it. */
+.password-status:last-child {
   margin-bottom: 14px;
 }
 
