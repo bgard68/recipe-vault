@@ -35,4 +35,13 @@ export const SAMPLE_PHOTOS: Readonly<Record<string, string>> = {
   'seed-cream-cheese-sausage-balls': new URL('../assets/sampleRecipes/cream-cheese-sausage-balls.jpg', import.meta.url).href,
   'seed-sweet-potato-casserole': new URL('../assets/sampleRecipes/sweet-potato-casserole.jpg', import.meta.url).href,
   'seed-corned-beef-cabbage': new URL('../assets/sampleRecipes/corned-beef-cabbage.jpg', import.meta.url).href,
+  'seed-lizs-baked-spaghetti': new URL('../assets/sampleRecipes/baked-spaghetti.jpg', import.meta.url).href,
+  'seed-snickerdoodle-cheesecake-bars': new URL('../assets/sampleRecipes/snickerdoodle-cheesecake-bars.jpg', import.meta.url).href,
+  'seed-sausage-stuffed-crescents': new URL('../assets/sampleRecipes/stuffed-crescents.jpg', import.meta.url).href,
+  'seed-baking-mix-pancakes': new URL('../assets/sampleRecipes/pancakes-waffles.jpg', import.meta.url).href,
+  'seed-baking-mix-biscuits': new URL('../assets/sampleRecipes/buttermilk-biscuits.jpg', import.meta.url).href,
+  'seed-brownie-cupcakes': new URL('../assets/sampleRecipes/brownie-cupcakes.jpg', import.meta.url).href,
+  'seed-cranberry-orange-scones': new URL('../assets/sampleRecipes/cranberry-orange-scones.jpg', import.meta.url).href,
+  'seed-chocolate-espresso-loaf': new URL('../assets/sampleRecipes/chocolate-espresso-loaf.jpg', import.meta.url).href,
+  'seed-chicken-broccoli-bake': new URL('../assets/sampleRecipes/chicken-broccoli-bake.jpg', import.meta.url).href,
 };

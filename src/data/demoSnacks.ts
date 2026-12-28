@@ -17,7 +17,7 @@ export const DEMO_SNACKS: readonly Recipe[] = [
     tags: ['sausage', 'party', 'baked'],
     ingredients: [
       { id: 'sb-1', amount: '1', unit: 'lb', item: 'ground pork sausage, at room temperature' },
-      { id: 'sb-2', amount: '2', unit: 'cups', item: "Pilgrim's baking mix" },
+      { id: 'sb-2', amount: '2', unit: 'cups', item: 'Pioneer Buttermilk Baking Mix' },
       { id: 'sb-3', amount: '12', unit: 'oz', item: 'Cracker Barrel sharp cheddar, from a block, freshly grated' },
     ],
     steps: [

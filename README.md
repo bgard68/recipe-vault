@@ -230,5 +230,8 @@ those are from Unsplash, under the [Unsplash License](https://unsplash.com/licen
 `dinner.webp`, `saltine-toffee.webp`, `snickerdoodles.webp`, `cheesy-chicken-chili.jpg`,
 `champion-bean-cheese-dip.jpg`, `mexican-chili.jpg`, `meat-loaf.jpg`, `taco-soup.jpg`,
 `neiman-marcus-casserole.jpg`, `stampede-soup.jpg`, `white-trash.jpg`, `sausage-balls.jpg`,
-`cream-cheese-sausage-balls.jpg`, `sweet-potato-casserole.jpg` and `corned-beef-cabbage.jpg`,
+`cream-cheese-sausage-balls.jpg`, `sweet-potato-casserole.jpg`, `corned-beef-cabbage.jpg`,
+`baked-spaghetti.jpg`, `snickerdoodle-cheesecake-bars.jpg`, `stuffed-crescents.jpg`,
+`pancakes-waffles.jpg`, `buttermilk-biscuits.jpg`, `brownie-cupcakes.jpg`,
+`cranberry-orange-scones.jpg`, `chocolate-espresso-loaf.jpg` and `chicken-broccoli-bake.jpg`,
 which the owner made with an AI tool, as they did the sign-in photo in `src/assets/signIn`.
