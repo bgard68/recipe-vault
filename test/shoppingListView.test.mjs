@@ -679,3 +679,28 @@ test('clearing the items closes the forms that are open on them', () => {
   fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Clear all' }));
   assert.ok(screen.getByText('Nothing to buy'));
 });
+
+// What the button opens is in shoppingRecipePicker.test.mjs.
+test('"Add from recipes" is under the box to add an item, on a loaded list only, and is not printed', () => {
+  const fromRecipes = () => screen.queryByRole('button', { name: 'Add from recipes' });
+  show([BEEF]);
+  const add = document.querySelector('form.shopping-add');
+  assert.ok(add.nextElementSibling.contains(fromRecipes()), 'directly under the box');
+  assert.ok(fromRecipes().closest('.no-print') !== null, 'not on the printed page');
+  assert.equal(fromRecipes().type, 'button');
+  cleanup();
+
+  // An empty list names the button by the words on it.
+  show([]);
+  const sentence = screen.getByText('Nothing to buy').nextElementSibling;
+  assert.equal(sentence.textContent, `Type an item above, or choose ${fromRecipes().textContent.trim()}.`);
+  cleanup();
+
+  for (const status of ['loading', 'failed']) {
+    // A list that is on screen from before is kept, but nothing can be added to it.
+    show([BEEF], { status });
+    assert.ok(box('2 lb beef'), status);
+    assert.equal(fromRecipes(), null, status);
+    cleanup();
+  }
+});

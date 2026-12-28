@@ -219,6 +219,153 @@
   margin-top: 28px;
 }
 
+/* "Add from recipes": the button under the box to add an item, and its dialog. */
+.shopping-add:has(+ .shopping-from-recipes) {
+  margin-bottom: 8px;
+}
+
+.shopping-from-recipes {
+  display: flex;
+  margin-bottom: 20px;
+}
+
+/* The button's name in the sentence of an empty list: its words stay on one line. */
+.shopping-button-name {
+  white-space: nowrap;
+}
+
+/* 16px, as the box to add an item: iOS zooms the page in on a focused field with smaller text. */
+.shopping-pick .field input {
+  min-height: 48px;
+  font-size: 16px;
+}
+
+.shopping-recipes {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Bordered as a choice in the meal plan's picker (.meal-plan-choice). */
+.shopping-recipe {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: 56px;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+}
+
+.shopping-recipe.is-chosen {
+  background: var(--surface-muted);
+}
+
+/* The whole row is the checkbox: its label fills the row. */
+.shopping-recipe-label {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  min-height: 56px;
+  padding: 8px 12px;
+  cursor: pointer;
+}
+
+.shopping-recipe-label:has(input:disabled) {
+  cursor: default;
+}
+
+/* A recipe that cannot be chosen: its title is as quiet as the "No ingredients" beside it. */
+.shopping-recipe-label:has(input:disabled) .shopping-recipe-title {
+  color: var(--text-muted);
+}
+
+.shopping-recipe-label input {
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  accent-color: var(--sage);
+}
+
+/* A long title goes on to more lines; it is never cut short. */
+.shopping-recipe-title {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.shopping-recipe-label .muted-small {
+  flex-shrink: 0;
+}
+
+.shopping-recipe-servings {
+  flex-shrink: 0;
+  padding-right: 8px;
+}
+
+/* As wide as '100 servings', so the buttons stay where they are while the number changes. */
+.shopping-recipe-servings strong {
+  min-width: 6.5em;
+  font-size: 0.9rem;
+  text-align: center;
+}
+
+.shopping-recipe .scaler-btn {
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+}
+
+.shopping-recipe .scaler-btn:focus-visible {
+  outline: 3px solid var(--accent-hover);
+  outline-offset: 2px;
+}
+
+.shopping-pick-summary {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 0.87rem;
+  overflow-wrap: anywhere;
+}
+
+.shopping-pick-buttons {
+  display: flex;
+  flex-shrink: 0;
+  gap: 8px;
+}
+
+@media (max-width: 480px) {
+  .shopping-from-recipes .btn {
+    flex: 1;
+  }
+
+  /* The servings on a line of their own, under the title. */
+  .shopping-recipe {
+    flex-wrap: wrap;
+  }
+  .shopping-recipe-label {
+    flex-basis: 100%;
+  }
+  .shopping-recipe-servings {
+    padding: 0 12px 8px 48px;
+  }
+
+  /* What was chosen above the two buttons, which share the width. */
+  .shopping-pick-footer {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .shopping-pick-buttons .btn {
+    flex: 1 1 0;
+  }
+}
+
 @media print {
   /* The app's page area is hidden in print, for the recipe window. This page is its own print. */
   .main-content.no-print:has(.shopping) {

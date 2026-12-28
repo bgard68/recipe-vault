@@ -1,6 +1,7 @@
 import { Plus } from 'lucide-react';
 import { useRef, useState, type FormEvent } from 'react';
 import { KITCHEN_LIMITS, type ShoppingItem } from '../types/kitchen';
+import { LIST_FULL_MESSAGE } from '../utils/sharedMessages';
 import { fieldsProblem, typedItem } from '../utils/shoppingList';
 
 interface ShoppingListAddProps {
@@ -22,7 +23,7 @@ export function ShoppingListAdd({ count, onAdd }: ShoppingListAddProps) {
     e.preventDefault();
     const item = typedItem(text);
     const full = count >= KITCHEN_LIMITS.shoppingItems;
-    const wrong = full ? 'The list is full. Clear the done items or delete some first.' : fieldsProblem(item);
+    const wrong = full ? LIST_FULL_MESSAGE : fieldsProblem(item);
     setRefused(wrong ? { why: wrong, count } : null);
     inputRef.current?.focus();
     if (wrong) return;

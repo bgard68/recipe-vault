@@ -153,6 +153,18 @@ test('a recipe is found by searching and added with its own servings; focus goes
   }
 });
 
+test('a recipe saved without servings is offered without "Serves 0"', () => {
+  const bread = { ...soup, id: 'bread', title: 'Bread', servings: 0 };
+  show({ recipes: [soup, bread] });
+  press(button('Add a recipe to Friday 6 March 2026'));
+  const dialog = screen.getByRole('dialog', { name: 'Add a recipe' });
+  const choices = [...dialog.querySelectorAll('.meal-plan-choice')].map((choice) => [...choice.children].map((part) => part.textContent));
+  // Bread has its title alone: nothing is said of servings it does not have.
+  assert.deepEqual(choices, [['Bread'], ['Soup', 'Serves 4']]);
+  assert.doesNotMatch(dialog.textContent, /Serves 0/);
+  assert.ok(within(dialog).getByRole('button', { name: 'Bread' }), 'named by its title alone');
+});
+
 test('the day and servings are changed, and focus follows the recipe', () => {
   show({ entries: [entry('a', '2026-03-04')] });
   press(button('Change day or servings of Soup, Wednesday 4 March 2026'));

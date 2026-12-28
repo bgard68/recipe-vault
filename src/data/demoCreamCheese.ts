@@ -14,7 +14,7 @@ export const DEMO_CREAM_CHEESE: readonly Recipe[] = [
     servings: 8,
     rating: 0,
     favorite: false,
-    tags: ['cheesecake', 'cinnamon', 'baked'],
+    tags: ['cheesecake', 'cinnamon', 'baking', 'dessert', 'holiday'],
     ingredients: [
       { id: 'scb-1', amount: '1 1/2', unit: 'cups', item: 'flour' },
       { id: 'scb-2', amount: '1/4', unit: 'cup', item: 'sugar, for the crust' },
@@ -55,7 +55,7 @@ export const DEMO_CREAM_CHEESE: readonly Recipe[] = [
     servings: 8,
     rating: 0,
     favorite: false,
-    tags: ['sausage', 'make-ahead', 'baked'],
+    tags: ['sausage', 'make-ahead', 'baking-mix', 'holiday', 'breakfast'],
     ingredients: [
       { id: 'ssc-1', amount: '12', unit: 'oz', item: 'maple breakfast pork sausage links, casings removed' },
       { id: 'ssc-2', amount: '1', unit: '(8 oz) package', item: 'Philadelphia cream cheese, softened' },
