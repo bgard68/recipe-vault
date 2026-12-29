@@ -36,6 +36,7 @@ guessing.
 | One person could stop the free app for the rest of the day | [52](#52-one-person-could-use-up-the-days-outgoing-traffic) |
 | A rollback or an old tab could erase newer data | [53](#53-older-code-erased-or-refused-what-a-newer-version-stored) |
 | The recipe form stayed locked after a sign-in window was closed | [57](#57-the-form-stayed-locked-while-the-sign-in-was-renewed) |
+| Random browser tests timed out while the app was fine | [74](#74-the-app-waited-for-googles-fonts) |
 | Importing a backup doubled the recipes | [58](#58-importing-a-backup-made-copies-without-asking) |
 | A database fault left the user waiting instead of "try again" | [60](#60-a-database-fault-took-longer-than-the-app-waits) |
 
@@ -927,6 +928,46 @@ in `14ef2f6`, the commit that added entries 52 to 56, but was not written down t
   has the wrong color in its last corner, so both still fail.
 - **Prevention:** a test reads the tab's name at the moment the recipe appears. It failed every time before the fix.
 
+### 74. The app waited for Google's fonts
+
+- **Symptom:** on 28 December different browser tests timed out from run to run on unchanged code. The browser of
+  everyone who opened the app also contacted Google, which the owner had not been told in so many words.
+- **Found by:** the traces of the failed tests, where requests to Google's two font hosts hung for 7 to 30 seconds
+  while the app's own files loaded in under half a second.
+- **Root cause:** `index.html` had linked Google Fonts since the first version of the code (`fd0b6aa`).
+- **Fix:** the four font files are part of the site (`src/fonts.css`, `d361f56`). The content policy no longer allows
+  any other site for styles or fonts.
+- **Prevention:** `ownFonts.test.mjs` fails when a page, a stylesheet or the content policy names another site for
+  them, and the browser tests no longer make an exception for Google. A new outside tool, package or service is put to
+  the owner first.
+
+### 75. Hidden buttons lay past the edge of a narrow screen
+
+- **Symptom:** while items on the shopping list were being made draggable, the browser test at 320 px found buttons
+  partly off the screen. Nothing was visible: they were the arrows, hidden until they are asked for.
+- **Root cause:** the box that hides them is 1 px wide and lined its buttons up from its end, so they reached out of
+  it to the left.
+- **Fix:** while hidden, they line up from its start (`d361f56`).
+- **Prevention:** `narrowScreen.spec.ts`, which had been there before and did not change.
+
+### 76. A tap was lost after an edit saved with Enter
+
+- **Symptom:** in the same change, on a phone, the first tap after such an edit did nothing.
+- **Found by:** the designer's review, in a real browser, before release.
+- **Root cause:** focus went back to the item's menu button and counted as keyboard focus, which opened the item's
+  arrows. The next tap closed them, and the page moved up under the finger.
+- **Fix:** only the arrows and the grip open the arrows (`d361f56`).
+- **Prevention:** a browser test in `shoppingListDrag.spec.ts`, which fails without the fix.
+
+### 77. An item dropped above a deleted one went back
+
+- **Symptom:** in the same change, an item dropped right above an open edit form did not move when the form's item had
+  been deleted on another device.
+- **Found by:** writing the tests for dragging, before release.
+- **Root cause:** the drop looked for its place by the next row, which was no longer on the list.
+- **Fix:** it goes by the next row that is still on the list, or to the end (`d361f56`).
+- **Prevention:** a test in `shoppingListDrag.test.mjs` for both cases.
+
 ## What caught what
 
 | Gate | Caught |
@@ -934,13 +975,13 @@ in `14ef2f6`, the commit that added entries 52 to 56, but was not written down t
 | CodeQL | 4 |
 | CI failures and kept logs | 16, 18, 21, 22, 64, 66, 72, 73 |
 | Manual 20-run soak | 19 |
-| Local runs | 17, 20, 33, 65 |
+| Local runs | 17, 20, 33, 65, 74, 75, 77 |
 | Dependabot | 23 |
 | Azure deployment and sign-in errors | 24, 25, 27 |
 | Infrastructure what-if | 14 |
 | The owner | 30 |
 | Senior reviews of the released code | 35-48, 57-61, 67-71, and the later parts of 10 and 12 |
-| Reviews of a change before release | 49, 51, and the faults in the first fixes of 12, 37, 38, 40, 43, 45, 52 and 53 |
+| Reviews of a change before release | 49, 51, 76, and the faults in the first fixes of 12, 37, 38, 40, 43, 45, 52 and 53 |
 | A test run on the combined change | 33, 50, 62, 63 |
 
 The commits for entries 1-3, 5, 6, 8-13, 15, 26, 28, 29, 31, 32 and 34 do not record how each
@@ -970,6 +1011,8 @@ problem was first found.
 - Whatever waits for a window the page cannot see offers a way out.
 - A test that fails now and then may have found a fault in the code: look there before blaming the test.
 - Work done in parts is tested together before it is committed.
+- The site loads its own fonts, scripts and styles. The owner is told before a third-party tool, package or
+  service is used.
 - Test logs are kept until they are no longer needed.
 - Every workflow started by a push or pull request has path filters, except the secret scan:
   documentation deploys nothing and runs no build.

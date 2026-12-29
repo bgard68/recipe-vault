@@ -242,7 +242,8 @@ overwriting a newer edit.
 `shoppingListLines.spec.ts`: an item is crossed out in its place, moved and deleted, at computer and at phone size.
 
 `shoppingListDrag.spec.ts`: an item dragged with the mouse and kept over a reload; the page scrolling while an item is
-held at its top or bottom edge; on a phone, a finger beside the grip only scrolls, and a tap on the grip shows the arrows.
+held at its top or bottom edge; on a phone, a finger beside the grip only scrolls, a tap on the grip shows the arrows,
+and the first tap after an edit saved with Enter counts.
 
 `sharing.spec.ts`:
 

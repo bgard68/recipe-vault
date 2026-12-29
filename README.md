@@ -235,3 +235,5 @@ those are from Unsplash, under the [Unsplash License](https://unsplash.com/licen
 `pancakes-waffles.jpg`, `buttermilk-biscuits.jpg`, `brownie-cupcakes.jpg`,
 `cranberry-orange-scones.jpg`, `chocolate-espresso-loaf.jpg` and `chicken-broccoli-bake.jpg`,
 which the owner made with an AI tool, as they did the sign-in photo in `src/assets/signIn`.
+The fonts in `src/fonts`, Inter and Fraunces, are copies from [Fontsource](https://fontsource.org)
+under the SIL Open Font License 1.1; its texts are in `public/licenses`.
