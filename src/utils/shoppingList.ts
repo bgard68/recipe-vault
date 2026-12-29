@@ -25,7 +25,7 @@ export interface AddResult {
   leftOut: number;
 }
 
-type ListChange = (current: ShoppingList) => ShoppingList;
+export type ListChange = (current: ShoppingList) => ShoppingList;
 
 /** Leaves room in an id's 100 characters for the line's number. */
 const ADDITION_ID = /^[A-Za-z0-9_-]{8,90}$/;
@@ -218,6 +218,19 @@ export function moveRowBefore(ids: string[], beforeIds: string[]): ListChange {
     if (moved.length === 0 || at < 0) return current;
     const items = [...rest.slice(0, at), ...moved, ...rest.slice(at)];
     // Already there, as when the change is applied again: the same list, so nothing is saved.
+    return items.every((item, index) => item === current.items[index]) ? current : { items };
+  };
+}
+
+/**
+ * Moves a row to the end: the lines with `ids` go after all others, in their own order. With none
+ * of them left, or all of them there already, the list comes back as it is.
+ */
+export function moveRowToEnd(ids: string[]): ListChange {
+  const moving = new Set(ids);
+  return (current) => {
+    const moved = current.items.filter((item) => moving.has(item.id));
+    const items = [...current.items.filter((item) => !moving.has(item.id)), ...moved];
     return items.every((item, index) => item === current.items[index]) ? current : { items };
   };
 }

@@ -7,7 +7,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type RefObject,
 } from 'react';
-import { clearRowDrag, scrollNearEdge, showRowDrag } from '../utils/rowDragLayout';
+import { clearRowDrag, scrollerOf, scrollNearEdge, showRowDrag } from '../utils/rowDragLayout';
 
 /** How far a pressed grip moves before it is a drag, in px: a finger never taps quite still. */
 const DRAG_START = 6;
@@ -47,7 +47,7 @@ export function useRowDrag({ listRef, onDrop, onTap }: UseRowDragOptions) {
   useLayoutEffect(() => {
     const list = listRef.current;
     if (!press || !list) return undefined;
-    const scroller = list.closest<HTMLElement>('.form-scroll');
+    const scroller = scrollerOf(list);
     const listeners = new AbortController();
     const { signal } = listeners;
     let pointerY = press.y;
@@ -68,7 +68,7 @@ export function useRowDrag({ listRef, onDrop, onTap }: UseRowDragOptions) {
     // the mouse wheel moves the list under it.
     const onFrame = (time: number) => {
       if (heldAt === null) return;
-      if (scroller) scrollNearEdge(scroller, list, pointerY, time - (frameTime ?? time));
+      scrollNearEdge(scroller, list, pointerY, time - (frameTime ?? time));
       frameTime = time;
       if (show(heldAt) === null) end();
       else frame = requestAnimationFrame(onFrame);

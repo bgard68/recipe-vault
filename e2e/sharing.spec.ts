@@ -5,7 +5,7 @@ import { expect, signIn } from './fixtures';
 import { createRecipe, linkStatus } from './kitchenApi';
 import { test } from './kitchenFixtures';
 import { WEB_URL } from './support/servers';
-import { apiPaths, FONT_HOSTS, otherHosts, PHOTO_HOST, SOURCE_HOST, watch } from './traffic';
+import { apiPaths, otherHosts, PHOTO_HOST, SOURCE_HOST, watch } from './traffic';
 import { openRecipe, pressForToken } from './views';
 import { DEAD_LINK, WORDS } from './words';
 
@@ -129,7 +129,7 @@ test('the token is in no address, and a shared page needs no sign-in and no Micr
   await expect(visit.page.getByRole('heading', { name: recipe.title })).toBeVisible();
   await visit.page.waitForLoadState('networkidle');
 
-  expect(otherHosts(visit.requests, microsoftSite).filter((host) => !FONT_HOSTS.includes(host))).toEqual([]);
+  expect(otherHosts(visit.requests, microsoftSite)).toEqual([]);
   expect(visit.requests.map((r) => r.url()).filter((url) => /msal/i.test(url)), 'the Microsoft library is not loaded').toEqual([]);
   expect(apiPaths(visit.requests)).toContain('/api/shared');
   // The health check may wake a sleeping API; it says nothing about anyone.

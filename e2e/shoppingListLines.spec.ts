@@ -26,9 +26,11 @@ test('items are crossed out in place, moved and deleted, on a computer and on a 
   await expect(names).toHaveText(['milk', 'salt', '2 lb beef']);
   await expect(up).toBeFocused();
 
-  // On a phone Edit and Delete are in the line's menu, and nothing is wider than the screen.
+  // On a phone the arrows come with a tap on the grip, Edit and Delete are in the line's menu, and
+  // nothing is wider than the screen.
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(list.getByRole('button', { name: 'Edit salt' })).toBeHidden();
+  await list.getByRole('button', { name: 'Reorder salt' }).click();
   await list.getByRole('button', { name: 'Move salt up' }).click();
   await expect(names).toHaveText(['salt', 'milk', '2 lb beef']);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);

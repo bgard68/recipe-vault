@@ -1,7 +1,7 @@
 import { BookOpen, Copy, Printer, RotateCw, ShoppingCart } from 'lucide-react';
 import { useCallback, useLayoutEffect, useMemo, useState } from 'react';
-import type { MoveDirection } from '../hooks/useMoveIngredient';
 import { useShoppingListFocus } from '../hooks/useShoppingListFocus';
+import { useShoppingListOrder } from '../hooks/useShoppingListOrder';
 import type { ShoppingList, UserDocument } from '../types/kitchen';
 import type { Recipe } from '../types/recipe';
 import { reportError } from '../utils/errors';
@@ -13,7 +13,6 @@ import {
   checkRow,
   editRow,
   listAsText,
-  moveRowBefore,
   removeCheckedItems,
   removeItems,
   shoppingRows,
@@ -84,6 +83,7 @@ export function ShoppingListView({ list, recipes, recipesReady, onAddRecipes, no
   });
 
   const announce = (text: string) => setAnnouncement((prev) => ({ count: prev.count + 1, text }));
+  const { listRef, arrowsOn, draggedKey, gripProps, move } = useShoppingListOrder({ list, shown, moving, announce });
 
   const copy = async () => {
     const copied = await copyText(listAsText(value));
@@ -114,19 +114,6 @@ export function ShoppingListView({ list, recipes, recipesReady, onAddRecipes, no
     // The row it is in now, which may be another one's or have more in it.
     const saved = shoppingRows(change(value)).find((row) => row.ids.some((id) => opened.ids.includes(id)));
     announce(saved ? `${itemText(saved.item)} saved` : 'Saved');
-  };
-
-  const move = (row: ShownRow, direction: MoveDirection) => {
-    const from = shown.indexOf(row);
-    const to = direction === 'up' ? from - 1 : from + 1;
-    const other = shown[to];
-    const change = direction === 'up' ? moveRowBefore(row.ids, other.ids) : moveRowBefore(other.ids, row.ids);
-    // Beside a form whose line was deleted elsewhere there is no place to move to.
-    if (change(value) === value) return;
-    moving(row, direction);
-    update(change);
-    const name = itemText(row.item);
-    announce(`${name.charAt(0).toUpperCase()}${name.slice(1)} moved to position ${to + 1} of ${shown.length}`);
   };
 
   return (
@@ -203,14 +190,20 @@ export function ShoppingListView({ list, recipes, recipesReady, onAddRecipes, no
         {rows.length > 0 && checkedRows.length === shown.length && (
           <p className="shopping-all-done">Everything is checked off.</p>
         )}
+        {ready && shown.length > 1 && (
+          <p className="ingredient-hint narrow-only no-print">Drag the dots to reorder, or press them for arrows.</p>
+        )}
         {shown.length > 0 && (
-          <ul className="shopping-lines">
+          <ul ref={listRef} className="shopping-lines" data-dragging={draggedKey !== null ? '' : undefined}>
             {shown.map((row, index) => (
               <ShoppingListLine
                 key={row.key}
                 row={row}
                 isFirst={index === 0}
                 isLast={index === shown.length - 1}
+                isDragged={row.key === draggedKey}
+                showArrows={row.key === arrowsOn}
+                gripProps={gripProps(row.key)}
                 news={row.open ? newsOf(value, row) : null}
                 onCheck={(checked) => {
                   // It stays in its place, unless it becomes one row with a line above it.

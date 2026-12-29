@@ -115,8 +115,8 @@ not.
 **The demo.** With Entra settings, `/?demo` (or "Try the demo" on the sign-in screen, which loads
 that address) opens the app without an account (`src/api/authDemo.ts`). Its recipes, meal plan and
 shopping list are in that browser's `localStorage`, under keys of their own. It has no sharing. It holds no token and sends nothing to the API or
-Microsoft, not even the health check that wakes the API; `useSession` fixes its storage to the browser. Fonts
-and linked photos still load from their own sites; the samples' photos are part of the app. A bar says where the recipes are and offers
+Microsoft, not even the health check that wakes the API; `useSession` fixes its storage to the browser. Linked
+photos still load from their own sites; the samples' photos and the fonts (`src/fonts.css`) are part of the app. A bar says where the recipes are and offers
 sign-in. A reload stays in the demo; leaving it takes `demo` out of the address. In a tab
 that is signed in, loading `/?demo` opens the account and not the demo. Signing out, an expired session
 and "Try the demo" itself remove the stored sign-in, so it never stands in the way. Demo recipes never move
@@ -299,8 +299,8 @@ changes only the fields the user edited, keeps the check from the other device, 
 above it, as a second checked "salt" does. A row can stand for several stored
 lines, such as the eggs of two recipes, and checked amounts are never added up, so checking such a row
 stores it as one line with the total (`checkRow` in `src/utils/shoppingList.ts`); else it would fall apart
-into its lines. Moving an item changes the order of the stored lines (`moveRowBefore`), so the order is the
-same on every device.
+into its lines. Dragging an item, or moving it with its arrows, changes the order of the stored lines
+(`useShoppingListOrder.ts`), so the order is the same on every device.
 
 **When a change is saved.** A change shows at once and is sent one second after the last one, one request
 at a time for each document. Leaving the view, hiding the page or coming back online sends it at once.

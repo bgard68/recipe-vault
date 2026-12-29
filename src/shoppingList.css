@@ -106,7 +106,10 @@
   flex-shrink: 0;
 }
 
+/* Positioned: a dragged line's place is counted from the list (rowDragLayout.ts). */
 .shopping-lines {
+  --row-ring-gap: 0px;
+  position: relative;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -123,6 +126,22 @@
 
 .shopping-line + .shopping-line {
   border-top: 1px solid var(--border);
+}
+
+/* A dragged line has its ring instead. When it is the first, the second line can take its place
+   right under the list's own border, where a line of its own would make that one double. */
+.shopping-line[data-dragged],
+.shopping-line[data-dragged]:first-child + .shopping-line {
+  border-top-color: transparent;
+}
+
+/* The lines are dragged by their grips: the rules for that are in ingredientDrag.css. */
+.shopping .ingredient-hint {
+  margin-bottom: 8px;
+}
+
+.shopping-arrows {
+  display: flex;
 }
 
 .shopping-check {
@@ -349,6 +368,32 @@
   display: flex;
   flex-shrink: 0;
   gap: 8px;
+}
+
+@media (max-width: 720px) {
+  /* The arrows get a row of their own under the line, so that the grip stays under the finger. */
+  .shopping-line {
+    flex-wrap: wrap;
+  }
+  .shopping-arrows {
+    order: 1;
+    flex: 1 0 100%;
+    justify-content: flex-end;
+  }
+
+  /* Out of view, but there for the Tab key and screen readers: they come into view when the keyboard
+     is on them or on the grip, or when the grip is tapped. Not for the line's other buttons: one of
+     those has the focus after an edit saved with Enter, and arrows that then closed at the next tap
+     would move the page under the finger. */
+  .shopping-line:not([data-arrows]):not(:has([data-move]:focus-visible, [data-grip]:focus-visible)) .shopping-arrows {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    /* From the start: from the end, the buttons would reach past the left edge of a narrow screen. */
+    justify-content: flex-start;
+  }
 }
 
 @media (max-width: 480px) {

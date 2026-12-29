@@ -2,6 +2,7 @@ import { StrictMode, useEffect, useRef, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { useBackStep } from './hooks/useBackStep';
 import { useDialogFocus } from './hooks/useDialogFocus';
+import './fonts.css';
 import './styles.css';
 import { reportError } from './utils/errors';
 import { buildShareLink, sharedTokenFromHash } from './utils/shareLink';

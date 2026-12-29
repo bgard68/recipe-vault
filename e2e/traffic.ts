@@ -5,9 +5,6 @@ import type { BrowserContext, Request, Response } from '@playwright/test';
 export const PHOTO_HOST = 'photos.example.com';
 export const SOURCE_HOST = 'recipes.example.com';
 
-// The page's web fonts, as on every page of the site.
-export const FONT_HOSTS = ['fonts.googleapis.com', 'fonts.gstatic.com'];
-
 export interface Traffic {
   requests: Request[];
   responses: Response[];

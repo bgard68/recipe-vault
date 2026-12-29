@@ -3,7 +3,7 @@
 import type { BrowserContext, Page } from '@playwright/test';
 import { expect } from './fixtures';
 import { test } from './kitchenFixtures';
-import { FONT_HOSTS, watch } from './traffic';
+import { watch } from './traffic';
 
 const sectionTitle = (page: Page) => page.getByRole('button', { name: 'New here? Make a strong password' });
 const copyButton = (page: Page) => page.getByRole('button', { name: 'Copy', exact: true });
@@ -59,9 +59,11 @@ test('a copied password arrives on the sign-up page, and the site neither keeps 
 
   expect(page.url()).toBe(before.url);
   expect(await kept(page)).toEqual(before.kept);
-  // The page may fetch a font for what it now shows, and nothing else.
+  // The page may fetch one of the site's own fonts for what it now shows, and nothing else.
+  const { origin } = new URL(page.url());
+  const ownFont = (url: string) => new URL(url).origin === origin && new URL(url).pathname.endsWith('.woff2');
   const later = seen.requests.slice(before.requests).map((request) => request.url());
-  expect(later.filter((url) => !FONT_HOSTS.includes(new URL(url).hostname))).toEqual([]);
+  expect(later.filter((url) => !ownFont(url))).toEqual([]);
   expect(later.filter((url) => url.includes(password) || url.includes(encodeURIComponent(password)))).toEqual([]);
 });
 

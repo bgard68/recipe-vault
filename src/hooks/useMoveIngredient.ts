@@ -4,10 +4,14 @@ import { moveRow, type IngredientRow } from '../utils/formRows';
 export type MoveDirection = 'up' | 'down';
 
 /** What a row was moved with, which keeps the focus. */
-type MoveControl = MoveDirection | 'grip';
+export type MoveControl = MoveDirection | 'grip';
 
 /** Marks a row's grip, so that focus can stay on it when the row is dropped. */
 export const GRIP_BUTTON = { 'data-grip': '' };
+
+/** What is announced when the row called `name` is now at the position `to`, counted from 0. */
+export const movedMessage = (name: string, to: number, total: number) =>
+  `${name.charAt(0).toUpperCase()}${name.slice(1)} moved to position ${to + 1} of ${total}`;
 
 interface UseMoveIngredientOptions {
   ingredients: IngredientRow[];
@@ -58,7 +62,7 @@ export function useMoveIngredient({ ingredients, setIngredients }: UseMoveIngred
       count: (prev?.count ?? 0) + 1,
       rowKey,
       control,
-      message: `${name.charAt(0).toUpperCase()}${name.slice(1)} moved to position ${to + 1} of ${ingredients.length}`,
+      message: movedMessage(name, to, ingredients.length),
     }));
   };
 

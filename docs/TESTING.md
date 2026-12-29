@@ -2,7 +2,7 @@
 
 [Back to the main README](../README.md)
 
-**4,108 tests** across eleven suites, run in CI on every change to code, tests or CI's own workflow.
+**4,138 tests** across eleven suites, run in CI on every change to code, tests or CI's own workflow.
 Tests are the specification: a failing test means the code is wrong until shown otherwise, and
 no test is weakened, skipped or moved out of a blocking check without the owner's approval.
 
@@ -13,8 +13,8 @@ no test is weakened, skipped or moved out of a blocking check without the owner'
 | `server/tests/RecipeVault.UnitTests` | xUnit | 893 | nothing | Domain rules, the service layer, sharing, the local file store, keeping what a newer version stored, idempotency, failure mapping, architecture rules, the Cosmos DB indexing policy covering every query |
 | `server/tests/RecipeVault.ApiTests` | xUnit, ASP.NET Core test host | 829 | nothing | Every endpoint over HTTP: auth, Entra tokens, conditional requests, idempotency keys, the meal plan and shopping list, shared links, blocking one of them, choosing what to delete, limits, request bodies, rate limiting, the daily traffic limit, errors, CORS, the start-up store check |
 | `server/tests/RecipeVault.CosmosTests` | xUnit | 202 | Cosmos DB emulator (Docker) | The Cosmos DB store against the real emulator: contract, versions, keeping what a newer version stored, limits, idempotency, sample seeding, the cap's count charge, paging, deleting all of a user's data, the meal plan and shopping list, shared links |
-| `test/*.test.mjs` | Node test runner | 2,043 | nothing | Web app: API client, sign-in, staying signed in after a reload, the Back button, retries, timeouts, idempotency keys, import, conflicts, holidays, dragging ingredients, the meal plan, the shopping list, sharing, scaling amounts, hooks, components, accessibility, architecture rules |
-| `e2e/*.spec.ts` | Playwright (Chromium) | 50 | nothing (starts its own API and sites) | The real UI against the real API, end to end, the browser's Back button, and dragging with a mouse and a finger |
+| `test/*.test.mjs` | Node test runner | 2,067 | nothing | Web app: API client, sign-in, staying signed in after a reload, the Back button, retries, timeouts, idempotency keys, import, conflicts, holidays, dragging ingredients, the meal plan, the shopping list, sharing, scaling amounts, hooks, components, accessibility, architecture rules |
+| `e2e/*.spec.ts` | Playwright (Chromium) | 56 | nothing (starts its own API and sites) | The real UI against the real API, end to end, the browser's Back button, and dragging with a mouse and a finger |
 | `scripts/test_deploy_targets.py` | Python unittest | 12 | Python | Which part of the app a push deploys (`scripts/deploy-targets.py`) |
 | `scripts/test_deploy_guard.py` | Python unittest | 16 | Python, git | That a deploy never replaces newer code that already succeeded (`scripts/deploy-guard.py`) |
 | `scripts/test_runtime_guard.py` | Python unittest | 14 | Python | That an API build for another .NET version than the web app runs is not deployed (`scripts/runtime-guard.py`) |
@@ -178,7 +178,7 @@ The meal plan, the shopping list, sharing and deleting data:
 | `userDocument` | Syncing: one save at a time, conflicts, lost answers, a full list or plan after a conflict, retries, a 401 with something unsaved, leaving the page, sign-out, and a delete while something is being saved |
 | `mealPlan`, `mealPlanView` | Days and weeks in any time zone and across clock changes, and making room in a full plan; planning, changing and removing a recipe, focus and messages |
 | `missingRecipes` | The real app: a planned recipe that is not on the list is looked for once before the plan says that it was deleted |
-| `shoppingList`, `shoppingAmounts`, `shoppingOrder`, `shoppingListView`, `shoppingListMoves` | Which items are added up and how a total is written, an amount that is not certain is not added up, applying a change twice; the view's rows, focus, copying and printing, checking off in place, moving up and down, and an edit form that stays when its item is checked off, joined to another or deleted elsewhere |
+| `shoppingList`, `shoppingAmounts`, `shoppingOrder`, `shoppingListView`, `shoppingListMoves`, `shoppingListDrag` | Which items are added up and how a total is written, an amount that is not certain is not added up, applying a change twice; the view's rows, focus, copying and printing, checking off in place, moving up and down, dragging, and an edit form that stays when its item is checked off, joined to another or deleted elsewhere |
 | `scaleIngredient`, `scaleRange`, `ingredientChecklist` | Amounts, ranges and second measures at other servings, and that an amount that cannot be scaled safely is left as written and said so |
 | `cookingAmounts` | Scaled amounts are shown in measures a cook has, never as zero, and say so when they are not exact; the shopping list still adds up the exact ones |
 | `kitchenWiring` | The real app: adding and planning from a recipe's window, messages, dialogs, and signing out with something unsaved |
@@ -218,6 +218,7 @@ Recipe cards, the recipe window and other small parts:
 | `backupPhotos`, `backupPhotosDialogs` | Pictures in a backup file: out and in again unchanged, each with its own recipe, hostile ones refused without costing a recipe, and trying again only what is missing |
 | `importMessageTooLarge` | The import message names the recipes that were too large and stays short |
 | `favicon` | The tab icon is served, holds nothing active and is allowed by the content policy |
+| `ownFonts` | The fonts come with the site and their licences, and no page, stylesheet or content policy names another site for them |
 
 ### End to end (`e2e/`)
 
@@ -239,6 +240,9 @@ overwriting a newer edit.
 - the demo: planner and list kept over a reload, no sharing, no API call.
 
 `shoppingListLines.spec.ts`: an item is crossed out in its place, moved and deleted, at computer and at phone size.
+
+`shoppingListDrag.spec.ts`: an item dragged with the mouse and kept over a reload; the page scrolling while an item is
+held at its top or bottom edge; on a phone, a finger beside the grip only scrolls, and a tap on the grip shows the arrows.
 
 `sharing.spec.ts`:
 

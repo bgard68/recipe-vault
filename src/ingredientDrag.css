@@ -1,5 +1,7 @@
-/* Dragging the recipe form's ingredient rows by their grips (useRowDrag.ts), and the arrows that do
-   the same without dragging. The rows themselves are in styles.css. */
+/* Dragging rows by their grips (useRowDrag.ts), in the recipe form and on the shopping list, and the
+   form's arrows, which do the same without dragging. The rules for both lists go by the attributes
+   that the drag needs anyway. The form's rows are in styles.css, the shopping list's lines and
+   arrows in shoppingList.css. */
 
 .ingredient-hint {
   margin: 0;
@@ -7,8 +9,8 @@
   font-size: 0.8rem;
 }
 
-/* touch-action only here: a finger anywhere else on the row still scrolls the form. */
-.ingredient-grip {
+/* touch-action only here: a finger anywhere else on the row still scrolls the form or page. */
+button[data-grip] {
   cursor: grab;
   touch-action: none;
   user-select: none;
@@ -16,12 +18,12 @@
   -webkit-touch-callout: none;
 }
 
-.ingredient-grip:active:not(:disabled) {
+button[data-grip]:active:not(:disabled) {
   cursor: grabbing;
 }
 
 /* The press is the button's, not its icon's. */
-.ingredient-grip svg {
+button[data-grip] svg {
   pointer-events: none;
 }
 
@@ -40,19 +42,23 @@
   clip: rect(0, 0, 0, 0);
 }
 
-/* Lifted over the other rows. */
-.ingredient-edit-row[data-dragged] {
+/* Lifted over the other rows, with a ring. A row without padding of its own needs the space between
+   it and the ring; the others set --row-ring-gap to 0px. */
+[data-row-key][data-dragged] {
   position: relative;
   z-index: 1;
   border-radius: var(--radius-sm);
   background: var(--surface);
-  box-shadow: 0 0 0 4px var(--surface), 0 0 0 6px var(--accent), var(--shadow-lg);
+  box-shadow:
+    0 0 0 var(--row-ring-gap, 4px) var(--surface),
+    0 0 0 calc(var(--row-ring-gap, 4px) + 2px) var(--accent),
+    var(--shadow-lg);
 }
 
 /* The rows it passes slide aside, and the space they leave is where it will land. Only during the
    drag: on the drop, each row is already where it was shown. */
 @media (prefers-reduced-motion: no-preference) {
-  .ingredient-list[data-dragging] .ingredient-edit-row:not([data-dragged]) {
+  [data-dragging] > [data-row-key]:not([data-dragged]) {
     transition: transform 0.15s ease;
   }
 }

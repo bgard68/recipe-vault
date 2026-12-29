@@ -54,11 +54,38 @@ export function clearRowDrag(list: HTMLElement): void {
   for (const row of rowsIn(list)) moveBy(row, 0);
 }
 
+/** What scrolls the list, and the part of the screen it is seen in. */
+interface Scroller {
+  scrollTop: number;
+  getBoundingClientRect: () => Pick<DOMRect, 'top' | 'bottom' | 'height'>;
+}
+
+/** The page, seen from under its header, where that stays in view (.top-nav), to the window's bottom. */
+const PAGE: Scroller = {
+  get scrollTop() {
+    return document.documentElement.scrollTop;
+  },
+  set scrollTop(px) {
+    document.documentElement.scrollTop = px;
+  },
+  getBoundingClientRect: () => {
+    // Measured each time: a header that scrolls away, as on a phone, soon covers nothing.
+    const header = document.querySelector('.top-nav')?.getBoundingClientRect().bottom ?? 0;
+    const top = Math.max(0, header);
+    return { top, bottom: window.innerHeight, height: window.innerHeight - top };
+  },
+};
+
+/** What to scroll while a row of this list is dragged: the form around the list, or else the page. */
+export function scrollerOf(list: HTMLElement): Scroller {
+  return list.closest<HTMLElement>('.form-scroll') ?? PAGE;
+}
+
 /**
  * Scrolls while the pointer is near the top or bottom edge, or past it: faster closer to the edge,
  * and only until the end of the list is in view.
  */
-export function scrollNearEdge(scroller: HTMLElement, list: HTMLElement, pointerY: number, elapsed: number): void {
+export function scrollNearEdge(scroller: Scroller, list: HTMLElement, pointerY: number, elapsed: number): void {
   const view = scroller.getBoundingClientRect();
   const rows = list.getBoundingClientRect();
   // A phone on its side leaves little height: the two edges must not meet.
