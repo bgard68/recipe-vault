@@ -71,30 +71,34 @@ function press(element) {
   fireEvent.click(element);
 }
 
-test('checking an item moves it to Done, says so, and focuses the next one', () => {
+test('checking an item crosses it out in its place, says so, and keeps the focus', () => {
   show([BEEF, SALT, EGGS]);
   press(box('2 lb beef'));
   assert.deepEqual(current.items.map((item) => item.checked), [true, false, false]);
-  const done = screen.getByRole('region', { name: 'Done' });
-  assert.ok(within(done).getByRole('checkbox', { name: '2 lb beef' }).checked);
-  assert.ok(document.activeElement === box('salt'), 'salt has focus');
-  assert.equal(said(), '2 lb beef: done');
+  assert.deepEqual(shownRows(), ['2 lb beef', 'salt', '6 eggs'], 'no row moved');
+  assert.ok(box('2 lb beef').checked);
+  const crossedOut = [...document.querySelectorAll('.shopping-line.is-checked .shopping-name')].map((el) => el.textContent);
+  assert.deepEqual(crossedOut, ['2 lb beef']);
+  assert.ok(document.activeElement === box('2 lb beef'), 'the item keeps focus');
+  assert.equal(said(), '2 lb beef: checked off');
 });
 
-test('checking the last item focuses the one before it, and the only one the heading', () => {
+test('checking the last item, and then the only one left, keeps the focus on it', () => {
   show([SALT, EGGS]);
   press(box('6 eggs'));
-  assert.ok(document.activeElement === box('salt'), 'salt has focus');
+  assert.ok(document.activeElement === box('6 eggs'), 'the eggs keep focus');
+  assert.ok(screen.queryByText('Everything is checked off.') === null, 'salt is still to buy');
   press(box('salt'));
-  assert.ok(document.activeElement === screen.getByRole('heading', { name: 'Shopping list' }), 'the heading has focus');
+  assert.ok(document.activeElement === box('salt'), 'salt keeps focus');
   assert.ok(screen.getByText('Everything is checked off.'));
 });
 
-test('unchecking an item puts it back in To buy', () => {
+test('unchecking an item takes the line through it away', () => {
   show([SALT, MILK]);
   fireEvent.click(box('milk'));
   assert.equal(current.items[1].checked, false);
-  assert.ok(screen.queryByRole('region', { name: 'Done' }) === null, 'nothing is done');
+  assert.ok(document.querySelector('.is-checked') === null, 'nothing is crossed out');
+  assert.deepEqual(shownRows(), ['salt', 'milk']);
   assert.equal(said(), 'milk: to buy');
 });
 
@@ -168,9 +172,9 @@ test('an item is deleted, and focus goes to the next one', () => {
   assert.equal(said(), '2 lb beef deleted');
 });
 
-test('the done items are cleared together', () => {
+test('the checked items are cleared together', () => {
   show([SALT, MILK, line('tea', { checked: true })]);
-  press(button('Clear done'));
+  press(button('Clear checked items'));
   assert.deepEqual(names(), ['salt']);
   assert.equal(said(), '2 items cleared');
   assert.ok(document.activeElement === screen.getByRole('heading', { name: 'Shopping list' }), 'the heading has focus');
@@ -304,13 +308,13 @@ test('lines for the same thing are one row, and every action reaches all of them
   assert.equal(screen.getAllByRole('checkbox').length, 2);
   assert.ok(screen.getByText('For Cake, Pie'));
   fireEvent.click(box('3 eggs'));
-  assert.deepEqual(current.items.map((item) => item.checked), [true, true, false]);
-  // Done has them one by one, so that unchecking one brings back only that one.
-  const done = within(screen.getByRole('region', { name: 'Done' }));
-  assert.equal(done.getAllByRole('checkbox').length, 2);
-  fireEvent.click(done.getByRole('checkbox', { name: '1 egg' }));
-  assert.deepEqual(current.items.map((item) => item.checked), [true, false, false]);
-  fireEvent.click(done.getByRole('checkbox', { name: '2 eggs' }));
+  // Still one row, where it was: one line now, with the total and both recipes.
+  assert.deepEqual(current.items, [{ ...eggs[0], amount: '3', checked: true, sources: ['Cake', 'Pie'] }, SALT]);
+  assert.deepEqual(shownRows(), ['3 eggs', 'salt']);
+  fireEvent.click(box('3 eggs'));
+  assert.deepEqual(current.items.map((item) => item.checked), [false, false]);
+  cleanup();
+  show([...eggs, SALT]);
   fireEvent.click(button('Edit 3 eggs'));
   type(screen.getByLabelText('Amount'), '12');
   fireEvent.click(button('Save'));
@@ -434,9 +438,9 @@ test('Escape in the edit form is not heard by what is underneath', () => {
   assert.ok(button('Edit 2 lb beef'), 'the form closed');
 });
 
-test('"Clear done" keeps what was unchecked elsewhere meanwhile', () => {
+test('"Clear checked items" keeps what was unchecked elsewhere meanwhile', () => {
   show([SALT, MILK]);
-  fireEvent.click(button('Clear done'));
+  fireEvent.click(button('Clear checked items'));
   const theirs = { items: [SALT, { ...MILK, checked: false }] };
   assert.deepEqual(changes[0](theirs), theirs);
 });
@@ -446,7 +450,7 @@ test('a list is full by its stored lines, also when they are few rows, and says 
   assert.equal(shownRows().length, 1);
   type(input(), 'milk');
   fireEvent.click(button('Add'));
-  assert.equal(screen.getByRole('alert').textContent, 'The list is full. Clear the done items or delete some first.');
+  assert.equal(screen.getByRole('alert').textContent, 'The list is full. Clear the checked items or delete some first.');
   assert.deepEqual(changes, []);
 });
 
@@ -457,16 +461,14 @@ test('focus stays where the user put it', () => {
   assert.ok(document.activeElement === input(), 'the box to type in keeps focus');
 });
 
-test('focus moves on when one row becomes two in Done, and back', () => {
+test('a row of several lines keeps its place and the focus when it is checked and unchecked', () => {
   show([line('a', { amount: '2', item: 'eggs' }), line('b', { amount: '1', item: 'egg' }), SALT]);
   press(box('3 eggs'));
-  assert.deepEqual(shownRows(), ['salt', '2 eggs', '1 egg']);
-  assert.ok(document.activeElement === box('salt'), 'the next row to buy');
-  press(box('2 eggs'));
-  assert.ok(document.activeElement === box('1 egg'), 'the next done row');
-  press(box('1 egg'));
+  assert.deepEqual(shownRows(), ['3 eggs', 'salt'], 'it does not fall apart');
+  assert.ok(box('3 eggs').checked && document.activeElement === box('3 eggs'), 'checked, with focus');
+  press(box('3 eggs'));
   assert.deepEqual(shownRows(), ['3 eggs', 'salt']);
-  assert.ok(document.activeElement === screen.getByRole('heading', { name: 'Shopping list' }), 'nothing is left in Done');
+  assert.ok(!box('3 eggs').checked && document.activeElement === box('3 eggs'), 'unchecked, with focus');
 });
 
 test('focus does not jump later because of an edit that left the list as it was', () => {
@@ -491,7 +493,7 @@ test('a row from a recipe reads as a cook measures it everywhere, and its form h
   fireEvent.click(button('Save'));
   assert.equal(current.items[0].amount, '3.04', 'nothing was changed');
   press(box('3 large eggs'));
-  assert.equal(said(), '3 large eggs: done');
+  assert.equal(said(), '3 large eggs: checked off');
 });
 
 test('a refused item is no longer spoken of once the list has changed', () => {
@@ -504,16 +506,16 @@ test('a refused item is no longer spoken of once the list has changed', () => {
   assert.ok(!screen.queryByText('Enter an item.'));
 });
 
-test('the heading counts rows, to buy and done', () => {
+test('the heading counts rows, to buy and checked off', () => {
   show([line('a', { amount: '2', item: 'eggs' }), line('b', { amount: '1', item: 'egg' }), SALT, MILK]);
-  assert.match(document.querySelector('.hero-subtitle').textContent, /^2 to buy, 1 done$/);
+  assert.match(document.querySelector('.hero-subtitle').textContent, /^2 to buy, 1 checked off$/);
 });
 
 test('only what is left to buy is printed', () => {
   show([BEEF, MILK], { saving: true });
   const onPaper = (text) => screen.getByText(text).closest('.no-print') === null;
-  assert.ok(onPaper('To buy') && onPaper('beef') && onPaper('For Stew, Pie') && onPaper('Shopping list'));
-  for (const text of ['Done', 'milk', /Saving/, 'Print', 'Clear all', 'Add an item']) assert.ok(!onPaper(text), String(text));
+  assert.ok(onPaper('beef') && onPaper('For Stew, Pie') && onPaper('Shopping list'));
+  for (const text of ['milk', /Saving/, 'Print', 'Clear checked items', 'Clear all', 'Add an item']) assert.ok(!onPaper(text), String(text));
   cleanup();
   show([], { saving: true });
   assert.ok(!onPaper(/Saving/));
@@ -577,13 +579,13 @@ test('an item checked off elsewhere keeps the edit being typed, and saving it ke
   assert.ok(amountField() === field && document.activeElement === field, 'the same field, still with the focus');
   assert.equal(field.value, '3');
   assert.equal(news(), 'This item was checked off elsewhere.');
-  assert.match(document.querySelector('.hero-subtitle').textContent, /^1 to buy, 1 done$/);
-  assert.deepEqual(shownRows(), ['salt'], 'not in Done as well');
+  assert.match(document.querySelector('.hero-subtitle').textContent, /^1 to buy, 1 checked off$/);
+  assert.deepEqual(shownRows(), ['salt'], 'not a second time beside its form');
   save();
   assert.deepEqual(current.items[0], { ...BEEF, amount: '3', checked: true });
-  assert.deepEqual(shownRows(), ['salt', '3 lb beef']);
+  assert.deepEqual(shownRows(), ['3 lb beef', 'salt'], 'in its place');
   assert.equal(said(), '3 lb beef saved');
-  assert.ok(document.activeElement === box('salt'), 'the line went to Done, so focus goes on');
+  assert.ok(document.activeElement === button('Edit 3 lb beef'), 'the line is still there, so focus is on it');
 });
 
 test('an item unchecked elsewhere keeps the edit too', () => {
@@ -596,14 +598,15 @@ test('an item unchecked elsewhere keeps the edit too', () => {
   assert.deepEqual(current.items[1], { ...MILK, amount: '1', checked: false });
 });
 
-test('cancelling after that leaves the item as it is elsewhere, and focus on the page', () => {
+test('cancelling after that leaves the item as it is elsewhere, and focus on its line', () => {
   show([BEEF, SALT]);
   startTyping('2 lb beef', '3');
   setAll(true, 'beef');
   fireEvent.click(button('Cancel'));
   assert.deepEqual(changes, []);
-  assert.deepEqual(shownRows(), ['salt', '2 lb beef']);
-  assert.ok(document.activeElement === box('salt'), 'focus goes on');
+  assert.deepEqual(shownRows(), ['2 lb beef', 'salt']);
+  assert.ok(box('2 lb beef').checked);
+  assert.ok(document.activeElement === button('Edit 2 lb beef'), 'focus is on its line');
 });
 
 test('a row of several lines: a new total is done only when all of it was checked off', () => {
@@ -672,7 +675,7 @@ test('two forms are open at a time, each in its place', () => {
 test('clearing the items closes the forms that are open on them', () => {
   show([SALT, MILK]);
   press(button('Edit milk'));
-  fireEvent.click(button('Clear done'));
+  fireEvent.click(button('Clear checked items'));
   assert.deepEqual([names(), screen.queryAllByRole('form').length], [['salt'], 0]);
   press(button('Edit salt'));
   fireEvent.click(button('Clear all'));

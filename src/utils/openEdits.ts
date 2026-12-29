@@ -39,7 +39,7 @@ export function rowsWithEdits(list: ShoppingList, edits: readonly OpenEdit[]): S
   return placed.sort((a, b) => a.place - b.place).map(({ row }) => row);
 }
 
-/** What another device did meanwhile to the lines of an open form that changes where they are. */
+/** What another device did meanwhile to the lines of an open form that its user should know. */
 export type LineNews = 'checked' | 'unchecked' | 'deleted';
 
 export function newsOf(list: ShoppingList, { ids, item }: ShoppingRow): LineNews | null {

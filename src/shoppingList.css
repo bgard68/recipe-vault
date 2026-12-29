@@ -5,7 +5,7 @@
   margin: 0 auto;
 }
 
-/* The browser draws the checkboxes: dark ones on the dark theme. */
+/* The browser draws the recipe picker's checkboxes: dark ones on the dark theme. */
 [data-theme='dark'] .shopping {
   color-scheme: dark;
 }
@@ -36,16 +36,12 @@
   outline: none;
 }
 
-.shopping-header,
-.shopping-group-row {
+.shopping-header {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px 16px;
-}
-
-.shopping-header {
   margin-bottom: 18px;
 }
 
@@ -110,18 +106,6 @@
   flex-shrink: 0;
 }
 
-.shopping-group {
-  margin: 0;
-  padding: 10px 0;
-  font-family: var(--font-display);
-  font-size: 1.15rem;
-}
-
-.shopping-group-row {
-  margin-top: 22px;
-  margin-bottom: 8px;
-}
-
 .shopping-lines {
   margin: 0;
   padding: 0;
@@ -142,6 +126,7 @@
 }
 
 .shopping-check {
+  position: relative;
   display: flex;
   flex: 1;
   align-items: center;
@@ -152,12 +137,35 @@
   cursor: pointer;
 }
 
+/* As on a recipe's ingredients, the real checkbox is not seen and the box beside it is drawn. */
 .shopping-check input {
-  flex-shrink: 0;
+  position: absolute;
   width: 24px;
   height: 24px;
   margin: 0;
-  accent-color: var(--sage);
+  appearance: none;
+}
+
+/* The drawn box shows the ring. */
+.shopping .shopping-check input:focus-visible {
+  outline: none;
+}
+
+.shopping-check .custom-checkbox {
+  width: 24px;
+  height: 24px;
+  margin-top: 0;
+}
+
+.shopping-check input:focus-visible + .custom-checkbox {
+  outline: 3px solid var(--accent-hover);
+  outline-offset: 2px;
+}
+
+.shopping-line.is-checked .custom-checkbox {
+  background: var(--sage-fill);
+  border-color: var(--sage-fill);
+  color: #fff;
 }
 
 .shopping-text {
@@ -211,11 +219,14 @@
 }
 
 .shopping-all-done {
-  margin: 0;
+  margin: 0 0 12px;
   color: var(--text-muted);
 }
 
 .shopping-clear {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   margin-top: 28px;
 }
 
@@ -376,7 +387,7 @@
     max-width: none;
   }
 
-  /* Else the browser draws every checkbox as a solid dark square on the paper. */
+  /* Else the browser draws its own controls dark on the paper. */
   [data-theme='dark'] .shopping {
     color-scheme: light;
   }

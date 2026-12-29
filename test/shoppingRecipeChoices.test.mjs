@@ -23,8 +23,8 @@ import {
 const choiceSummary = (list, additions) => choiceOutcome(list, additions).summary;
 const anyFits = (list, additions) => choiceOutcome(list, additions).canAdd;
 
-const ROOM = ' Clear the done items or delete some to make room.';
-const LIST_FULL = 'The list is full. Clear the done items or delete some first.';
+const ROOM = ' Clear the checked items or delete some to make room.';
+const LIST_FULL = 'The list is full. Clear the checked items or delete some first.';
 const ingredient = (item, i) => ({ id: `i${i}`, amount: '1', unit: 'cup', item });
 const recipe = (title, servings, ...items) => ({
   id: title.toLowerCase(),

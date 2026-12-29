@@ -207,10 +207,10 @@ test('what does not fit on the stored list is counted, also when the list loads 
   click('Soup');
   click('Add to shopping list');
   await toastIs(
-    'Added 1 ingredient for 2 servings to your shopping list. 2 were left out because the list is full. Clear the done items or delete some to make room.'
+    'Added 1 ingredient for 2 servings to your shopping list. 2 were left out because the list is full. Clear the checked items or delete some to make room.'
   );
   click('Add to shopping list');
-  await toastIs('Nothing was added. Your shopping list is full. Clear the done items or delete some to make room.');
+  await toastIs('Nothing was added. Your shopping list is full. Clear the checked items or delete some to make room.');
 });
 
 /** Every text the toast shows from now on. */
@@ -237,9 +237,9 @@ for (const [when, already] of [
     click('Soup');
     const told = watchToast();
     click('Add to shopping list');
-    await toastIs('Nothing was added. Your shopping list is full. Clear the done items or delete some to make room.');
+    await toastIs('Nothing was added. Your shopping list is full. Clear the checked items or delete some to make room.');
     await act(async () => new Promise((resolve) => setTimeout(resolve, 1200))); // Past the save.
-    assert.deepEqual(told, ['Nothing was added. Your shopping list is full. Clear the done items or delete some to make room.']);
+    assert.deepEqual(told, ['Nothing was added. Your shopping list is full. Clear the checked items or delete some to make room.']);
   });
 }
 
@@ -1011,7 +1011,7 @@ test('the messages count recipes and servings, not planned entries', () => {
   );
   assert.equal(
     addedMessage([soup, again, bread], { added: 9, leftOut: 1 }),
-    'Added 9 ingredients from 2 recipes to your shopping list. 1 was left out because the list is full. Clear the done items or delete some to make room.'
+    'Added 9 ingredients from 2 recipes to your shopping list. 1 was left out because the list is full. Clear the checked items or delete some to make room.'
   );
   assert.equal(
     addedMessage([soup, none], { added: 3, leftOut: 0 }),

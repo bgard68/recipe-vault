@@ -82,7 +82,7 @@ function someFit(list: ShoppingList, added: number): string {
   const fit = `Only ${added} ${added === 1 ? 'fits' : 'fit'}`;
   // A list with no lines is not almost full, and has nothing to clear: more was chosen than one holds.
   if (list.items.length === 0) return `${fit} on one list.`;
-  return `${fit}, because the list is almost full. Clear the done items or delete some to make room.`;
+  return `${fit}, because the list is almost full. Clear the checked items or delete some to make room.`;
 }
 
 /**

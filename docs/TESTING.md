@@ -2,7 +2,7 @@
 
 [Back to the main README](../README.md)
 
-**4,076 tests** across eleven suites, run in CI on every change to code, tests or CI's own workflow.
+**4,108 tests** across eleven suites, run in CI on every change to code, tests or CI's own workflow.
 Tests are the specification: a failing test means the code is wrong until shown otherwise, and
 no test is weakened, skipped or moved out of a blocking check without the owner's approval.
 
@@ -13,8 +13,8 @@ no test is weakened, skipped or moved out of a blocking check without the owner'
 | `server/tests/RecipeVault.UnitTests` | xUnit | 893 | nothing | Domain rules, the service layer, sharing, the local file store, keeping what a newer version stored, idempotency, failure mapping, architecture rules, the Cosmos DB indexing policy covering every query |
 | `server/tests/RecipeVault.ApiTests` | xUnit, ASP.NET Core test host | 829 | nothing | Every endpoint over HTTP: auth, Entra tokens, conditional requests, idempotency keys, the meal plan and shopping list, shared links, blocking one of them, choosing what to delete, limits, request bodies, rate limiting, the daily traffic limit, errors, CORS, the start-up store check |
 | `server/tests/RecipeVault.CosmosTests` | xUnit | 202 | Cosmos DB emulator (Docker) | The Cosmos DB store against the real emulator: contract, versions, keeping what a newer version stored, limits, idempotency, sample seeding, the cap's count charge, paging, deleting all of a user's data, the meal plan and shopping list, shared links |
-| `test/*.test.mjs` | Node test runner | 2,012 | nothing | Web app: API client, sign-in, staying signed in after a reload, the Back button, retries, timeouts, idempotency keys, import, conflicts, holidays, dragging ingredients, the meal plan, the shopping list, sharing, scaling amounts, hooks, components, accessibility, architecture rules |
-| `e2e/*.spec.ts` | Playwright (Chromium) | 49 | nothing (starts its own API and sites) | The real UI against the real API, end to end, the browser's Back button, and dragging with a mouse and a finger |
+| `test/*.test.mjs` | Node test runner | 2,043 | nothing | Web app: API client, sign-in, staying signed in after a reload, the Back button, retries, timeouts, idempotency keys, import, conflicts, holidays, dragging ingredients, the meal plan, the shopping list, sharing, scaling amounts, hooks, components, accessibility, architecture rules |
+| `e2e/*.spec.ts` | Playwright (Chromium) | 50 | nothing (starts its own API and sites) | The real UI against the real API, end to end, the browser's Back button, and dragging with a mouse and a finger |
 | `scripts/test_deploy_targets.py` | Python unittest | 12 | Python | Which part of the app a push deploys (`scripts/deploy-targets.py`) |
 | `scripts/test_deploy_guard.py` | Python unittest | 16 | Python, git | That a deploy never replaces newer code that already succeeded (`scripts/deploy-guard.py`) |
 | `scripts/test_runtime_guard.py` | Python unittest | 14 | Python | That an API build for another .NET version than the web app runs is not deployed (`scripts/runtime-guard.py`) |
@@ -23,7 +23,7 @@ no test is weakened, skipped or moved out of a blocking check without the owner'
 | `scripts/test_cosmos_batches.py` | Python unittest | 8 | Python, bash | That CI's Cosmos DB jobs together run every test class exactly once, and a failed or empty batch fails its job (`scripts/cosmos-tests-in-batches.sh`, `ci.yml`) |
 
 Counts are the tests each suite ran locally on 2026-12-23, with two exceptions. The web app and
-browser rows were counted on 2026-12-28; the other rows were not recounted then. The Cosmos DB suite's count is
+browser rows were counted on 2026-12-29; the other rows were not recounted then. The Cosmos DB suite's count is
 taken from the source, not from a local run, and CI runs it (see [In CI](#in-ci)). A test with
 several inputs counts once per input when it runs, but `dotnet test --list-tests` lists some of
 those tests once, so it shows fewer (863 and 819 for the first two).
@@ -178,7 +178,7 @@ The meal plan, the shopping list, sharing and deleting data:
 | `userDocument` | Syncing: one save at a time, conflicts, lost answers, a full list or plan after a conflict, retries, a 401 with something unsaved, leaving the page, sign-out, and a delete while something is being saved |
 | `mealPlan`, `mealPlanView` | Days and weeks in any time zone and across clock changes, and making room in a full plan; planning, changing and removing a recipe, focus and messages |
 | `missingRecipes` | The real app: a planned recipe that is not on the list is looked for once before the plan says that it was deleted |
-| `shoppingList`, `shoppingAmounts`, `shoppingListView` | Which items are added up and how a total is written, an amount that is not certain is not added up, applying a change twice; the view's rows, focus, copying and printing, and an edit form that stays when its item is checked off, joined to another or deleted elsewhere |
+| `shoppingList`, `shoppingAmounts`, `shoppingOrder`, `shoppingListView`, `shoppingListMoves` | Which items are added up and how a total is written, an amount that is not certain is not added up, applying a change twice; the view's rows, focus, copying and printing, checking off in place, moving up and down, and an edit form that stays when its item is checked off, joined to another or deleted elsewhere |
 | `scaleIngredient`, `scaleRange`, `ingredientChecklist` | Amounts, ranges and second measures at other servings, and that an amount that cannot be scaled safely is left as written and said so |
 | `cookingAmounts` | Scaled amounts are shown in measures a cook has, never as zero, and say so when they are not exact; the shopping list still adds up the exact ones |
 | `kitchenWiring` | The real app: adding and planning from a recipe's window, messages, dialogs, and signing out with something unsaved |
@@ -237,6 +237,8 @@ overwriting a newer edit.
   off and cleared;
 - a planned week added to the shopping list, without the next week;
 - the demo: planner and list kept over a reload, no sharing, no API call.
+
+`shoppingListLines.spec.ts`: an item is crossed out in its place, moved and deleted, at computer and at phone size.
 
 `sharing.spec.ts`:
 

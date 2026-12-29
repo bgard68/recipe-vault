@@ -295,6 +295,13 @@ message.
 (`src/utils/openEdits.ts`). It says so if its item was checked off, unchecked or deleted meanwhile. Saving
 changes only the fields the user edited, keeps the check from the other device, and adds a deleted item again.
 
+**A checked item stays in its place** on the shopping list, crossed out, unless it becomes one row with a line
+above it, as a second checked "salt" does. A row can stand for several stored
+lines, such as the eggs of two recipes, and checked amounts are never added up, so checking such a row
+stores it as one line with the total (`checkRow` in `src/utils/shoppingList.ts`); else it would fall apart
+into its lines. Moving an item changes the order of the stored lines (`moveRowBefore`), so the order is the
+same on every device.
+
 **When a change is saved.** A change shows at once and is sent one second after the last one, one request
 at a time for each document. Leaving the view, hiding the page or coming back online sends it at once.
 After a failed save the app waits 5 seconds, then twice as long each time, up to a minute

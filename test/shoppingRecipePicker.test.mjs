@@ -264,7 +264,7 @@ test('a recipe saved without servings is added as written, with nothing to count
 const NOTHING_TO_CHOOSE = [
   ['recipes that are not loaded', { recipes: [], ready: false }, RECIPES_NOT_LOADED_MESSAGE],
   ['no recipes', { recipes: [] }, 'You have no recipes yet. Add one under Recipes first.'],
-  ['a full list', { items: lines(KITCHEN_LIMITS.shoppingItems) }, 'The list is full. Clear the done items or delete some first.'],
+  ['a full list', { items: lines(KITCHEN_LIMITS.shoppingItems) }, 'The list is full. Clear the checked items or delete some first.'],
 ];
 for (const [name, props, message] of NOTHING_TO_CHOOSE) {
   test(`with ${name}, the dialog says so and nothing can be chosen or added`, () => {
@@ -337,7 +337,7 @@ test('it says when only some of the ingredients fit, and they can still be added
   press(box('Soup'));
   assert.equal(
     summary(),
-    '1 recipe chosen, 2 ingredients. Only 1 fits, because the list is almost full. Clear the done items or delete some to make room.'
+    '1 recipe chosen, 2 ingredients. Only 1 fits, because the list is almost full. Clear the checked items or delete some to make room.'
   );
   press(button('Add to list'));
   assert.equal(added.length, 1);
@@ -349,13 +349,13 @@ test('"fit" for more than one ingredient that fits', () => {
   press(box('Cake'));
   assert.equal(
     summary(),
-    '1 recipe chosen, 3 ingredients. Only 2 fit, because the list is almost full. Clear the done items or delete some to make room.'
+    '1 recipe chosen, 3 ingredients. Only 2 fit, because the list is almost full. Clear the checked items or delete some to make room.'
   );
   assert.ok(!button('Add to list').disabled);
 });
 
 test('when the list fills up under the dialog, it says the list is full and nothing can be added', () => {
-  const full = 'The list is full. Clear the done items or delete some first.';
+  const full = 'The list is full. Clear the checked items or delete some first.';
   show({ items: lines(KITCHEN_LIMITS.shoppingItems - 1) });
   open();
   press(box('Soup'));

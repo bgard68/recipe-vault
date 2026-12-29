@@ -147,24 +147,31 @@ export function editRow({ ids, item: shown }: ShoppingRow, changes: Partial<Item
   const inRow = new Set(ids);
   const newTotal = ids.length > 1 && (changes.amount !== undefined || changes.unit !== undefined);
   return (current) => {
-    const lines = current.items.filter((item) => inRow.has(item.id));
     if (!newTotal) {
       return { items: current.items.map((item) => (inRow.has(item.id) ? { ...item, ...changes } : item)) };
     }
-    const total = {
-      amount: shown.amount,
-      unit: shown.unit,
-      item: shown.item,
-      ...changes,
-      checked: lines.every((line) => line.checked),
-      sources: lines.reduce<string[]>((all, line) => mergedSources(all, line.sources), []).slice(0, KITCHEN_LIMITS.sources),
-    };
-    return {
-      items: current.items.flatMap((item) => {
-        if (!inRow.has(item.id)) return [item];
-        return item.id === lines[0].id ? [{ ...item, ...total }] : [];
-      }),
-    };
+    const lines = current.items.filter((item) => inRow.has(item.id));
+    const total = { amount: shown.amount, unit: shown.unit, item: shown.item, ...changes };
+    return asOneLine(current, inRow, { ...total, checked: lines.every((line) => line.checked) });
+  };
+}
+
+/**
+ * The row's lines as one: `total` goes to the first line still there, which keeps its id and its
+ * place and gets every line's recipes, and the row's other lines go. A list with none of them left
+ * comes back as it is.
+ */
+function asOneLine(current: ShoppingList, inRow: Set<string>, total: ItemFields & { checked: boolean }): ShoppingList {
+  const lines = current.items.filter((item) => inRow.has(item.id));
+  if (lines.length === 0) return current;
+  const sources = lines
+    .reduce<string[]>((all, line) => mergedSources(all, line.sources), [])
+    .slice(0, KITCHEN_LIMITS.sources);
+  return {
+    items: current.items.flatMap((item) => {
+      if (!inRow.has(item.id)) return [item];
+      return item.id === lines[0].id ? [{ ...item, ...total, sources }] : [];
+    }),
   };
 }
 
@@ -174,6 +181,45 @@ export function setChecked(ids: string[], checked: boolean): ListChange {
   return (current) => ({
     items: current.items.map((item) => (chosen.has(item.id) ? { ...item, checked } : item)),
   });
+}
+
+/**
+ * Checks or unchecks a row where it stands. Checked amounts are never added up (shoppingCombine),
+ * so a row of several lines would fall apart when checked: '3 onions' would turn into '1 onion'
+ * here and '2 onions' further down. It becomes one checked line that says the total the user saw,
+ * on the first line still there. Lines another device added since stay as they are.
+ */
+export function checkRow({ ids, item: shown }: ShoppingRow, checked: boolean): ListChange {
+  const inRow = new Set(ids);
+  return (current) => {
+    const left = current.items.filter((item) => inRow.has(item.id)).length;
+    if (left === 0) return current;
+    if (!checked || left === 1) return setChecked(ids, checked)(current);
+    return asOneLine(current, inRow, { amount: shown.amount, unit: shown.unit, item: shown.item, checked: true });
+  };
+}
+
+/**
+ * Moves a row up or down: the lines with `ids` go, in their own order, right before the first line
+ * still there of `beforeIds`. Rows stand where their first line stands (combine), so that is enough
+ * to put the one row before the other, also when its lines were apart. Up is
+ * moveRowBefore(row.ids, rowAbove.ids), down is moveRowBefore(rowBelow.ids, row.ids). With either
+ * row gone, or both the same, there is no place to move to and the list comes back as it is.
+ */
+export function moveRowBefore(ids: string[], beforeIds: string[]): ListChange {
+  const moving = new Set(ids);
+  const target = new Set(beforeIds);
+  const overlap = ids.some((id) => target.has(id));
+  return (current) => {
+    if (overlap) return current;
+    const moved = current.items.filter((item) => moving.has(item.id));
+    const rest = current.items.filter((item) => !moving.has(item.id));
+    const at = rest.findIndex((item) => target.has(item.id));
+    if (moved.length === 0 || at < 0) return current;
+    const items = [...rest.slice(0, at), ...moved, ...rest.slice(at)];
+    // Already there, as when the change is applied again: the same list, so nothing is saved.
+    return items.every((item, index) => item === current.items[index]) ? current : { items };
+  };
 }
 
 /** Removes the lines the user saw. One that another device added since stays. */

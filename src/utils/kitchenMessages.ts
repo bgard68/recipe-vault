@@ -1,7 +1,7 @@
 import type { ShoppingAddition } from './mealPlan';
 
 // Without the limit: it counts the stored items, of which the list shows several as one row.
-const LIST_IS_FULL = 'list is full. Clear the done items or delete some to make room.';
+const LIST_IS_FULL = 'list is full. Clear the checked items or delete some to make room.';
 
 export const LIST_NOT_LOADED_MESSAGE = 'Your shopping list could not be loaded. Open Shopping list to try again.';
 

@@ -1,5 +1,7 @@
 import { BookOpen, Copy, Printer, RotateCw, ShoppingCart } from 'lucide-react';
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useState } from 'react';
+import type { MoveDirection } from '../hooks/useMoveIngredient';
+import { useShoppingListFocus } from '../hooks/useShoppingListFocus';
 import type { ShoppingList, UserDocument } from '../types/kitchen';
 import type { Recipe } from '../types/recipe';
 import { reportError } from '../utils/errors';
@@ -8,11 +10,12 @@ import type { ShoppingAddition } from '../utils/mealPlan';
 import { newsOf, placeOf, rowsWithEdits, type OpenEdit, type ShownRow } from '../utils/openEdits';
 import {
   addItem,
+  checkRow,
   editRow,
   listAsText,
+  moveRowBefore,
   removeCheckedItems,
   removeItems,
-  setChecked,
   shoppingRows,
   type ItemFields,
 } from '../utils/shoppingList';
@@ -36,35 +39,6 @@ interface ShoppingListViewProps {
 
 const plural = (count: number) => `${count} item${count === 1 ? '' : 's'}`;
 
-/**
- * Checking or removing a line takes the focused control off the page. Focus then goes to the line
- * that took its place, or to the page's heading, so a keyboard user is not sent back to the top.
- */
-function useFocusAfterRemoval() {
-  const rootRef = useRef<HTMLElement>(null);
-  const headingRef = useRef<HTMLHeadingElement>(null);
-  const nextKey = useRef<string | null>(null);
-
-  useLayoutEffect(() => {
-    if (nextKey.current === null) return;
-    const wanted = nextKey.current;
-    nextKey.current = null;
-    const active = document.activeElement;
-    if (active && active !== document.body) return;
-    const boxes = rootRef.current?.querySelectorAll<HTMLInputElement>('input[data-line]') ?? [];
-    const next = [...boxes].find((box) => box.dataset.line === wanted);
-    (next ?? headingRef.current)?.focus();
-    // On every render: a change that leaves the list as it was must not move focus later.
-  });
-
-  /** Call before a change that takes `row` out of `group`; without them, the heading is next. */
-  const leaving = (group: ShownRow[] = [], row?: ShownRow) => {
-    const at = row ? group.indexOf(row) : -1;
-    nextKey.current = (group[at + 1] ?? group[at - 1])?.key ?? '';
-  };
-  return { rootRef, headingRef, leaving };
-}
-
 async function copyText(text: string): Promise<boolean> {
   try {
     await navigator.clipboard.writeText(text);
@@ -77,13 +51,13 @@ async function copyText(text: string): Promise<boolean> {
   }
 }
 
-/** The shopping list: check items off, add, edit, delete, clear, copy and print. */
+/** The shopping list: check items off, add, move, edit, delete, clear, copy and print. */
 export function ShoppingListView({ list, recipes, recipesReady, onAddRecipes, notify }: ShoppingListViewProps) {
   const { value, status, saving, problem, update, reload } = list;
   const [confirmingClear, setConfirmingClear] = useState(false);
   const [pickingRecipes, setPickingRecipes] = useState(false);
   const [announcement, setAnnouncement] = useState({ count: 0, text: '' });
-  const { rootRef, headingRef, leaving } = useFocusAfterRemoval();
+  const { rootRef, headingRef, leaving, moving } = useShoppingListFocus();
   const closeClear = useCallback(() => setConfirmingClear(false), []);
   const closePicker = useCallback(() => setPickingRecipes(false), []);
 
@@ -92,8 +66,7 @@ export function ShoppingListView({ list, recipes, recipesReady, onAddRecipes, no
   const rows = useMemo(() => shoppingRows(value), [value]);
   const toBuyCount = rows.filter((row) => !row.item.checked).length;
   const shown = useMemo(() => rowsWithEdits(value, edits), [value, edits]);
-  const toBuy = shown.filter((row) => !row.item.checked);
-  const done = shown.filter((row) => row.item.checked);
+  const checkedRows = shown.filter((row) => row.item.checked);
   const ready = status === 'ready';
 
   // Emptied on another device while the question was open: there is nothing left to clear.
@@ -120,9 +93,9 @@ export function ShoppingListView({ list, recipes, recipesReady, onAddRecipes, no
   const openEdit = (row: ShownRow) =>
     setEdits((open) => [...open, { row: { ...row, open: true }, at: placeOf(value, row.ids) }]);
 
-  /** Its line may be in the other group by now, so focus may have to go on, as when it is removed. */
-  const closeEdit = (group: ShownRow[], row: ShownRow) => {
-    leaving(group, row);
+  /** Its line may be deleted or part of another one by now, so focus may have to go on. */
+  const closeEdit = (row: ShownRow) => {
+    leaving(shown, row);
     setEdits((open) => open.filter((edit) => edit.row !== row));
   };
 
@@ -143,33 +116,18 @@ export function ShoppingListView({ list, recipes, recipesReady, onAddRecipes, no
     announce(saved ? `${itemText(saved.item)} saved` : 'Saved');
   };
 
-  const lines = (group: ShownRow[]) => (
-    <ul className="shopping-lines">
-      {group.map((row) => (
-        <ShoppingListLine
-          key={row.key}
-          row={row}
-          news={row.open ? newsOf(value, row) : null}
-          onCheck={(checked) => {
-            leaving(group, row);
-            update(setChecked(row.ids, checked));
-            announce(`${itemText(row.item)}: ${checked ? 'done' : 'to buy'}`);
-          }}
-          onOpen={() => openEdit(row)}
-          onCancel={() => closeEdit(group, row)}
-          onSave={(changes) => {
-            closeEdit(group, row);
-            saveEdit(row, changes);
-          }}
-          onDelete={() => {
-            leaving(group, row);
-            update(removeItems(row.ids));
-            announce(`${itemText(row.item)} deleted`);
-          }}
-        />
-      ))}
-    </ul>
-  );
+  const move = (row: ShownRow, direction: MoveDirection) => {
+    const from = shown.indexOf(row);
+    const to = direction === 'up' ? from - 1 : from + 1;
+    const other = shown[to];
+    const change = direction === 'up' ? moveRowBefore(row.ids, other.ids) : moveRowBefore(other.ids, row.ids);
+    // Beside a form whose line was deleted elsewhere there is no place to move to.
+    if (change(value) === value) return;
+    moving(row, direction);
+    update(change);
+    const name = itemText(row.item);
+    announce(`${name.charAt(0).toUpperCase()}${name.slice(1)} moved to position ${to + 1} of ${shown.length}`);
+  };
 
   return (
     <section ref={rootRef} className="shopping" aria-labelledby="shopping-title">
@@ -180,7 +138,7 @@ export function ShoppingListView({ list, recipes, recipesReady, onAddRecipes, no
           </h2>
           {rows.length > 0 && (
             <p className="hero-subtitle no-print">
-              {toBuyCount} to buy, {rows.length - toBuyCount} done
+              {toBuyCount} to buy, {rows.length - toBuyCount} checked off
               {saving && !problem && ' · Saving…'}
             </p>
           )}
@@ -242,41 +200,57 @@ export function ShoppingListView({ list, recipes, recipesReady, onAddRecipes, no
           </div>
         )}
 
-        {toBuy.length > 0 && (
-          <section aria-labelledby="shopping-to-buy">
-            <h3 id="shopping-to-buy" className="shopping-group">
-              To buy
-            </h3>
-            {lines(toBuy)}
-          </section>
+        {rows.length > 0 && checkedRows.length === shown.length && (
+          <p className="shopping-all-done">Everything is checked off.</p>
         )}
-        {rows.length > 0 && toBuy.length === 0 && <p className="shopping-all-done">Everything is checked off.</p>}
+        {shown.length > 0 && (
+          <ul className="shopping-lines">
+            {shown.map((row, index) => (
+              <ShoppingListLine
+                key={row.key}
+                row={row}
+                isFirst={index === 0}
+                isLast={index === shown.length - 1}
+                news={row.open ? newsOf(value, row) : null}
+                onCheck={(checked) => {
+                  // It stays in its place, unless it becomes one row with a line above it.
+                  leaving(shown, row);
+                  update(checkRow(row, checked));
+                  announce(`${itemText(row.item)}: ${checked ? 'checked off' : 'to buy'}`);
+                }}
+                onMove={(direction) => move(row, direction)}
+                onOpen={() => openEdit(row)}
+                onCancel={() => closeEdit(row)}
+                onSave={(changes) => {
+                  closeEdit(row);
+                  saveEdit(row, changes);
+                }}
+                onDelete={() => {
+                  leaving(shown, row);
+                  update(removeItems(row.ids));
+                  announce(`${itemText(row.item)} deleted`);
+                }}
+              />
+            ))}
+          </ul>
+        )}
 
-        {done.length > 0 && (
-          <section className="no-print" aria-labelledby="shopping-done">
-            <div className="shopping-group-row">
-              <h3 id="shopping-done" className="shopping-group">
-                Done
-              </h3>
+        {rows.length > 0 && (
+          <div className="shopping-clear no-print">
+            {checkedRows.length > 0 && (
               <button
                 type="button"
                 className="btn btn-ghost"
                 onClick={() => {
                   leaving();
                   setEdits((open) => open.filter(({ row }) => !row.item.checked));
-                  update(removeCheckedItems(done.flatMap((row) => row.ids)));
-                  announce(`${plural(done.length)} cleared`);
+                  update(removeCheckedItems(checkedRows.flatMap((row) => row.ids)));
+                  announce(`${plural(checkedRows.length)} cleared`);
                 }}
               >
-                Clear done
+                Clear checked items
               </button>
-            </div>
-            {lines(done)}
-          </section>
-        )}
-
-        {rows.length > 0 && (
-          <div className="shopping-clear no-print">
+            )}
             <button type="button" className="btn btn-danger-outline" onClick={() => setConfirmingClear(true)}>
               Clear all
             </button>

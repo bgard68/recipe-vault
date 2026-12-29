@@ -22,10 +22,12 @@ interface MoreActionsMenuProps {
   actions: MenuAction[];
   /** Shown on the button beside the icon, and then its name too. */
   text?: string;
+  /** What the button and the menu are called, where a page has more than one. */
+  name?: string;
 }
 
 /** The "More actions" button and its menu. */
-export function MoreActionsMenu({ actions, text }: MoreActionsMenuProps) {
+export function MoreActionsMenu({ actions, text, name = 'More actions' }: MoreActionsMenuProps) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -95,8 +97,8 @@ export function MoreActionsMenu({ actions, text }: MoreActionsMenuProps) {
         type="button"
         className={text ? 'btn btn-secondary' : 'icon-btn'}
         ref={buttonRef}
-        aria-label={text ? undefined : 'More actions'}
-        title={text ? undefined : 'More actions'}
+        aria-label={text ? undefined : name}
+        title={text ? undefined : name}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
@@ -107,7 +109,7 @@ export function MoreActionsMenu({ actions, text }: MoreActionsMenuProps) {
       {open && (
         // Focusable, so that a click on its padding or a disabled item leaves focus in the menu,
         // where Escape is heard, and not on the recipe window behind it.
-        <div className="more-menu-list" role="menu" tabIndex={-1} aria-label="More actions" ref={menuRef}>
+        <div className="more-menu-list" role="menu" tabIndex={-1} aria-label={name} ref={menuRef}>
           {actions.map(({ label, icon: Icon, onSelect, disabled }) => (
             <button
               key={label}

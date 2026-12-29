@@ -26,8 +26,8 @@ keeps its recipes only in your browser.
 - Paste a recipe's text, or a recipe page's source, to fill in a new recipe's form. It is read in
   your browser and saved only when you press Create Recipe.
 - Meal plan: plan recipes for a day, each with its own number of servings.
-- Shopping list: add the ingredients of a recipe or of planned recipes, add your own items, and
-  tick them off.
+- Shopping list: add the ingredients of a recipe or of planned recipes, add your own items,
+  move them up and down, and cross them off in place.
 - Share one recipe by a link that works without an account, and turn the link off again, or all your
   links at once with Stop All Sharing in Account. Sharing is off until the site's owner [sets an address for reports](docs/setup.md#shared-links-settings-and-takedown).
 - Try it without an account: the demo keeps recipes only in your browser.
