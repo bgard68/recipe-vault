@@ -371,6 +371,16 @@ deleted. Limits: 200 planned recipes, 300 shopping items and 256 KiB a request; 
 plan is full, the web app makes room by removing the oldest entries from more than 8 weeks ago, and
 says so.
 
+## Sending as text
+
+**Send** on the shopping list, a recipe and the meal plan's week gives plain text to the device's own share
+menu (`navigator.share`, in `src/utils/deviceShare.ts`). The user picks the app and sends it there. The app
+sends nothing itself, makes no link, and does not learn which app was picked. **Send link**, beside Copy link
+in the Share recipe window, does the same with a link the user has just made. The text is made in
+`src/utils/messageText.ts`: a recipe has the amounts its window shows, and leaves out the description, the chef's
+notes and the rating. Where the browser has no share menu, Send is not shown. It is not called Share, because Share recipe
+makes a link that anyone can open.
+
 ## Sharing a recipe by link
 
 A signed-in user can make a link to one recipe: `https://<site>/#share=<token>`. Whoever has the link

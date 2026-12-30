@@ -1,10 +1,11 @@
-import { CalendarDays, ChevronLeft, ChevronRight, RotateCcw, ShoppingCart } from 'lucide-react';
+import { CalendarDays, ChevronLeft, ChevronRight, RotateCcw, Send, ShoppingCart } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import type { MissingRecipes } from '../hooks/useMissingRecipes';
 import '../mealPlan.css';
 import type { MealPlan, MealPlanEntry, UserDocument } from '../types/kitchen';
 import type { Recipe } from '../types/recipe';
 import { addDays, dayOf, firstDayOfWeek, formatDay, msUntilTomorrow, userLocale, weekOf } from '../utils/calendarDays';
+import { deviceSender } from '../utils/deviceShare';
 import {
   addEntry,
   changeEntry,
@@ -16,6 +17,7 @@ import {
   shoppingAdditions,
   type ShoppingAddition,
 } from '../utils/mealPlan';
+import { weekMessage } from '../utils/messageText';
 import { addButtonId, changeButtonId, MealPlanDay } from './MealPlanDay';
 import { MealPlanDialog } from './MealPlanDialog';
 import { MealPlanEntryForm } from './MealPlanEntryForm';
@@ -36,6 +38,7 @@ interface MealPlanViewProps {
   onOpenRecipe: (recipe: Recipe, servings: number) => void;
   /** What came of it is for the caller to say: only the shopping list knows. */
   onAddToShoppingList: (additions: ShoppingAddition[]) => void;
+  notify: (message: string) => void;
 }
 
 /** `entry` is the planned recipe as it was when the dialog opened; the plan can have changed since. */
@@ -106,6 +109,7 @@ export function MealPlanView({
   missing = ALL_DELETED,
   onOpenRecipe,
   onAddToShoppingList,
+  notify,
 }: MealPlanViewProps) {
   const today = useToday();
   const locale = userLocale();
@@ -117,6 +121,7 @@ export function MealPlanView({
   /** The weeks the user chose to add, by first day; whether anything was added is not known here. */
   const [sentWeeks, setSentWeeks] = useState<ReadonlySet<string>>(new Set());
   const focusAfterChange = useFocusAfterChange();
+  const send = deviceSender(notify);
   const recipesById = useMemo(() => new Map(recipes.map((r) => [r.id, r])), [recipes]);
 
   const currentWeek = weekOf(today, firstDay);
@@ -252,6 +257,16 @@ export function MealPlanView({
         >
           <ShoppingCart size={16} /> Add this week to the shopping list
         </button>
+        {send && (
+          <button
+            type="button"
+            className="btn btn-secondary"
+            disabled={weekEntries.length === 0}
+            onClick={() => send({ text: weekMessage(week, weekEntries, titleOf, locale) })}
+          >
+            <Send size={16} aria-hidden="true" /> Send this week
+          </button>
+        )}
       </div>
 
       <div className="meal-plan-messages">

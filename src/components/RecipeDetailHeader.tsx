@@ -1,4 +1,4 @@
-import { Copy, Heart, Pencil, Printer, Share2, X } from 'lucide-react';
+import { Copy, Heart, Pencil, Printer, Send, Share2, X } from 'lucide-react';
 import { useRef } from 'react';
 import type { Recipe } from '../types/recipe';
 import { MoreActionsMenu, type MenuAction } from './MoreActionsMenu';
@@ -15,6 +15,8 @@ interface RecipeDetailHeaderProps {
   onToggleFavorite: (recipe: Recipe) => void;
   /** Left out where a recipe cannot be shared: Share is then not offered. */
   onShare?: (recipe: Recipe) => void;
+  /** Left out where the device has no share menu: Send is then not offered. */
+  onSend?: () => void;
 }
 
 /**
@@ -29,6 +31,7 @@ export function RecipeDetailHeader({
   onDuplicate,
   onToggleFavorite,
   onShare,
+  onSend,
 }: RecipeDetailHeaderProps) {
   const lastDuplicate = useRef(-Infinity);
   // The window stays as it was, so a double click would go unnoticed and save two copies.
@@ -42,6 +45,7 @@ export function RecipeDetailHeader({
   // Print is between Duplicate and Edit: beside Edit, Duplicate was pressed by mistake.
   const actions: MenuAction[] = [
     ...(onShare ? [{ label: 'Share recipe', icon: Share2, onSelect: () => onShare(recipe) }] : []),
+    ...(onSend ? [{ label: 'Send recipe', icon: Send, onSelect: onSend }] : []),
     { label: 'Duplicate recipe', icon: Copy, onSelect: duplicateOnce },
     { label: 'Print recipe', icon: Printer, onSelect: () => window.print() },
     { label: 'Edit recipe', icon: Pencil, onSelect: () => onEdit(recipe), disabled: editDisabled },

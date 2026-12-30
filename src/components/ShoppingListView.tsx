@@ -1,12 +1,14 @@
-import { BookOpen, Copy, Printer, RotateCw, ShoppingCart } from 'lucide-react';
+import { BookOpen, Copy, Printer, RotateCw, Send, ShoppingCart } from 'lucide-react';
 import { useCallback, useLayoutEffect, useMemo, useState } from 'react';
 import { useShoppingListFocus } from '../hooks/useShoppingListFocus';
 import { useShoppingListOrder } from '../hooks/useShoppingListOrder';
 import type { ShoppingList, UserDocument } from '../types/kitchen';
 import type { Recipe } from '../types/recipe';
+import { deviceSender } from '../utils/deviceShare';
 import { reportError } from '../utils/errors';
 import { makeId } from '../utils/format';
 import type { ShoppingAddition } from '../utils/mealPlan';
+import { shoppingListMessage } from '../utils/messageText';
 import { newsOf, placeOf, rowsWithEdits, type OpenEdit, type ShownRow } from '../utils/openEdits';
 import {
   addItem,
@@ -50,7 +52,7 @@ async function copyText(text: string): Promise<boolean> {
   }
 }
 
-/** The shopping list: check items off, add, move, edit, delete, clear, copy and print. */
+/** The shopping list: check items off, add, move, edit, delete, clear, send, copy and print. */
 export function ShoppingListView({ list, recipes, recipesReady, onAddRecipes, notify }: ShoppingListViewProps) {
   const { value, status, saving, problem, update, reload } = list;
   const [confirmingClear, setConfirmingClear] = useState(false);
@@ -85,6 +87,7 @@ export function ShoppingListView({ list, recipes, recipesReady, onAddRecipes, no
   const announce = (text: string) => setAnnouncement((prev) => ({ count: prev.count + 1, text }));
   const { listRef, arrowsOn, draggedKey, gripProps, move } = useShoppingListOrder({ list, shown, moving, announce });
 
+  const send = deviceSender(notify);
   const copy = async () => {
     const copied = await copyText(listAsText(value));
     notify(copied ? `Copied ${plural(toBuyCount)}.` : 'The list could not be copied.');
@@ -133,6 +136,16 @@ export function ShoppingListView({ list, recipes, recipesReady, onAddRecipes, no
         </div>
         {rows.length > 0 && (
           <div className="shopping-actions no-print">
+            {send && (
+              <button
+                type="button"
+                className="btn btn-ghost"
+                disabled={toBuyCount === 0}
+                onClick={() => send({ text: shoppingListMessage(value) })}
+              >
+                <Send size={16} aria-hidden="true" /> Send
+              </button>
+            )}
             <button type="button" className="btn btn-ghost" disabled={toBuyCount === 0} onClick={() => void copy()}>
               <Copy size={16} aria-hidden="true" /> Copy
             </button>

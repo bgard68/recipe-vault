@@ -258,3 +258,14 @@ export function ingredientForCooking(
   // What is not scaled stays as it was written.
   return scaled.amount === ingredient.amount.trim() ? scaled : agreeInNumber(scaled);
 }
+
+/** Says that an amount in the row still is the one for the recipe's own servings; '' when none is. */
+export function notScaledNote(
+  ingredient: { amount: string; unit: string },
+  { amount, unit, unscaled }: ReturnType<typeof ingredientForCooking>
+): string {
+  if (!unscaled) return '';
+  // The unit too: a third of 1 tbsp is 1 tsp.
+  const partScaled = amount !== ingredient.amount.trim() || unit !== ingredient.unit.trim();
+  return partScaled ? 'other amounts not scaled' : 'not scaled';
+}

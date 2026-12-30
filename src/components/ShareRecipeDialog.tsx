@@ -1,4 +1,4 @@
-import { Copy, Link, X } from 'lucide-react';
+import { Copy, Link, Send, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useBackdropClose } from '../hooks/useBackdropClose';
 import { useBackStep } from '../hooks/useBackStep';
@@ -6,6 +6,7 @@ import { useDialogFocus } from '../hooks/useDialogFocus';
 import { useShareLink } from '../hooks/useShareLink';
 import '../share.css';
 import type { Recipe } from '../types/recipe';
+import { deviceSender, hasShareMenu } from '../utils/deviceShare';
 import { reportError } from '../utils/errors';
 import { isFocusLost } from '../utils/focus';
 
@@ -29,7 +30,7 @@ function statusText({ status, link, doing }: Share): string {
   if (status === 'unknown') return 'We do not know whether sharing is on.';
   // The API says only that there is a link, not whether it works: sharing may be paused.
   return link
-    ? 'Sharing is on. Copy the link now: it is shown only this once.'
+    ? `Sharing is on. ${hasShareMenu() ? 'Copy or send' : 'Copy'} the link now: it is shown only this once.`
     : 'This recipe already has a link. It cannot be shown again. To get one you can copy, make a new link.';
 }
 
@@ -175,11 +176,12 @@ function ShareDialogPanel({ recipe, onClose }: ShareRecipeDialogProps) {
 const COPY_REFUSED =
   'Your browser did not let us copy the link. It is selected above: copy it with Ctrl+C (Cmd+C on a Mac), or press and hold it on a phone.';
 
-/** The link just made, with a Copy button. */
+/** The link just made, with a Copy button, and Send where the device has a share menu. */
 function NewLink({ link }: { link: string }) {
   const [message, setMessage] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
   const copyRef = useRef<HTMLButtonElement>(null);
+  const send = deviceSender(setMessage);
 
   // The link is shown only once, and on a small phone this button is below what can be seen when
   // it appears. Focus scrolls it into view, and it is the next thing to press. In a layout effect,
@@ -207,10 +209,25 @@ function NewLink({ link }: { link: string }) {
         <span>Link to this recipe</span>
         <input ref={inputRef} type="text" name="shareLink" readOnly value={link} onFocus={(e) => e.target.select()} />
       </label>
-      <button ref={copyRef} type="button" className="btn btn-primary" onClick={() => void copy()}>
-        <Copy size={16} aria-hidden="true" />
-        Copy link
-      </button>
+      <div className="share-actions">
+        <button ref={copyRef} type="button" className="btn btn-primary" onClick={() => void copy()}>
+          <Copy size={16} aria-hidden="true" />
+          Copy link
+        </button>
+        {send && (
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => {
+              setMessage('');
+              send({ url: link });
+            }}
+          >
+            <Send size={16} aria-hidden="true" />
+            Send link
+          </button>
+        )}
+      </div>
       <p role="status" className="muted-copy">
         {message}
       </p>

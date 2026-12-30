@@ -1,7 +1,7 @@
 import { Check } from 'lucide-react';
 import { useTicks } from '../hooks/useCookingMemory';
 import type { Ingredient } from '../types/recipe';
-import { ingredientForCooking } from '../utils/cookingAmounts';
+import { ingredientForCooking, notScaledNote } from '../utils/cookingAmounts';
 import type { CookingMemory } from '../utils/cookingMemory';
 import { occurrenceKeys } from '../utils/listKeys';
 import { ChecklistHeading, type HeadingAction } from './ChecklistHeading';
@@ -55,9 +55,9 @@ export function IngredientChecklist({
           {ingredients.map((ing, index) => {
             const rowKey = rowKeys[index];
             const isChecked = ticked.has(index);
-            const { amount, unit, item, unscaled } = ingredientForCooking(ing, scaleFactor);
-            // The unit too: a third of 1 tbsp is 1 tsp.
-            const scaledPart = amount !== ing.amount.trim() || unit !== ing.unit.trim();
+            const shown = ingredientForCooking(ing, scaleFactor);
+            const { amount, unit, item } = shown;
+            const note = notScaledNote(ing, shown);
             return (
               <li key={rowKey}>
                 <label className={`check-item ${isChecked ? 'is-checked' : ''}`}>
@@ -75,7 +75,7 @@ export function IngredientChecklist({
                       </strong>
                     )}
                     {item}
-                    {unscaled && <em> ({scaledPart ? 'other amounts not scaled' : 'not scaled'})</em>}
+                    {note && <em> ({note})</em>}
                   </span>
                 </label>
               </li>

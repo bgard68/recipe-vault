@@ -6,6 +6,8 @@ import { useChosenServings } from '../hooks/useCookingMemory';
 import { useScreenOn } from '../hooks/useScreenOn';
 import type { Recipe } from '../types/recipe';
 import type { CookingMemory } from '../utils/cookingMemory';
+import { deviceSender } from '../utils/deviceShare';
+import { recipeMessage } from '../utils/messageText';
 import { DirectionsList } from './DirectionsList';
 import { IngredientChecklist } from './IngredientChecklist';
 import { RecipeDetailFooter } from './RecipeDetailFooter';
@@ -35,6 +37,7 @@ interface RecipeDetailModalProps {
   addToListDisabled?: boolean;
   /** Keeps the ticks and the chosen servings when the window is closed; without it they go with it. */
   cookingMemory?: CookingMemory;
+  notify: (message: string) => void;
 }
 
 /**
@@ -56,9 +59,11 @@ export function RecipeDetailModal({
   onPlan,
   addToListDisabled,
   cookingMemory,
+  notify,
 }: RecipeDetailModalProps) {
   const [servings, setServings] = useChosenServings(recipe, cookingMemory);
   useScreenOn();
+  const send = deviceSender(notify);
   const panelRef = useRef<HTMLDivElement | null>(null);
   useDialogFocus(panelRef);
   const backdrop = useBackdropClose(onClose);
@@ -102,6 +107,7 @@ export function RecipeDetailModal({
           onDuplicate={onDuplicate}
           onToggleFavorite={onToggleFavorite}
           onShare={onShare}
+          onSend={send && (() => send({ text: recipeMessage(recipe, servings) }))}
         />
 
         <div className="detail-scroll">

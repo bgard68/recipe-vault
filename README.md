@@ -28,6 +28,8 @@ keeps its recipes only in your browser.
 - Meal plan: plan recipes for a day, each with its own number of servings.
 - Shopping list: add the ingredients of a recipe or of planned recipes, add your own items,
   drag them into the order you want, and cross them off in place.
+- Send a shopping list, a recipe or a week's meal plan as plain text from your device's own share menu,
+  to an app you pick, such as Messages or email. The button shows where the browser has that menu.
 - Share one recipe by a link that works without an account, and turn the link off again, or all your
   links at once with Stop All Sharing in Account. Sharing is off until the site's owner [sets an address for reports](docs/setup.md#shared-links-settings-and-takedown).
 - Try it without an account: the demo keeps recipes only in your browser.

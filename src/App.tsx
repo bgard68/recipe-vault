@@ -213,6 +213,7 @@ export function App() {
               setSelectedRecipe(recipe);
             }}
             onAddToShoppingList={kitchen.addToShoppingList}
+            notify={showToast}
           />
         )}
         {view === 'shopping-list' && (
@@ -247,6 +248,7 @@ export function App() {
           onAddToShoppingList={kitchen.addRecipe}
           addToListDisabled={kitchen.listLoading}
           onPlan={kitchen.openPlan}
+          notify={showToast}
         />
       )}
 
