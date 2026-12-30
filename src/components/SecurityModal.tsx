@@ -6,9 +6,10 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { useBackdropClose } from '../hooks/useBackdropClose';
 import { useBackStep } from '../hooks/useBackStep';
+import { useDialogEscape } from '../hooks/useDialogEscape';
 import { useDialogFocus } from '../hooks/useDialogFocus';
 import type { AuthSessionState } from '../types/recipe';
 import { errorMessage as messageOf, reportError } from '../utils/errors';
@@ -52,13 +53,9 @@ export function SecurityModal({
   });
   const isEntra = session.provider === 'entra-external-id';
 
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !stoppingLinks) onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onClose, stoppingLinks]);
+  useDialogEscape(panelRef, () => {
+    if (!stoppingLinks) onClose();
+  });
 
   const handleRefresh = async () => {
     setRefreshing(true);

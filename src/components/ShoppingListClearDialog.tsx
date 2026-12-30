@@ -1,6 +1,7 @@
-import { useEffect, useRef } from 'react';
+import { useRef } from 'react';
 import { useBackdropClose } from '../hooks/useBackdropClose';
 import { useBackStep } from '../hooks/useBackStep';
+import { useDialogEscape } from '../hooks/useDialogEscape';
 import { INITIAL_FOCUS_ATTRIBUTE, useDialogFocus } from '../hooks/useDialogFocus';
 
 interface ShoppingListClearDialogProps {
@@ -15,17 +16,7 @@ export function ShoppingListClearDialog({ count, onConfirm, onClose }: ShoppingL
   useDialogFocus(panelRef);
   const backdrop = useBackdropClose(onClose);
   useBackStep(onClose);
-
-  useEffect(() => {
-    // On document, as in SaveConflictDialog, so a window listener underneath does not get it too.
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      e.stopPropagation();
-      onClose();
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, [onClose]);
+  useDialogEscape(panelRef, onClose);
 
   return (
     <div

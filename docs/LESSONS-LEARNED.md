@@ -968,6 +968,75 @@ in `14ef2f6`, the commit that added entries 52 to 56, but was not written down t
 - **Fix:** it goes by the next row that is still on the list, or to the end (`d361f56`).
 - **Prevention:** a test in `shoppingListDrag.test.mjs` for both cases.
 
+### 78. A shared link did not open in some supported browsers
+
+- **Symptom:** in Chrome 111-115, Firefox 114-123 and Safari 16.4-17.3 every shared link failed.
+- **Found by:** a senior review of the released code.
+- **Root cause:** `shareApi.ts` called `AbortSignal.any`, which they lack. The app had a replacement
+  (`anySignal.ts`), and a test had pinned the failure.
+- **Fix:** it uses the replacement. The owner approved changing that test, which now reads a recipe without
+  `AbortSignal.any`.
+- **Prevention:** that test. A test that pins a failure needs a reason that still holds.
+
+### 79. An open recipe kept its old text during an import
+
+- **Symptom:** a recipe left open while its picture was imported, then edited and saved, could undo a change
+  made on another device.
+- **Found by:** a senior review of the released code; then reproduced in a test.
+- **Root cause:** the open recipe was a second copy. The import updated the list and the version, not the copy.
+- **Fix:** the open recipe is looked up in the list (`App.tsx`).
+- **Prevention:** `importBehindOpenRecipe.test.mjs`. Keep one copy of what can change.
+
+### 80. A fault while drawing the page left it blank
+
+- **Symptom:** none reported. Any such fault would have shown an empty page, without a way on.
+- **Found by:** a senior review of the released code.
+- **Root cause:** React removes the whole page when nothing catches the error.
+- **Fix:** `PageErrorBoundary.tsx` shows a message and a Reload button, and logs the error.
+- **Prevention:** `pageErrorBoundary.test.mjs`, through `main.tsx` itself.
+
+### 81. One Escape closed two windows
+
+- **Symptom:** Escape on the question of an import also closed the Share window under it, and with it a link
+  that is shown only once.
+- **Found by:** a senior review of the released code; then reproduced in a test.
+- **Root cause:** each window listened for Escape in its own way, and two on the same target both heard it.
+- **Fix:** one hook, `useDialogEscape.ts`: only the window on top reacts.
+- **Prevention:** `dialogEscape.test.mjs` tries every pair of the windows that use the hook. The window that
+  renews the sign-in keeps its own listener, because it is drawn over all of them. A share link pasted while
+  it is open is the one case left: Escape then goes back from the renewal first.
+
+### 82. A picture could stay behind when its recipe was deleted
+
+- **Symptom:** none reported. If the API stopped between the two steps, the picture stayed stored and counted
+  toward the user's limit.
+- **Found by:** a senior review of every operation that writes more than one record.
+- **Root cause:** the recipe and its picture were deleted one after the other.
+- **Fix:** one Cosmos DB batch for both (`CosmosRecipeDeletion.cs`).
+- **Prevention:** unit tests that look at the batch as sent, and tests against the emulator. Records in the same
+  partition that belong together are written and deleted together.
+
+### 83. A sign-in service that hangs kept requests waiting
+
+- **Symptom:** none reported. The API could wait 60 seconds for Entra's signing keys, twice, while the web app
+  gives up after 30.
+- **Found by:** a senior review of the released code.
+- **Root cause:** the library's own limit was never changed.
+- **Fix:** 10 seconds for each request (`AuthenticationSetup.cs`). Several requests at once, with no keys cached
+  yet, still wait for one another.
+- **Prevention:** a test with a tenant that never answers.
+
+### 84. A lost answer could lead to a second copy of a new recipe
+
+- **Symptom:** none reported. If a new recipe was saved but the answer was lost, the form said only that the
+  service could not be reached. Changing the text and saving again made a second recipe.
+- **Found by:** a senior review of what a lost answer leaves behind.
+- **Root cause:** a changed recipe is a new request with a new `Idempotency-Key`, and nothing told the user.
+- **Fix:** the form says that the recipe may or may not be saved, and that saving it again without changes
+  cannot make a second copy (`formSaveErrorMessage`). It says so after a lost connection, after a timeout, and
+  after a server error that followed a try without an answer.
+- **Prevention:** `plainMessages.test.mjs`.
+
 ## What caught what
 
 | Gate | Caught |
@@ -980,7 +1049,7 @@ in `14ef2f6`, the commit that added entries 52 to 56, but was not written down t
 | Azure deployment and sign-in errors | 24, 25, 27 |
 | Infrastructure what-if | 14 |
 | The owner | 30 |
-| Senior reviews of the released code | 35-48, 57-61, 67-71, and the later parts of 10 and 12 |
+| Senior reviews of the released code | 35-48, 57-61, 67-71, 78-84, and the later parts of 10 and 12 |
 | Reviews of a change before release | 49, 51, 76, and the faults in the first fixes of 12, 37, 38, 40, 43, 45, 52 and 53 |
 | A test run on the combined change | 33, 50, 62, 63 |
 

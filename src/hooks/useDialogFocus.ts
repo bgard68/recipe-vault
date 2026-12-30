@@ -11,8 +11,14 @@ const FOCUSABLE_SELECTOR = [
 
 // The panels of the open dialogs, oldest first. Only the newest one traps Tab: a dialog opened
 // on top of another (the save-conflict dialog over the recipe form) would otherwise have both
-// traps pulling focus, each into its own panel.
+// traps pulling focus, each into its own panel. Only the newest one hears Escape, too
+// (useDialogEscape).
 const openPanels: HTMLElement[] = [];
+
+/** Whether this is the panel of the dialog opened last, of those still open. */
+export function isTopDialog(panel: HTMLElement | null): boolean {
+  return panel !== null && openPanels[openPanels.length - 1] === panel;
+}
 
 /**
  * Put this attribute on the control that should take focus when the dialog opens. Unlike
@@ -87,7 +93,7 @@ export function useDialogFocus(panelRef: RefObject<HTMLElement | null>): void {
     openPanels.push(panel);
 
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Tab' || openPanels[openPanels.length - 1] !== panel) return;
+      if (e.key !== 'Tab' || !isTopDialog(panel)) return;
       const focusables = visibleFocusables(panel);
       if (focusables.length === 0) {
         e.preventDefault();

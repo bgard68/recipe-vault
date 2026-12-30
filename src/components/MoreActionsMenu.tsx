@@ -73,7 +73,7 @@ export function MoreActionsMenu({ actions, text, name = 'More actions' }: MoreAc
     }
     if (!open) return;
     if (e.key === 'Escape') {
-      // The recipe window closes on an Escape that reaches `window`; this one is the menu's.
+      // The recipe window closes on an Escape that reaches `document`; this one is the menu's.
       e.stopPropagation();
       closeToButton();
       return;

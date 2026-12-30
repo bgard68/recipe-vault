@@ -2,6 +2,7 @@
 // (no sign-in). This module must not import MSAL, or authEntra.ts, which does: the shared page
 // loads it. The owner's token source is passed in instead (see useShareLink.ts).
 import type { SharedRecipe } from '../types/kitchen';
+import { anySignal } from '../utils/anySignal';
 import { ApiError, isDomException, SignInNotRenewedError } from '../utils/errors';
 import { RECIPE_LIMITS } from '../utils/pastedLimits';
 import { isReportAddress, isShareToken } from '../utils/shareLink';
@@ -136,9 +137,9 @@ const STARTING_STATUSES = new Set([502, 503, 504]);
 /** One try; null means that the API is not answering yet. */
 async function requestSharedRecipe(token: string, signal: AbortSignal): Promise<SharedRecipeAnswer | null> {
   signal.throwIfAborted();
-  // Outside the try: in a browser without AbortSignal.any this throws a TypeError, which below
-  // would pass for a network failure and be tried again for 90 seconds.
-  const attemptSignal = AbortSignal.any([signal, AbortSignal.timeout(API_PROBE_TIMEOUT_MS)]);
+  // Outside the try: a TypeError from making the signal would be a bug, but below it would pass for
+  // a network failure and be tried again for 90 seconds.
+  const attemptSignal = anySignal([signal, AbortSignal.timeout(API_PROBE_TIMEOUT_MS)]);
   try {
     const response = await fetch(`${API_BASE_URL}/api/shared`, {
       method: 'POST',

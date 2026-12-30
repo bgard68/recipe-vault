@@ -2,6 +2,7 @@ import { Copy, Link, Send, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useBackdropClose } from '../hooks/useBackdropClose';
 import { useBackStep } from '../hooks/useBackStep';
+import { useDialogEscape } from '../hooks/useDialogEscape';
 import { useDialogFocus } from '../hooks/useDialogFocus';
 import { useShareLink } from '../hooks/useShareLink';
 import '../share.css';
@@ -55,17 +56,9 @@ function ShareDialogPanel({ recipe, onClose }: ShareRecipeDialogProps) {
     if (ended) onClose();
   }, [ended, onClose]);
 
-  useEffect(() => {
-    // On document, not window, so stopPropagation keeps this Escape from also reaching the recipe
-    // view's window listener underneath, which would close that too.
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      e.stopPropagation();
-      if (!busy) onClose();
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, [busy, onClose]);
+  useDialogEscape(panelRef, () => {
+    if (!busy) onClose();
+  });
 
   // The button just pressed may be gone or disabled now. Without this, focus would be on the page
   // behind the dialog.

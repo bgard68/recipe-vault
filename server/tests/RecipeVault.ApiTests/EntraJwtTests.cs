@@ -3,6 +3,9 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using Xunit;
 
@@ -265,6 +268,31 @@ public sealed class EntraJwtTests : IDisposable
         Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
         Assert.Equal("{\"error\":\"Internal server error.\"}", await response.Content.ReadAsStringAsync());
         Assert.NotEmpty(api.ErrorLogs());
+    }
+
+    /// <summary>
+    /// The limit is checked as shipped, then shortened on the client the handler uses, so that the test
+    /// need not wait it out. The web app's 30 seconds are API_ATTEMPT_TIMEOUT_MS in src/api/retryPolicy.ts.
+    /// </summary>
+    [Fact]
+    public async Task A_tenant_that_never_answers_is_given_up_on_and_is_a_500_too()
+    {
+        _tenant.NeverAnswers = true;
+        using var api = TestApi.WithEntra(_tenant);
+        var metadataClient = api.Services.GetRequiredService<IOptionsMonitor<JwtBearerOptions>>()
+            .Get(JwtBearerDefaults.AuthenticationScheme).Backchannel;
+        Assert.Equal(TimeSpan.FromSeconds(10), metadataClient.Timeout);
+        metadataClient.Timeout = TimeSpan.FromMilliseconds(200);
+
+        var response = await GetMeAsync(api, _tenant.Token()).WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        Assert.Equal("{\"error\":\"Internal server error.\"}", await response.Content.ReadAsStringAsync());
+        Assert.NotEmpty(api.ErrorLogs());
+
+        // Two that this request waited for, one after the other, and at most one more that the library
+        // starts in the background. Each can take the whole limit, so a third wait would be too many.
+        Assert.InRange(_tenant.Requests, 2, 3);
     }
 
     [Fact]

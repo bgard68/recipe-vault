@@ -1,7 +1,8 @@
 import { HardDrive, LogIn, Trash2, X } from 'lucide-react';
-import { useEffect, useRef } from 'react';
+import { useRef } from 'react';
 import { useBackdropClose } from '../hooks/useBackdropClose';
 import { useBackStep } from '../hooks/useBackStep';
+import { useDialogEscape } from '../hooks/useDialogEscape';
 import { useDialogFocus } from '../hooks/useDialogFocus';
 
 interface DemoAccountDialogProps {
@@ -18,14 +19,7 @@ export function DemoAccountDialog({ onClose, onSignIn, onDeleteAllData }: DemoAc
   useDialogFocus(panelRef);
   const backdrop = useBackdropClose(onClose);
   useBackStep(onClose);
-
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onClose]);
+  useDialogEscape(panelRef, onClose);
 
   return (
     <div

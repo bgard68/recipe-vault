@@ -567,7 +567,9 @@ three times, then it is a 409. Removing answers 200 also when there was no pictu
   through the web app's canvas is sRGB.
 - **Who sees it:** only its owner. A shared link shows neither the picture nor that there is one. A recipe
   in a list has the `photo` name, never the picture.
-- **When the recipe goes** (deleted, reset as a sample, or with "delete my data"), its picture is removed
+- **When one recipe is deleted,** Cosmos DB deletes it and its picture in one batch, both or neither
+  (`CosmosRecipeDeletion.cs`), so an API that stops half-way leaves no picture behind.
+- **When samples are reset, or with "delete my data",** and in the local store, the pictures are removed
   last. If that fails, the request fails, nobody can open the picture any more, and the same request again
   removes it, also when the recipe is already gone (`RecipeRemovalService.cs`).
 - A 503 from these routes has `Retry-After: 5`; the other routes' 503 has none.

@@ -1,7 +1,8 @@
 import { Upload } from 'lucide-react';
-import { useEffect, useRef } from 'react';
+import { useRef } from 'react';
 import { useBackdropClose } from '../hooks/useBackdropClose';
 import { useBackStep } from '../hooks/useBackStep';
+import { useDialogEscape } from '../hooks/useDialogEscape';
 import { INITIAL_FOCUS_ATTRIBUTE, useDialogFocus } from '../hooks/useDialogFocus';
 import type { ImportRepeatsState } from '../hooks/useImportRepeats';
 import { ignoreHeldEnter } from '../utils/ignoreHeldEnter';
@@ -64,17 +65,7 @@ function ImportRepeatsModal({ found, onAnswer }: ImportRepeatsModalProps) {
   useDialogFocus(panelRef);
   const backdrop = useBackdropClose(() => onAnswer('cancel'));
   useBackStep(() => onAnswer('cancel'));
-
-  useEffect(() => {
-    // On document, as in SaveConflictDialog, so a window listener underneath does not get it too.
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      e.stopPropagation();
-      onAnswer('cancel');
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, [onAnswer]);
+  useDialogEscape(panelRef, () => onAnswer('cancel'));
 
   const fresh = found.total - found.repeated.length;
   const { photosToAdd = 0 } = found;

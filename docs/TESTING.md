@@ -2,7 +2,7 @@
 
 [Back to the main README](../README.md)
 
-**4,154 tests** across eleven suites, run in CI on every change to code, tests or CI's own workflow.
+**4,197 tests** across eleven suites, run in CI on every change to code, tests or CI's own workflow.
 Tests are the specification: a failing test means the code is wrong until shown otherwise, and
 no test is weakened, skipped or moved out of a blocking check without the owner's approval.
 
@@ -10,10 +10,10 @@ no test is weakened, skipped or moved out of a blocking check without the owner'
 
 | Suite | Framework | Tests run | Needs | What it covers |
 | --- | --- | --- | --- | --- |
-| `server/tests/RecipeVault.UnitTests` | xUnit | 893 | nothing | Domain rules, the service layer, sharing, the local file store, keeping what a newer version stored, idempotency, failure mapping, architecture rules, the Cosmos DB indexing policy covering every query |
-| `server/tests/RecipeVault.ApiTests` | xUnit, ASP.NET Core test host | 829 | nothing | Every endpoint over HTTP: auth, Entra tokens, conditional requests, idempotency keys, the meal plan and shopping list, shared links, blocking one of them, choosing what to delete, limits, request bodies, rate limiting, the daily traffic limit, errors, CORS, the start-up store check |
-| `server/tests/RecipeVault.CosmosTests` | xUnit | 202 | Cosmos DB emulator (Docker) | The Cosmos DB store against the real emulator: contract, versions, keeping what a newer version stored, limits, idempotency, sample seeding, the cap's count charge, paging, deleting all of a user's data, the meal plan and shopping list, shared links |
-| `test/*.test.mjs` | Node test runner | 2,082 | nothing | Web app: API client, sign-in, staying signed in after a reload, the Back button, retries, timeouts, idempotency keys, import, conflicts, holidays, dragging ingredients, the meal plan, the shopping list, sharing, scaling amounts, hooks, components, accessibility, architecture rules |
+| `server/tests/RecipeVault.UnitTests` | xUnit | 902 | nothing | Domain rules, the service layer, sharing, the local file store, keeping what a newer version stored, idempotency, failure mapping, architecture rules, the Cosmos DB indexing policy covering every query |
+| `server/tests/RecipeVault.ApiTests` | xUnit, ASP.NET Core test host | 830 | nothing | Every endpoint over HTTP: auth, Entra tokens, conditional requests, idempotency keys, the meal plan and shopping list, shared links, blocking one of them, choosing what to delete, limits, request bodies, rate limiting, the daily traffic limit, errors, CORS, the start-up store check |
+| `server/tests/RecipeVault.CosmosTests` | xUnit | 207 | Cosmos DB emulator (Docker) | The Cosmos DB store against the real emulator: contract, versions, keeping what a newer version stored, limits, idempotency, sample seeding, the cap's count charge, paging, deleting all of a user's data, the meal plan and shopping list, shared links |
+| `test/*.test.mjs` | Node test runner | 2,110 | nothing | Web app: API client, sign-in, staying signed in after a reload, the Back button, retries, timeouts, idempotency keys, import, conflicts, holidays, dragging ingredients, the meal plan, the shopping list, sharing, scaling amounts, hooks, components, accessibility, architecture rules |
 | `e2e/*.spec.ts` | Playwright (Chromium) | 57 | nothing (starts its own API and sites) | The real UI against the real API, end to end, the browser's Back button, and dragging with a mouse and a finger |
 | `scripts/test_deploy_targets.py` | Python unittest | 12 | Python | Which part of the app a push deploys (`scripts/deploy-targets.py`) |
 | `scripts/test_deploy_guard.py` | Python unittest | 16 | Python, git | That a deploy never replaces newer code that already succeeded (`scripts/deploy-guard.py`) |
@@ -22,11 +22,11 @@ no test is weakened, skipped or moved out of a blocking check without the owner'
 | `scripts/test_trx_only_connection_errors.py` | Python unittest | 31 | Python | That a Cosmos DB test batch is retried only for an emulator fault (`scripts/trx-only-connection-errors.py`) |
 | `scripts/test_cosmos_batches.py` | Python unittest | 8 | Python, bash | That CI's Cosmos DB jobs together run every test class exactly once, and a failed or empty batch fails its job (`scripts/cosmos-tests-in-batches.sh`, `ci.yml`) |
 
-Counts are the tests each suite ran locally on 2026-12-23, with two exceptions. The web app and
-browser rows were counted on 2026-12-30; the other rows were not recounted then. The Cosmos DB suite's count is
+Counts are the tests each suite ran locally on 2026-12-30, with two exceptions. The Python rows were
+counted on 2026-12-23 and not recounted then. The Cosmos DB suite's count is
 taken from the source, not from a local run, and CI runs it (see [In CI](#in-ci)). A test with
 several inputs counts once per input when it runs, but `dotnet test --list-tests` lists some of
-those tests once, so it shows fewer (863 and 819 for the first two).
+those tests once, so it shows fewer (872 and 820 for the first two).
 
 ## Run them
 
@@ -179,6 +179,9 @@ The meal plan, the shopping list, sharing and deleting data:
 | `mealPlan`, `mealPlanView` | Days and weeks in any time zone and across clock changes, and making room in a full plan; planning, changing and removing a recipe, focus and messages |
 | `missingRecipes` | The real app: a planned recipe that is not on the list is looked for once before the plan says that it was deleted |
 | `shoppingList`, `shoppingAmounts`, `shoppingOrder`, `shoppingListView`, `shoppingListMoves`, `shoppingListDrag` | Which items are added up and how a total is written, an amount that is not certain is not added up, applying a change twice; the view's rows, focus, copying and printing, checking off in place, moving up and down, dragging, and an edit form that stays when its item is checked off, joined to another or deleted elsewhere |
+| `dialogEscape` | One Escape closes only the window on top, for every pair of the windows that share that rule, also when the one on top is busy |
+| `importBehindOpenRecipe` | A recipe left open during an import shows what was imported, so editing it does not undo another device's change |
+| `pageErrorBoundary` | A page that breaks gives a message and a Reload button, not a blank page |
 | `sendText` | The plain text of a list, a recipe and a week, without the chef's notes; a shared link, only after it was made; the device's share menu, a stand-in here, being closed, refused or missing |
 | `scaleIngredient`, `scaleRange`, `ingredientChecklist` | Amounts, ranges and second measures at other servings, and that an amount that cannot be scaled safely is left as written and said so |
 | `cookingAmounts` | Scaled amounts are shown in measures a cook has, never as zero, and say so when they are not exact; the shopping list still adds up the exact ones |

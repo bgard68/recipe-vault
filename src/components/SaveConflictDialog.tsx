@@ -1,6 +1,7 @@
 import { AlertTriangle } from 'lucide-react';
-import { useEffect, useRef } from 'react';
+import { useRef } from 'react';
 import { useBackStep } from '../hooks/useBackStep';
+import { useDialogEscape } from '../hooks/useDialogEscape';
 import { useDialogFocus } from '../hooks/useDialogFocus';
 
 interface SaveConflictDialogProps {
@@ -32,17 +33,9 @@ export function SaveConflictDialog({
     onDismiss();
   });
 
-  useEffect(() => {
-    // On document, not window, so stopPropagation keeps this Escape from also reaching the
-    // recipe form's window listener underneath, which would close the form.
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      e.stopPropagation();
-      if (!busy) onDismiss();
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, [busy, onDismiss]);
+  useDialogEscape(panelRef, () => {
+    if (!busy) onDismiss();
+  });
 
   return (
     <div

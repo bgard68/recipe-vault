@@ -73,7 +73,11 @@ public interface IRecipeRepository
     /// </summary>
     Task<IReadOnlyList<VersionedRecipe>> GetManyAsync(string userId, IReadOnlyList<string> ids, CancellationToken cancellationToken);
 
-    /// <summary>False when the user has no recipe with that id.</summary>
+    /// <summary>
+    /// False when the user has no recipe with that id. A store that can change recipe and picture in
+    /// one step deletes the recipe's own picture (<see cref="Recipe.Photo"/>) with it, here and in
+    /// <see cref="DeleteIfMatchAsync"/>; otherwise the caller's clean-up removes it afterwards.
+    /// </summary>
     Task<bool> DeleteAsync(string userId, string id, CancellationToken cancellationToken);
 
     /// <summary>

@@ -1,7 +1,8 @@
 import { X } from 'lucide-react';
-import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { useId, useRef, type ReactNode } from 'react';
 import { useBackdropClose } from '../hooks/useBackdropClose';
 import { useBackStep } from '../hooks/useBackStep';
+import { useDialogEscape } from '../hooks/useDialogEscape';
 import { useDialogFocus } from '../hooks/useDialogFocus';
 
 interface DialogFrameProps {
@@ -31,18 +32,7 @@ export function DialogFrame(props: DialogFrameProps) {
   useDialogFocus(panelRef);
   const backdrop = useBackdropClose(onOutsideClick);
   useBackStep(onClose);
-
-  useEffect(() => {
-    // On document, not window, so stopPropagation keeps this Escape from also closing what is
-    // underneath (a recipe's window), which listens on window.
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      e.stopPropagation();
-      onEscape();
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, [onEscape]);
+  useDialogEscape(panelRef, onEscape);
 
   return (
     <div

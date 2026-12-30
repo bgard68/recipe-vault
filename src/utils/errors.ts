@@ -245,6 +245,10 @@ export const EDIT_NOT_RENEWED_MAY_BE_SAVED_MESSAGE =
 export const NEW_NOT_RENEWED_MAY_BE_SAVED_MESSAGE =
   'Your sign-in was not renewed, so this recipe may or may not be saved. What you typed is still here. Save it again without changes: that cannot make a second copy.';
 
+/** A new recipe whose answer never came may be saved all the same. Unchanged, it keeps its key, as above. */
+const newMayBeSaved = (cause: string, first = 'Check your connection') =>
+  `${cause}, so this recipe may or may not be saved. What you typed is still here. ${first}, then save it again without changes: that cannot make a second copy.`;
+
 /**
  * The message the recipe form shows when saving fails. A 409 means "still saving" only for a
  * new recipe (a keyed POST); for an update it is an edit conflict and keeps its own message.
@@ -254,6 +258,11 @@ export function formSaveErrorMessage(err: unknown, creating: boolean): string {
   if (err instanceof SignInNotRenewedError) {
     if (!err.mayHaveApplied) return NOT_RENEWED_IN_FORM_MESSAGE;
     return creating ? NEW_NOT_RENEWED_MAY_BE_SAVED_MESSAGE : EDIT_NOT_RENEWED_MAY_BE_SAVED_MESSAGE;
+  }
+  if (creating && err instanceof TypeError) return newMayBeSaved('The recipe service could not be reached');
+  if (creating && err instanceof RequestTimeoutError) return newMayBeSaved('The recipe service did not answer in time');
+  if (creating && err instanceof ApiError && err.status >= 500 && err.earlierAttemptMayHaveApplied) {
+    return newMayBeSaved('Something went wrong in the recipe service', 'Wait a minute');
   }
   return openFormErrorMessage(err, 'Could not save recipe.', creating);
 }

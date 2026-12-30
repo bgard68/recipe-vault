@@ -169,6 +169,59 @@ public sealed class CosmosRecipePhotoTests(CosmosEmulatorFixture fixture) : Reci
         Assert.DoesNotContain(await DocumentsAsync(userId), d => d.TryGetProperty("photo", out var photo) && photo.ValueKind == JsonValueKind.String);
     }
 
+    /// <summary>The store alone, without the clean-up after it: an app that stops there leaves nothing.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Deleting_a_recipe_takes_its_picture_in_the_same_step(bool conditional)
+    {
+        var saved = await SaveAsync(await NewRecipeAsync("photo-batch"), TestJpeg.Photo());
+        var userId = saved.Recipe.UserId;
+
+        Assert.Equal(DeleteStatus.Conflict, await _recipes.DeleteIfMatchAsync(userId, "r-1", "\"another version\"", None));
+        Assert.Equal(2, (await DocumentsAsync(userId)).Count);
+
+        Assert.True(conditional
+            ? await _recipes.DeleteIfMatchAsync(userId, "r-1", saved.Version, None) == DeleteStatus.Deleted
+            : await _recipes.DeleteAsync(userId, "r-1", None));
+        Assert.Empty(await DocumentsAsync(userId));
+        Assert.False(await _recipes.DeleteAsync(userId, "r-1", None));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_recipe_that_lost_its_picture_can_still_be_deleted(bool conditional)
+    {
+        var saved = await SaveAsync(await NewRecipeAsync("photo-lost"), TestJpeg.Photo());
+        var userId = saved.Recipe.UserId;
+        await Photos.DeleteAsync(userId, "r-1", (await PhotoAsync(saved.Recipe))!.Version, None);
+
+        Assert.True(conditional
+            ? await _recipes.DeleteIfMatchAsync(userId, "r-1", saved.Version, None) == DeleteStatus.Deleted
+            : await _recipes.DeleteAsync(userId, "r-1", None));
+
+        Assert.Empty(await DocumentsAsync(userId));
+    }
+
+    /// <summary>As an older version of the app left it, which deleted the recipe on its own.</summary>
+    [Fact]
+    public async Task Deleting_again_removes_a_picture_whose_recipe_is_already_gone()
+    {
+        var saved = await SaveAsync(await NewRecipeAsync("photo-orphan"), TestJpeg.Photo());
+        var userId = saved.Recipe.UserId;
+        using (var deleted = await fixture.Container.DeleteItemStreamAsync("r-1", new PartitionKey(userId)))
+        {
+            deleted.EnsureSuccessStatusCode();
+        }
+
+        Assert.NotNull(await PhotoAsync(saved.Recipe));
+
+        Assert.False(await Removal.DeleteAsync(userId, "r-1", None));
+
+        Assert.Empty(await DocumentsAsync(userId));
+    }
+
     [Fact]
     public async Task A_recipe_too_large_with_its_new_field_is_refused_and_no_picture_is_saved()
     {

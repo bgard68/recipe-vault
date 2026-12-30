@@ -9,9 +9,11 @@ namespace RecipeVault.Application.Photos;
 /// Every way a recipe can go, with its picture: deleting it, resetting the samples and deleting "my
 /// data". The endpoints call this and none of the services below it, which know nothing of pictures.
 /// <para>
-/// The picture goes last. Once its recipe is gone nobody can open it, so a failure in between only
-/// leaves it stored, and the same request again removes it, because the clean-up also runs when the
-/// recipe is already gone.
+/// The Cosmos DB store deletes one recipe and its picture in one step. What that does not cover (the
+/// local store, a reset, "my data", a picture saved at the same moment) is cleaned up here, and last:
+/// once its recipe is gone nobody can open a picture, so a failure in between only leaves it stored,
+/// and the same request again removes it, because the clean-up also runs when the recipe is already
+/// gone.
 /// </para>
 /// </summary>
 public sealed class RecipeRemovalService(

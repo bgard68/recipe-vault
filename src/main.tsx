@@ -1,6 +1,8 @@
-import { StrictMode, useEffect, useRef, type ReactNode } from 'react';
+import { StrictMode, useRef, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { PageErrorBoundary, PageFailed } from './components/PageErrorBoundary';
 import { useBackStep } from './hooks/useBackStep';
+import { useDialogEscape } from './hooks/useDialogEscape';
 import { useDialogFocus } from './hooks/useDialogFocus';
 import './fonts.css';
 import './styles.css';
@@ -13,7 +15,12 @@ import { buildShareLink, sharedTokenFromHash } from './utils/shareLink';
 const root = createRoot(document.getElementById('root')!);
 const openedAsShare = sharedTokenFromHash(window.location.hash) !== null;
 
-const render = (page: ReactNode) => root.render(<StrictMode>{page}</StrictMode>);
+const render = (page: ReactNode) =>
+  root.render(
+    <StrictMode>
+      <PageErrorBoundary>{page}</PageErrorBoundary>
+    </StrictMode>
+  );
 
 async function showSharedRecipe() {
   const { SharedRecipePage } = await import('./components/SharedRecipePage');
@@ -39,16 +46,7 @@ function start(page: Promise<void>) {
     // import() rejects when a file cannot be downloaded: no connection, or a page opened just
     // before a release that replaced its files. Loading the page again fixes both.
     reportError('Load the page', err);
-    render(
-      <div className="auth-page">
-        <div className="empty-state" role="alert">
-          <p>RecipeVault could not be loaded. Check your connection and try again.</p>
-          <button type="button" className="btn btn-primary" onClick={() => window.location.reload()}>
-            Reload
-          </button>
-        </div>
-      </div>
-    );
+    render(<PageFailed message="RecipeVault could not be loaded. Check your connection and try again." />);
   });
 }
 
@@ -60,17 +58,7 @@ function PastedLinkDialog({ token, onClose }: { token: string; onClose: () => vo
   const panelRef = useRef<HTMLDivElement>(null);
   useDialogFocus(panelRef);
   useBackStep(onClose);
-
-  useEffect(() => {
-    // In the capture phase, so that this Escape closes only this dialog, whatever is open below.
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      e.stopPropagation();
-      onClose();
-    };
-    document.addEventListener('keydown', onKeyDown, true);
-    return () => document.removeEventListener('keydown', onKeyDown, true);
-  }, [onClose]);
+  useDialogEscape(panelRef, onClose);
 
   return (
     <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="pasted-link-title">

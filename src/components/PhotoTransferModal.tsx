@@ -3,6 +3,7 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import '../backupPhotos.css';
 import { useBackdropClose } from '../hooks/useBackdropClose';
 import { useBackStep } from '../hooks/useBackStep';
+import { useDialogEscape } from '../hooks/useDialogEscape';
 import { INITIAL_FOCUS_ATTRIBUTE, useDialogFocus } from '../hooks/useDialogFocus';
 import { ignoreHeldEnter } from '../utils/ignoreHeldEnter';
 import { progressToAnnounce } from '../utils/photoMessages';
@@ -35,17 +36,7 @@ export function PhotoTransferModal({ icon: Icon, title, text, progress, children
     if (!progress) onLeave();
   });
   useBackStep(onLeave);
-
-  useEffect(() => {
-    // On document, as in ImportRepeatsDialog, so a window listener underneath does not get it too.
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      e.stopPropagation();
-      onLeave();
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, [onLeave]);
+  useDialogEscape(panelRef, onLeave);
 
   // The button that had the focus went with the last step.
   const moving = progress !== undefined;

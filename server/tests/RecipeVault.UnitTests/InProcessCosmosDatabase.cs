@@ -11,8 +11,9 @@ namespace RecipeVault.Tests;
 /// <summary>
 /// A real SDK container over documents kept in this process, so the Cosmos DB stores' own code runs
 /// without an emulator: point reads, creates, upserts, conditional replaces and deletes, counts, and
-/// the queries for a user's recipes in no set order. A document comes back with the system properties
-/// Cosmos DB adds. Batches and queries with ORDER BY are refused: they need the real thing.
+/// the queries for a user's recipes in no set order, and batches of deletes (<see cref="CosmosBatchWire"/>).
+/// A document comes back with the system properties Cosmos DB adds. Other batches and queries with
+/// ORDER BY are refused: they need the real thing.
 /// </summary>
 internal sealed class InProcessCosmosDatabase : IDisposable
 {
@@ -94,14 +95,17 @@ internal sealed class InProcessCosmosDatabase : IDisposable
             var partition = JsonSerializer.Deserialize<string[]>(request.Headers["x-ms-documentdb-partitionkey"])![0];
             var path = request.RequestUri.OriginalString.Split('/');
             var id = path[^2] == "docs" ? Uri.UnescapeDataString(path[^1]) : null;
+            if (request.Headers["x-ms-cosmos-is-batch-request"] is not null)
+            {
+                return await DeleteBatchAsync(partition, await CosmosBatchWire.ReadDeletesAsync(request.Content));
+            }
+
             var body = request.Content is null ? null : await JsonNode.ParseAsync(request.Content, cancellationToken: cancellationToken);
             lock (_gate)
             {
                 return (request.Method.Method, id) switch
                 {
                     ("POST", null) when body!["query"] is { } query => Query(partition, (string)query!, body["parameters"]),
-                    ("POST", null) when request.Headers["x-ms-cosmos-is-batch-request"] is not null =>
-                        throw new NotSupportedException("Batches are not served by this fake; put the documents in with Put."),
                     ("POST", null) => Create(partition, body!.AsObject(), upsert: request.Headers["x-ms-documentdb-is-upsert"] is not null),
                     ("GET", { } found) => Read(partition, found),
                     ("PUT", { } replaced) => Change(request, partition, replaced, body!.AsObject()),
@@ -168,6 +172,33 @@ internal sealed class InProcessCosmosDatabase : IDisposable
             RefuseSystemProperties(document);
             var etag = Write(partition, document);
             return Answer(HttpStatusCode.OK, WithSystemProperties(document, etag), etag);
+        }
+
+        /// <summary>All of them or none. As Cosmos DB answers: the first that fails says why, the others "failed dependency".</summary>
+        private async Task<ResponseMessage> DeleteBatchAsync(string partition, IReadOnlyList<CosmosBatchWire.Delete> deletes)
+        {
+            List<HttpStatusCode> results;
+            int failed;
+            lock (_gate)
+            {
+                results = deletes.Select(delete => !_stored.TryGetValue((partition, delete.Id), out var found) ? HttpStatusCode.NotFound
+                    : delete.IfMatch is { } expected && expected != found.ETag ? HttpStatusCode.PreconditionFailed
+                    : HttpStatusCode.NoContent).ToList();
+                failed = results.FindIndex(status => status != HttpStatusCode.NoContent);
+                if (failed < 0)
+                {
+                    foreach (var delete in deletes)
+                    {
+                        _stored.Remove((partition, delete.Id));
+                    }
+                }
+            }
+
+            return new ResponseMessage(failed < 0 ? HttpStatusCode.OK : HttpStatusCode.MultiStatus)
+            {
+                Content = await CosmosBatchWire.WriteResultsAsync(
+                    results.Select((status, index) => failed < 0 || index == failed ? status : HttpStatusCode.FailedDependency).ToList()),
+            };
         }
 
         /// <summary>The app never sends back what Cosmos DB added: it would count in the size of the document.</summary>

@@ -19,7 +19,8 @@ namespace RecipeVault.Infrastructure.Cosmos;
 /// one transactional batch in the user's partition. The user's "samples added" marker
 /// (<see cref="SamplesMarker"/>) and Idempotency-Key records (<see cref="CosmosIdempotencyStore"/>)
 /// live in the same partition and are invisible to every recipe operation (<see cref="ReservedIds"/>).
-/// Seeding and restoring the samples is <see cref="CosmosSampleStore"/>'s job; this delegates to it.
+/// Seeding and restoring the samples is <see cref="CosmosSampleStore"/>'s job, and deleting a recipe
+/// together with its picture is <see cref="CosmosRecipeDeletion"/>'s; this delegates to them.
 /// </summary>
 public sealed class CosmosRecipeRepository(Container container, TimeProvider clock) : IRecipeRepository
 {
@@ -219,34 +220,10 @@ public sealed class CosmosRecipeRepository(Container container, TimeProvider clo
     }
 
     public async Task<bool> DeleteAsync(string userId, string id, CancellationToken cancellationToken) =>
-        await DeleteCoreAsync(userId, id, version: null, cancellationToken) == DeleteStatus.Deleted;
+        await CosmosRecipeDeletion.DeleteAsync(container, userId, id, version: null, cancellationToken) == DeleteStatus.Deleted;
 
     public Task<DeleteStatus> DeleteIfMatchAsync(string userId, string id, string version, CancellationToken cancellationToken) =>
-        DeleteCoreAsync(userId, id, version, cancellationToken);
-
-    /// <summary>A delete, conditional on the ETag when <paramref name="version"/> is given (412 is a conflict).</summary>
-    private async Task<DeleteStatus> DeleteCoreAsync(string userId, string id, string? version, CancellationToken cancellationToken)
-    {
-        if (ReservedIds.IsReserved(id))
-        {
-            return DeleteStatus.NotFound;
-        }
-
-        var options = version is null ? null : new ItemRequestOptions { IfMatchEtag = version };
-        using var response = await container.DeleteItemStreamAsync(id, new PartitionKey(userId), options, cancellationToken);
-        if (response.StatusCode == HttpStatusCode.NotFound)
-        {
-            return DeleteStatus.NotFound;
-        }
-
-        if (response.StatusCode == HttpStatusCode.PreconditionFailed)
-        {
-            return DeleteStatus.Conflict;
-        }
-
-        response.EnsureSuccessStatusCode();
-        return DeleteStatus.Deleted;
-    }
+        CosmosRecipeDeletion.DeleteAsync(container, userId, id, version, cancellationToken);
 
     public Task<bool> SeedSamplesOnceAsync(string userId, IReadOnlyList<Recipe> samples, CancellationToken cancellationToken) =>
         _samples.SeedSamplesOnceAsync(userId, samples, cancellationToken);

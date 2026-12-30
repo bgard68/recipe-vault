@@ -9,7 +9,7 @@ import { createElement as h } from 'react';
 import { AuthScreen } from '../src/components/AuthScreen.tsx';
 import { RecipeDetailFooter } from '../src/components/RecipeDetailFooter.tsx';
 import { savePhotoChange } from '../src/hooks/recipePhotoSave.ts';
-import { ApiError, errorMessage, formSaveErrorMessage, requestErrorMessage } from '../src/utils/errors.ts';
+import { ApiError, errorMessage, formSaveErrorMessage, requestErrorMessage, RequestTimeoutError } from '../src/utils/errors.ts';
 import { importMessage } from '../src/utils/importMessage.ts';
 
 const noop = () => {};
@@ -25,8 +25,31 @@ const SERVICE_FAILED = 'Something went wrong in the recipe service. Please try a
 test('a lost connection is told in the words of the page, whatever the browser calls it', () => {
   for (const words of ['Failed to fetch', 'Load failed', 'NetworkError when attempting to fetch resource.']) {
     assert.equal(requestErrorMessage(new TypeError(words), 'Could not delete recipe'), UNREACHABLE);
-    assert.equal(formSaveErrorMessage(new TypeError(words), true), UNREACHABLE);
+    assert.equal(
+      formSaveErrorMessage(new TypeError(words), true),
+      'The recipe service could not be reached, so this recipe may or may not be saved. What you typed is still here. Check your connection, then save it again without changes: that cannot make a second copy.'
+    );
+    assert.equal(formSaveErrorMessage(new TypeError(words), false), UNREACHABLE);
   }
+});
+
+test('a new recipe that got no answer in time may be saved too; an edit says only to try again', () => {
+  const timeout = new RequestTimeoutError(30_000, new Error('timeout'));
+  assert.equal(
+    formSaveErrorMessage(timeout, true),
+    'The recipe service did not answer in time, so this recipe may or may not be saved. What you typed is still here. Check your connection, then save it again without changes: that cannot make a second copy.'
+  );
+  assert.equal(formSaveErrorMessage(timeout, false), 'The recipe service did not answer within 30 seconds. Please try again.');
+});
+
+test('a new recipe whose first try got no answer may be saved, also when the last one was a server error', () => {
+  const after = (earlierAttemptMayHaveApplied) => new ApiError('Internal server error.', 500, { retried: true, earlierAttemptMayHaveApplied });
+  assert.equal(
+    formSaveErrorMessage(after(true), true),
+    'Something went wrong in the recipe service, so this recipe may or may not be saved. What you typed is still here. Wait a minute, then save it again without changes: that cannot make a second copy.'
+  );
+  assert.equal(formSaveErrorMessage(after(false), true), SERVICE_FAILED);
+  assert.equal(formSaveErrorMessage(after(true), false), SERVICE_FAILED);
 });
 
 test("the API's technical messages become plain ones, and its plain ones stay", () => {

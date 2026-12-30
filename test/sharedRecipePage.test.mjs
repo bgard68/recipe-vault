@@ -213,19 +213,45 @@ test('leaving the page stops the tries', async () => {
   assert.equal(sent.length, 1);
 });
 
-test('a browser without AbortSignal.any gets an error at once, not 90 seconds of waiting', async () => {
-  const realAny = AbortSignal.any;
+test('a browser without AbortSignal.any reads the recipe, and leaving and the time limit still end a try', async () => {
+  const { any: realAny, timeout: realTimeout } = AbortSignal;
   AbortSignal.any = undefined;
+  const limits = [];
+  AbortSignal.timeout = (ms) => {
+    const limit = new AbortController();
+    limits.push({ ms, limit });
+    return limit.signal;
+  };
+  // Settles only when its signal aborts, as fetch does while no answer comes.
+  const hang = (_url, init) =>
+    new Promise((_resolve, reject) => {
+      init.signal.addEventListener('abort', () => reject(init.signal.reason), { once: true });
+    });
   let waits = 0;
   const sleep = async () => {
     waits += 1;
-    throw new Error('it waited for the API');
   };
   try {
-    await assert.rejects(readSharedRecipe(TOKEN, { signal: new AbortController().signal, sleep }), TypeError);
-    assert.deepEqual([sent.length, waits], [0, 0]);
+    const read = await readSharedRecipe(TOKEN, { signal: new AbortController().signal, sleep });
+    assert.deepEqual([read.kind, read.recipe?.title, sent.length, waits], ['found', 'Soup', 1, 0]);
+
+    answer = hang;
+    const page = new AbortController();
+    const left = new Error('left');
+    const leaving = readSharedRecipe(TOKEN, { signal: page.signal, sleep });
+    page.abort(left);
+    await assert.rejects(leaving, (err) => err === left);
+    assert.deepEqual([sent.length, waits], [2, 0], 'it tried again after the page was left');
+
+    const slow = readSharedRecipe(TOKEN, { signal: new AbortController().signal, sleep });
+    answer = () => found(RECIPE);
+    assert.equal(limits.at(-1).ms, 30_000);
+    limits.at(-1).limit.abort(new DOMException('No answer', 'TimeoutError'));
+    assert.equal((await slow).kind, 'found');
+    assert.deepEqual([sent.length, waits], [4, 1], 'one try ended by its limit, then one more');
   } finally {
     AbortSignal.any = realAny;
+    AbortSignal.timeout = realTimeout;
   }
 });
 

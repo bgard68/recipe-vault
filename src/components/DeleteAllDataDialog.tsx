@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { DELETE_ALL_CONFIRMATION, type DeleteAllDataState } from '../hooks/useDeleteAllData';
 import { useBackdropClose } from '../hooks/useBackdropClose';
 import { useBackStep } from '../hooks/useBackStep';
+import { useDialogEscape } from '../hooks/useDialogEscape';
 import { useDialogFocus } from '../hooks/useDialogFocus';
 import { deleteButtonLabel, waitReason, type DataPart, type DocumentPart, type PartCounts } from '../utils/deleteParts';
 import { DeleteChoices } from './DeleteChoices';
@@ -91,13 +92,9 @@ export function DeleteAllDataModal({
   else if (errorMessage) status = AFTER_FAILURE_MESSAGE;
   else if (confirmed && chosen.length === 0) status = NOTHING_CHOSEN_MESSAGE;
 
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !busy) onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [busy, onClose]);
+  useDialogEscape(panelRef, () => {
+    if (!busy) onClose();
+  });
 
   // Every control is disabled while the delete runs, and a browser drops the focus of a disabled
   // one to the page, so the panel keeps it. After a failure the error and the button come into

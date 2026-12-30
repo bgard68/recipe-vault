@@ -63,7 +63,7 @@ export function StopAllSharing({ onBusyChange }: StopAllSharingProps) {
 
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key !== 'Escape') return;
-    // Answers the question only: the account window listens on the window for the same key.
+    // Answers the question only: the account window listens on the document for the same key.
     e.stopPropagation();
     if (!stopping) keep();
   };

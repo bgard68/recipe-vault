@@ -26,6 +26,16 @@ public static class AuthenticationSetup
     /// <summary>The identity type of a verified Entra token, reported as <c>identityProvider</c>.</summary>
     public const string EntraIdentityProvider = "entra-external-id";
 
+    /// <summary>
+    /// The longest one request for the tenant's metadata may take; the library's own limit is 60 seconds.
+    /// A signed-in request can wait for two of them (the handler's, then the one in
+    /// <c>OnAuthenticationFailed</c>), and the web app gives up after 30 seconds
+    /// (API_ATTEMPT_TIMEOUT_MS in src/api/retryPolicy.ts), so this leaves it 10 to hear of the outage.
+    /// That is for one request on its own: with no metadata cached yet, the library lets requests that
+    /// come at once ask one after the other, so the later ones wait longer.
+    /// </summary>
+    internal static readonly TimeSpan MetadataTimeout = TimeSpan.FromSeconds(10);
+
     public static IServiceCollection AddRecipeVaultAuthentication(this IServiceCollection services)
     {
         services.AddOptions<EntraOptions>().BindConfiguration(EntraOptions.SectionName);
@@ -67,6 +77,7 @@ public static class AuthenticationSetup
         var authority = entra.NormalizedAuthority;
         var requiredScope = entra.EffectiveRequiredScope;
         jwt.Authority = authority;
+        jwt.BackchannelTimeout = MetadataTimeout;
         jwt.MapInboundClaims = false;
         jwt.TokenValidationParameters = new TokenValidationParameters
         {

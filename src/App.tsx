@@ -67,7 +67,10 @@ export function App() {
   });
 
   const [showSecurity, setShowSecurity] = useState(false);
-  const [selectedRecipe, setSelectedRecipe] = useState<Recipe | null>(null);
+  const [openedRecipe, setSelectedRecipe] = useState<Recipe | null>(null);
+  // Shown as the list has it: whatever records a new version (a load, an import, a picture) updates the
+  // list with it. Older content with that version would let an edit overwrite another device's change.
+  const selectedRecipe = openedRecipe && (recipes.find(({ id }) => id === openedRecipe.id) ?? openedRecipe);
 
   const showCreated = useViewBehindWindow({
     view,

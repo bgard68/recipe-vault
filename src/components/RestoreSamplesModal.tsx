@@ -1,8 +1,9 @@
 import { RotateCcw, X } from 'lucide-react';
-import { useEffect, useRef } from 'react';
+import { useRef } from 'react';
 import type { SampleRestoreMode } from '../api/sampleRestore';
 import { useBackdropClose } from '../hooks/useBackdropClose';
 import { useBackStep } from '../hooks/useBackStep';
+import { useDialogEscape } from '../hooks/useDialogEscape';
 import { useDialogFocus } from '../hooks/useDialogFocus';
 import type { RestoreSamplesState } from '../hooks/useRestoreSamples';
 
@@ -49,13 +50,9 @@ export function RestoreSamplesModal({
     onClose();
   });
 
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !busy) onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [busy, onClose]);
+  useDialogEscape(panelRef, () => {
+    if (!busy) onClose();
+  });
 
   return (
     <div

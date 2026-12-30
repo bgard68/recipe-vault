@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import type { Recipe, RecipeInput } from '../types/recipe';
 import { useBackdropClose } from '../hooks/useBackdropClose';
 import { useBackStep } from '../hooks/useBackStep';
+import { useDialogEscape } from '../hooks/useDialogEscape';
 import { useDialogFocus } from '../hooks/useDialogFocus';
 import { useLeaveWarning } from '../hooks/useLeaveWarning';
 import { useLinkErrors } from '../hooks/useLinkErrors';
@@ -115,14 +116,7 @@ export function RecipeFormModal({
   useBackStep(requestClose);
 
   useDialogFocus(panelRef);
-
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') requestClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [requestClose]);
+  useDialogEscape(panelRef, requestClose);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();

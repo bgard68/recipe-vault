@@ -25,6 +25,9 @@ internal sealed class FakeEntraTenant : HttpMessageHandler
     /// <summary>When set, every metadata request fails with this status (an Entra outage).</summary>
     public HttpStatusCode? FailWith { get; set; }
 
+    /// <summary>When set, no metadata request is ever answered; each ends only when its caller gives up.</summary>
+    public bool NeverAnswers { get; set; }
+
     public int Requests { get; private set; }
 
     /// <summary>The delegated scope a real access token for the API carries (the API's default).</summary>
@@ -63,12 +66,17 @@ internal sealed class FakeEntraTenant : HttpMessageHandler
         return new JsonWebTokenHandler { SetDefaultTimesOnTokenCreation = false }.CreateToken(descriptor);
     }
 
-    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         Requests++;
+        if (NeverAnswers)
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+        }
+
         if (FailWith is { } status)
         {
-            return Task.FromResult(new HttpResponseMessage(status));
+            return new HttpResponseMessage(status);
         }
 
         var url = request.RequestUri!.ToString();
@@ -84,10 +92,10 @@ internal sealed class FakeEntraTenant : HttpMessageHandler
             _ => throw new InvalidOperationException($"Unexpected metadata request: {url}"),
         };
 
-        return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        return new HttpResponseMessage(HttpStatusCode.OK)
         {
             Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json"),
-        });
+        };
     }
 
     protected override void Dispose(bool disposing)
