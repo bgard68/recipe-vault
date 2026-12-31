@@ -626,30 +626,50 @@ button {
   border-radius: 999px;
 }
 
-.tag-chip.muted {
-  background: transparent;
+/* A tag to press, in the open recipe: only the target, with the tag drawn inside it. */
+.tag-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  max-width: 100%;
+  min-height: 24px;
+  padding: 0;
+  border: none;
+  background: none;
+  text-align: left;
+  overflow-wrap: anywhere;
 }
 
-/* On a card the tags keep to one line, so that a fourth tag does not make its card, and with it the
-   whole row of cards, taller than the others. Each tag takes the width of its text while there is
-   room, so only a long tag is cut short, and the "+2" stays whole. */
-.recipe-card .tag-row {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: auto;
-  justify-content: start;
-  min-width: 0;
+.tag-button:hover .tag-chip {
+  color: var(--text);
 }
 
-.recipe-card .tag-chip {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.tag-button:focus-visible {
+  outline: none;
 }
 
-.recipe-card .tag-chip.muted {
-  min-width: max-content;
+.tag-button:focus-visible .tag-chip {
+  outline: 2px solid var(--accent-hover);
+  outline-offset: 2px;
+}
+
+/* Not on paper, where nothing can be pressed. */
+@media screen {
+  .tag-button .tag-chip {
+    border: 1px solid var(--control-border);
+  }
+}
+
+/* Finger-sized, on a tablet too. The space between the lines is part of the targets. */
+@media screen and (max-width: 720px), screen and (pointer: coarse) {
+  .tag-row:has(.tag-button) {
+    row-gap: 0;
+    margin-top: -8px;
+  }
+  .tag-button {
+    min-width: 44px;
+    min-height: 44px;
+  }
 }
 
 /* Skeleton & Empty */

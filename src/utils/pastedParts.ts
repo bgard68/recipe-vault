@@ -30,6 +30,8 @@ export interface PastedParts {
   storyLeftOut: boolean;
   /** Lines were left out that may have been ingredients or steps. */
   linesSkipped: boolean;
+  /** Where the ingredients or steps begin was worked out, as no heading said so. */
+  headingsGuessed: boolean;
   moreRecipes: boolean;
   cutShort: boolean;
 }
@@ -49,6 +51,7 @@ export function emptyParts(): PastedParts {
     groupHeadings: 0,
     storyLeftOut: false,
     linesSkipped: false,
+    headingsGuessed: false,
     moreRecipes: false,
     cutShort: false,
   };
@@ -203,8 +206,8 @@ function addTexts(draft: Draft, parts: PastedParts, warn: Warn): void {
 /**
  * The draft for the form, held to the API's limits. Warnings point the user at what to check;
  * they are not a record of everything left out. In particular, a time, yield, category or
- * difficulty that could not be read for certain stays unset without one (the form names a missing
- * time or yield). Warnings are fixed texts and counts: pasted text never appears in one.
+ * difficulty that could not be read for certain stays unset without one (the form names those that
+ * still show its defaults). Warnings are fixed texts and counts: pasted text never appears in one.
  */
 export function buildDraft(parts: PastedParts): PastedRecipeResult {
   if (parts.ingredients.length === 0 && parts.steps.length === 0) {
@@ -220,6 +223,7 @@ export function buildDraft(parts: PastedParts): PastedRecipeResult {
 
   if (parts.cutShort) warn('The paste was very long, so its end was not read.');
   if (parts.moreRecipes) warn('More than one recipe was found; only one was read.');
+  if (parts.headingsGuessed) warn('Some headings are missing, so check that the ingredients and steps are in the right place.');
   if (parts.linesSkipped) warn('Some lines that may belong to the recipe were left out; compare it with the page.');
   addTexts(draft, parts, warn);
   addIngredients(draft, parts.ingredients, warn);

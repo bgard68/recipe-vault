@@ -16,15 +16,17 @@ keeps its recipes only in your browser.
 - Create, edit, search, tag, rate and favourite recipes, with ingredients (dragged into order by
   mouse or finger, or moved with arrows), steps, notes, a photo link and a source link.
 - Pick, paste or drop a photo of your own; it is made small in your browser, and only you see it.
-- Tag a recipe for a holiday, such as Christmas or Thanksgiving, with one tap. The search box also
-  filters by recipe type, tag, holiday, favourites, easy recipes and those of 30 minutes or less.
+- Tag a recipe by typing a few letters and picking from your own tags and the holidays. Tap a tag on
+  an open recipe to see every recipe that has it. The search box also filters by recipe type, tag,
+  holiday, favourites, easy recipes and those of 30 minutes or less.
 - Search by words, which must all be found in the title, type, description, tags or ingredients, or filter
   by tag with `#vegan`; a tag with spaces is quoted, `#"gluten free"`. Accents do not
   matter, and a search that finds nothing is tried again with one letter of a word changed.
 - While cooking, tick off ingredients and steps. The ticks and the chosen servings stay until you sign
   out or reload the page, and an open recipe keeps the screen on where the browser allows it.
-- Paste a recipe's text, or a recipe page's source, to fill in a new recipe's form. It is read in
-  your browser and saved only when you press Create Recipe.
+- Paste a recipe's text, such as a social media post, or a recipe page's source, to fill in a new recipe's
+  form. It is read in your browser and saved only when you press Create Recipe. When headings are missing,
+  the form asks you to check the ingredients and steps.
 - Meal plan: plan recipes for a day, each with its own number of servings.
 - Shopping list: add the ingredients of a recipe or of planned recipes, add your own items,
   drag them into the order you want, and cross them off in place.

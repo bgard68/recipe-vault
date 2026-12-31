@@ -3,6 +3,7 @@ import { typedParts, type FilterChoice, type FilterGroup } from './searchChoices
 
 interface FilterPanelProps {
   ref: Ref<HTMLDivElement>;
+  label: string;
   /** Without the empty ones. */
   groups: FilterGroup[];
   /** What is typed in the search box, to tell which part of a name is new. */
@@ -62,8 +63,8 @@ function moveFocus(panel: HTMLElement, key: string, onLeave: () => void) {
   focusFirstShown([...(groups[next]?.querySelectorAll('button') ?? [])]);
 }
 
-/** The filters to choose from, under the search box. */
-export function FilterPanel({ ref, groups, search, onPick, onLeave }: FilterPanelProps) {
+/** The filters or tags to choose from, under their box. */
+export function FilterPanel({ ref, label, groups, search, onPick, onLeave }: FilterPanelProps) {
   const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
     // With another key they are the browser's: Alt and left goes back a page.
     if (!e.key.startsWith('Arrow') || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
@@ -73,7 +74,7 @@ export function FilterPanel({ ref, groups, search, onPick, onLeave }: FilterPane
   };
   return (
     // Focusable, so that a press beside the buttons leaves focus here, where Escape is heard.
-    <div className="filter-panel" role="group" aria-label="Filter recipes" tabIndex={-1} ref={ref} onKeyDown={onKeyDown}>
+    <div className="filter-panel" role="group" aria-label={label} tabIndex={-1} ref={ref} onKeyDown={onKeyDown}>
       {groups.map((group) => (
         <Group key={group.name} {...group} search={search} onPick={onPick} />
       ))}

@@ -1037,6 +1037,92 @@ in `14ef2f6`, the commit that added entries 52 to 56, but was not written down t
   after a server error that followed a try without an answer.
 - **Prevention:** `plainMessages.test.mjs`.
 
+Entries 85 to 91 were fixed in the commit that added them to this page.
+
+### 85. The tags crowded the recipe form
+
+- **Symptom:** the form showed every tag and holiday as a button at once.
+- **Found by:** the owner.
+- **Root cause:** every choice was drawn, so the form grew with each new tag.
+- **Fix:** a field that offers matches while you type, built from the same component as the search bar
+  (`ChipBox.tsx`). An open recipe's tags can be tapped to see every recipe with that tag.
+- **Prevention:** `recipeTagBox.test.mjs` and `tapTag.test.mjs`. A list that grows with the data is searched,
+  not shown whole.
+
+### 86. A pasted recipe without headings lost or moved lines
+
+- **Symptom:** in the first version of this change, some ingredients became steps, and some lines vanished: a
+  second list, a list ended by a full stop, or a line such as `3h`.
+- **Found by:** QA and a senior engineer, with recipes the author had not tried, before release.
+- **Root cause:** the reader was built around one example, and dropped what it did not recognise.
+- **Fix:** a line it is unsure of is kept, and a guess tells the user to check the ingredients and steps.
+- **Prevention:** `parsePastedRecipeUnheaded.test.mjs` shuffles 8,000 recipes from a fixed seed. In those
+  read by guessing, over 1,000, no word may be lost unless a warning says that a long description was left out.
+- **Still open:** with a `Tips:` line between the ingredients and a heading for the steps, the lines above it are
+  left out, as before this change. The form then says that no ingredients were found.
+
+### 87. Hashtags that were words of a step were cut
+
+- **Symptom:** in the same change, `Top with fresh #basil #mint` became `Top with fresh`, without a warning.
+- **Found by:** QA's second round, before release.
+- **Root cause:** two or more hashtags at the end of a line were always taken for the post's own.
+- **Fix:** they are left out only after a finished sentence, or on a line of their own (`pastedPageLines.ts`).
+- **Prevention:** that line is in `parsePastedRecipeUnheaded.test.mjs`.
+
+### 88. Two rules for the same tag disagreed
+
+- **Symptom:** none reported. An imported tag `# christmas` was not taken for Christmas, so both would be offered.
+- **Found by:** a senior architect's review, by running both rules on the same text.
+- **Root cause:** one rule removed the space after the `#` and the other did not.
+- **Fix:** `holidays.ts` removes it too.
+- **Prevention:** `holidays.test.mjs`.
+
+### 89. A small file could freeze the tab
+
+- **Symptom:** none reported. A 31 KB picture of 16,000 x 16,000 pixels took 1.4 seconds to open, and the page
+  could stall meanwhile. It could not run code.
+- **Found by:** a security review the owner asked for, with hostile pictures.
+- **Root cause:** the size of the file was limited, but not the number of pixels, which was read only after the
+  picture was decoded.
+- **Fix:** `shrinkPhoto.ts` reads the width and height first, and refuses too many pixels.
+- **Prevention:** `shrinkPhotoPixels.test.mjs`. Limit what a file becomes, not only its size.
+
+### 90. New tests passed with the code broken
+
+- **Symptom:** in the same change, 8 of 27 deliberate faults in the tag code, and 8 of 29 in the paste reader,
+  failed no test. One made the reader slow on purpose, and the speed test still passed.
+- **Found by:** the architect, by breaking the code on purpose.
+- **Root cause:** the tests covered the result, but not each rule behind it.
+- **Fix:** an example for each paste rule, checked by breaking the rule again, and tests for the tag faults. Two
+  tests or checks that only repeated others were removed.
+- **Prevention:** the last step of a review of new tests is to break the code and see them fail.
+
+### 91. The browser tests did not start
+
+- **Symptom:** the browser tests stopped before the first test: "Found another Vite dev process for this project".
+- **Found by:** the full test run.
+- **Root cause:** a preview of the app was still running from the same folder, and Vite allows one at a time.
+- **Fix:** the preview was stopped. The lock was not bypassed.
+- **Prevention:** stop your own `npm run dev` before `npm run test:e2e`.
+
+## Who did what: tags, pasted recipes and pictures
+
+The change of entries 85 to 91 was made by Claude agents, each with one job, and directed by the owner. A
+reviewer did not write the code it reviewed.
+
+| Agent | Did | Found or corrected |
+| --- | --- | --- |
+| Tag field builder | Built the tag field on the search bar's component | Removed the old buttons |
+| Tappable tags builder | Built the tags on an open recipe | Moved the dialogs out of `App.tsx` |
+| Paste builder | Built the reader for recipes without headings | Corrected 86, and the paste part of 90 |
+| Coordinator | Split the work, joined the parts, ran the full tests, wrote this page | Corrected 87, 88 and the tag part of 90 |
+| QA | Attacked the tag field and the reader with its own recipes, and compared both with the old version | 86, 87 |
+| Senior engineer | Reviewed the code of the tags and the reader | 86, and how a lone `#` and a tag with a comma are treated |
+| Senior architect | Reviewed the design and the worth of the new tests | 88, 90, and a rule written twice |
+| Senior UI/UX designer | Reviewed what the user sees, in a browser | The help text of the paste box, and the size of a tag to tap |
+| Security reviewer | Sent hostile and damaged pictures through every way in | 89. No way for a picture to run code |
+| Photo builder | Limited the pixels of a picture | Corrected 89 |
+
 ## What caught what
 
 | Gate | Caught |
@@ -1048,10 +1134,10 @@ in `14ef2f6`, the commit that added entries 52 to 56, but was not written down t
 | Dependabot | 23 |
 | Azure deployment and sign-in errors | 24, 25, 27 |
 | Infrastructure what-if | 14 |
-| The owner | 30 |
-| Senior reviews of the released code | 35-48, 57-61, 67-71, 78-84, and the later parts of 10 and 12 |
-| Reviews of a change before release | 49, 51, 76, and the faults in the first fixes of 12, 37, 38, 40, 43, 45, 52 and 53 |
-| A test run on the combined change | 33, 50, 62, 63 |
+| The owner | 30, 85 |
+| Senior reviews of the released code | 35-48, 57-61, 67-71, 78-84, 89, and the later parts of 10 and 12 |
+| Reviews of a change before release | 49, 51, 76, 86-88, 90, and the faults in the first fixes of 12, 37, 38, 40, 43, 45, 52 and 53 |
+| A test run on the combined change | 33, 50, 62, 63, 91 |
 
 The commits for entries 1-3, 5, 6, 8-13, 15, 26, 28, 29, 31, 32 and 34 do not record how each
 problem was first found.

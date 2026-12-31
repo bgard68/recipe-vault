@@ -32,6 +32,8 @@ export interface FilterChoice {
   chosen: boolean;
   /** Chooses it, or undoes that. */
   toggle: () => void;
+  /** Says what it does, so no part of its name is what was typed. */
+  isAction?: boolean;
 }
 
 export interface FilterGroup {
@@ -101,7 +103,8 @@ export function withoutChoice(search: string, choice: FilterChoice): string {
 }
 
 /** A choice's name in two parts: what the search has typed of it, and the rest. */
-export function typedParts(search: string, { name }: FilterChoice): [string, string] {
+export function typedParts(search: string, { name, isAction }: FilterChoice): [string, string] {
+  if (isAction) return [name, ''];
   // "chi" is the start of "#chicken" too.
   const afterHash = name.startsWith('#') ? typedLength(search, name.slice(1)) : 0;
   const length = afterHash > 0 ? afterHash + 1 : typedLength(search, name);

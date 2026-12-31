@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { HOLIDAYS, holidaysIn, type Holiday } from '../utils/holidays';
-import { countFavorites, filterAndSortRecipes, findRecipes, type RecipeFilters } from '../utils/recipeFilters';
+import { HOLIDAYS, holidayOf, holidaysIn, type Holiday } from '../utils/holidays';
+import { countFavorites, filterAndSortRecipes, findRecipes, tagKey, type RecipeFilters } from '../utils/recipeFilters';
+import { fold } from '../utils/searchText';
 import { tagsIn, toggledTag } from '../utils/tagChoices';
 import type { Recipe, RecipeCategory, SortOption } from '../types/recipe';
 
@@ -51,6 +52,19 @@ export function useRecipeFilters(recipes: Recipe[]) {
     return true;
   };
 
+  /**
+   * Only the recipes with this tag of a recipe: every other filter and the search are cleared, and the
+   * sort order stays. Returns the name it is shown under.
+   */
+  const showTag = (tag: string): string => {
+    const ofHoliday = holidayOf(tag);
+    // As the tag filters have it, or one would be chosen there that is not in their list.
+    const label = tags.find((name) => fold(name) === tagKey(tag)) ?? tagKey(tag);
+    const only = ofHoliday ? { holiday: ofHoliday } : { tags: [label] };
+    setFilters((f) => ({ ...NO_FILTERS, sortBy: f.sortBy, ...only }));
+    return ofHoliday?.name ?? label;
+  };
+
   return {
     search,
     setSearch: (value: string) => setFilters((f) => ({ ...f, search: value })),
@@ -76,6 +90,7 @@ export function useRecipeFilters(recipes: Recipe[]) {
     favoriteCount,
     clearFilters,
     showRecipe,
+    showTag,
     /** For the end of a session: the sort order goes back to the start too. */
     resetFilters: () => setFilters(NO_FILTERS),
   };

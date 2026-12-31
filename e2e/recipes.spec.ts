@@ -66,7 +66,9 @@ test('a recipe created through the form is listed and survives a reload', async 
   await form.getByLabel('Title *').fill(title);
   await form.getByLabel('Short Description').fill('Rice simmered in coconut milk.');
   await form.getByLabel('Category').selectOption('Side');
-  await form.getByLabel('Tags (comma-separated)').fill('e2e-coconut, side');
+  // The comma adds the first one; the second is saved from the field, without an Enter.
+  await form.getByRole('textbox', { name: 'Tags' }).fill('e2e-coconut, side');
+  await expect(form.getByRole('button', { name: 'Remove e2e-coconut' })).toBeVisible();
   await form.getByRole('textbox', { name: 'Ingredient' }).fill('jasmine rice');
   await form.getByPlaceholder('Step 1...').fill('Simmer everything for 15 minutes.');
   await form.getByRole('button', { name: 'Create Recipe' }).click();
@@ -91,7 +93,10 @@ test('an edited recipe keeps its changes after a reload', async ({ page, api }) 
   const form = page.getByRole('dialog', { name: 'Edit Recipe' });
   await expect(form.getByLabel('Title *')).toHaveValue('E2E Plain Toast');
   await form.getByLabel('Title *').fill('E2E Garlic Toast');
-  await form.getByLabel('Tags (comma-separated)').fill('e2e, garlic');
+  await expect(form.getByRole('button', { name: 'Remove e2e', exact: true })).toBeVisible();
+  await form.getByRole('textbox', { name: 'Tags' }).fill('garlic');
+  await page.keyboard.press('Enter');
+  await expect(form.getByRole('button', { name: 'Remove garlic' })).toBeVisible();
   await form.getByRole('button', { name: 'Save Changes' }).click();
 
   await expect(form).toBeHidden();

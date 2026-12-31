@@ -32,6 +32,8 @@ interface RecipeFormModalProps {
   onCancel: () => void;
   /** `photo` is what to do with the recipe's own picture; null when it is left as it is. */
   onSubmit: (input: RecipeInput, photo: PhotoChange | null) => Promise<void>;
+  /** The user's own tags, for the tag box to offer. */
+  knownTags?: readonly string[];
   /** Reads a pasted recipe; tests pass a fake. */
   parsePasted?: ParsePastedRecipe;
   /** Makes a chosen picture ready to save; tests pass a fake. */
@@ -51,6 +53,7 @@ export function RecipeFormModal({
   saving,
   onCancel,
   onSubmit,
+  knownTags = [],
   parsePasted = parsePastedRecipe,
   shrink,
 }: RecipeFormModalProps) {
@@ -187,6 +190,7 @@ export function RecipeFormModal({
             linkErrors={linkErrors}
             clearLinkError={clearLinkError}
             hasOwnPhoto={photo.hasPhoto}
+            knownTags={knownTags}
             photoField={
               <RecipePhotoField photo={photo} input={photoInput} saveLabel={saveLabel} disabled={saving} />
             }

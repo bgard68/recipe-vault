@@ -38,4 +38,6 @@ export const PASTE_LIMITS = {
   keywords: 1_000,
   /** A longer description is the author's story, not a summary, and is not imported. */
   descriptionLength: 500,
+  /** A shorter line under the title is a byline or a remark, not a description. */
+  shortestDescription: 25,
 } as const;

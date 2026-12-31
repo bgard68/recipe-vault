@@ -18,7 +18,7 @@ test('every holiday is one tag, saved as it is written here, and is found by its
 });
 
 test('a holiday is recognised with any capitals, apostrophe or spaces, and with a # in front', () => {
-  for (const typed of ["New Year's", 'new years', 'NEW YEAR\u2019S', "#new year's", ' #New   Years ']) {
+  for (const typed of ["New Year's", 'new years', 'NEW YEAR\u2019S', "#new year's", ' #New   Years ', '# new years']) {
     assert.equal(nameOf(typed), "New Year's", typed);
   }
 });
