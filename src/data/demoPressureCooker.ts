@@ -35,7 +35,7 @@ export const DEMO_PRESSURE_COOKER: readonly Recipe[] = [
       'Take the vegetables out with a slotted spoon, and the cabbage with tongs. Slice the beef and serve.',
     ],
     notes:
-      'For more than 3 lb of corned beef, add 5 to 10 minutes of pressure cooking for each extra pound: 75 to 80 minutes for 4 lb. The servings, the prep time and the cook time are estimates. The cook time counts coming to pressure and the natural release.',
+      'Onion: use a yellow onion. It turns mellow and sweet as it cooks. Beer: Guinness or another dry stout gives the deepest flavor. An Irish red ale or a brown ale is milder and a little sweeter, and an amber lager is the lightest. Skip IPAs and other hoppy beers, which can turn bitter. With beef broth, pick low-sodium, because the meat is already salty. For more than 3 lb of corned beef, add 5 to 10 minutes of pressure cooking for each extra pound: 75 to 80 minutes for 4 lb. The servings, the prep time and the cook time are estimates. The cook time counts coming to pressure and the natural release.',
     createdAt: '2025-02-22T15:00:00.000Z',
     updatedAt: '2025-02-22T15:00:00.000Z',
   },
