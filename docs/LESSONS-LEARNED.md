@@ -1084,7 +1084,9 @@ Entries 85 to 91 were fixed in the commit that added them to this page.
 - **Found by:** a security review the owner asked for, with hostile pictures.
 - **Root cause:** the size of the file was limited, but not the number of pixels, which was read only after the
   picture was decoded.
-- **Fix:** `shrinkPhoto.ts` reads the width and height first, and refuses too many pixels.
+- **Fix:** `shrinkPhoto.ts` reads the width and height first, and refuses too many pixels. CodeQL stopped the
+  first version of this fix (`js/xss-through-dom`), which set the picture's address in a helper. It was a false
+  alarm, as the browser makes that address itself. It is now set where the `<img>` is made; no alert was dismissed.
 - **Prevention:** `shrinkPhotoPixels.test.mjs`. Limit what a file becomes, not only its size.
 
 ### 90. New tests passed with the code broken

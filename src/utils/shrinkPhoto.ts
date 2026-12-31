@@ -91,13 +91,16 @@ function pictureType(start: string): string | null {
   return null;
 }
 
-/** Loads the picture, after which its size is known. Rejects when the browser cannot read it. */
-function load(image: HTMLImageElement, url: string): Promise<void> {
+/**
+ * Settles once the picture has loaded, after which its size is known, or when the browser cannot read it.
+ * Call it before the picture gets its address, which is set where the <img> is made, so that CodeQL can
+ * see that it is a picture, and not an element that could run what an address holds.
+ */
+function loaded(image: HTMLImageElement): Promise<void> {
   return new Promise((resolve, reject) => {
     image.onload = () => resolve();
     // The event does not say why. The same error as decode() gives for a damaged picture.
     image.onerror = () => reject(new DOMException('The picture could not be loaded.', 'EncodingError'));
-    image.src = url;
   });
 }
 
@@ -110,7 +113,9 @@ async function openInBrowser<T>(picture: Blob, use: (opened: OpenedPicture) => P
   const url = URL.createObjectURL(picture);
   try {
     const image = new Image();
-    await load(image, url);
+    const loading = loaded(image);
+    image.src = url;
+    await loading;
     const maxPixels = CAMERA_TYPES.includes(picture.type) ? MAX_CAMERA_PIXELS : MAX_OTHER_PIXELS;
     if (image.naturalWidth * image.naturalHeight > maxPixels) throw new PhotoFileError('too-many-pixels');
     await image.decode();
@@ -174,7 +179,7 @@ export async function shrinkPhoto(file: Blob, tools: PictureTools = BROWSER_TOOL
       opened.width > 0 && opened.height > 0 ? await smallJpeg(opened) : null
     );
   } catch (err) {
-    // load() and decode() reject with an EncodingError when the file is damaged, or is of a type this
+    // Loading and decode() reject with an EncodingError when the file is damaged, or is of a type this
     // browser does not know, as HEIC is to most. Anything else is a bug and is rethrown.
     if (err instanceof DOMException) throw new PhotoFileError('cannot-open', err);
     throw err;
