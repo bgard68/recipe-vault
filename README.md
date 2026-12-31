@@ -235,7 +235,9 @@ those are from Unsplash, under the [Unsplash License](https://unsplash.com/licen
 `cream-cheese-sausage-balls.jpg`, `sweet-potato-casserole.jpg`, `corned-beef-cabbage.jpg`,
 `baked-spaghetti.jpg`, `snickerdoodle-cheesecake-bars.jpg`, `stuffed-crescents.jpg`,
 `pancakes-waffles.jpg`, `buttermilk-biscuits.jpg`, `brownie-cupcakes.jpg`,
-`cranberry-orange-scones.jpg`, `chocolate-espresso-loaf.jpg` and `chicken-broccoli-bake.jpg`,
+`cranberry-orange-scones.jpg`, `chocolate-espresso-loaf.jpg`, `chicken-broccoli-bake.jpg`,
+`chex-mix-1952.jpg`, `chex-mix-1979.jpg`, `chex-mix-betty-crocker.jpg` and
+`chex-mix-play-party-plan.jpg`,
 which the owner made with an AI tool, as they did the sign-in photo in `src/assets/signIn`.
 The fonts in `src/fonts`, Inter and Fraunces, are copies from [Fontsource](https://fontsource.org)
 under the SIL Open Font License 1.1; its texts are in `public/licenses`.

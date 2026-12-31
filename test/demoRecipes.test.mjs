@@ -45,6 +45,10 @@ const DEMO_ONLY = [
   'seed-cranberry-orange-scones',
   'seed-chocolate-espresso-loaf',
   'seed-chicken-broccoli-bake',
+  'seed-chex-mix-1952',
+  'seed-chex-mix-1979',
+  'seed-chex-mix-betty-crocker',
+  'seed-chex-mix-play-party-plan',
 ];
 
 /** What a picture file of each type starts with, and where. */

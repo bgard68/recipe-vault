@@ -44,4 +44,9 @@ export const SAMPLE_PHOTOS: Readonly<Record<string, string>> = {
   'seed-cranberry-orange-scones': new URL('../assets/sampleRecipes/cranberry-orange-scones.jpg', import.meta.url).href,
   'seed-chocolate-espresso-loaf': new URL('../assets/sampleRecipes/chocolate-espresso-loaf.jpg', import.meta.url).href,
   'seed-chicken-broccoli-bake': new URL('../assets/sampleRecipes/chicken-broccoli-bake.jpg', import.meta.url).href,
+  // Four crops of one photo.
+  'seed-chex-mix-1952': new URL('../assets/sampleRecipes/chex-mix-1952.jpg', import.meta.url).href,
+  'seed-chex-mix-1979': new URL('../assets/sampleRecipes/chex-mix-1979.jpg', import.meta.url).href,
+  'seed-chex-mix-betty-crocker': new URL('../assets/sampleRecipes/chex-mix-betty-crocker.jpg', import.meta.url).href,
+  'seed-chex-mix-play-party-plan': new URL('../assets/sampleRecipes/chex-mix-play-party-plan.jpg', import.meta.url).href,
 };
