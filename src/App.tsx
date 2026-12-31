@@ -6,8 +6,8 @@ import { BackupPhotosDialog } from './components/BackupPhotosDialog';
 import { DeleteAllDataDialog } from './components/DeleteAllDataDialog';
 import { DemoAccountDialog } from './components/DemoAccountDialog';
 import { ImportRepeatsDialog } from './components/ImportRepeatsDialog';
+import { KitchenDialogs } from './components/KitchenDialogs';
 import { MealPlanView } from './components/MealPlanView';
-import { PlanRecipeDialog } from './components/PlanRecipeDialog';
 import { RecipeDetailModal } from './components/RecipeDetailModal';
 import { RecipeFormModal } from './components/RecipeFormModal';
 import { RecipeGrid } from './components/RecipeGrid';
@@ -17,7 +17,6 @@ import { RestoreSamplesDialog } from './components/RestoreSamplesModal';
 import { SaveConflictDialog } from './components/SaveConflictDialog';
 import { SecurityModal } from './components/SecurityModal';
 import { SessionCheck } from './components/SessionCheck';
-import { ShareRecipeDialog } from './components/ShareRecipeDialog';
 import { ShoppingListView } from './components/ShoppingListView';
 import { useAppView } from './hooks/useAppView';
 import { useCookingMemory } from './hooks/useCookingMemory';
@@ -49,7 +48,7 @@ export function App() {
   const { recipes, setRecipes, versions, loading, loadError, fetchUserRecipes, clearRecipes, cancelLoad } = recipeList;
   const cookingMemory = useCookingMemory(session?.userId);
   const filters = useRecipeFilters(recipes);
-  const { view, viewName, mainRef, changeView, resetView } = useAppView();
+  const { view, viewName, mainRef, changeView, goToRecipes, resetView } = useAppView();
   const recipesReady = !loading && loadError === null;
   const { showForm, editingRecipe, openForm, closeForm } = useRecipeForm((recipe) => mutations.startEditing(recipe));
   const kitchen = useKitchen({
@@ -136,6 +135,14 @@ export function App() {
     missingRecipes.reset();
     resetView();
   });
+
+  /** For a tag pressed in the open recipe. The toast says it to a screen reader in any view. */
+  const showTag = (tag: string) => {
+    const shown = filters.showTag(tag);
+    setSelectedRecipe(null);
+    goToRecipes();
+    showToast(`Showing recipes tagged "${shown}".`);
+  };
 
   const closeSavedForm = () => {
     kitchen.forgetExpiry();
@@ -251,27 +258,17 @@ export function App() {
           onAddToShoppingList={kitchen.addRecipe}
           addToListDisabled={kitchen.listLoading}
           onPlan={kitchen.openPlan}
+          onShowTag={showTag}
           notify={showToast}
         />
       )}
 
-      {/* Beside the recipe window, not in it: a click on their backdrop must not close it too. */}
-      {kitchen.dialog?.kind === 'plan' && (
-        <PlanRecipeDialog
-          recipe={kitchen.dialog.recipe}
-          servings={kitchen.dialog.servings}
-          plan={kitchen.mealPlan}
-          onClose={kitchen.closeDialog}
-          notify={showToast}
-        />
-      )}
-      {kitchen.dialog?.kind === 'share' && (
-        <ShareRecipeDialog recipe={kitchen.dialog.recipe} onClose={kitchen.closeDialog} />
-      )}
+      <KitchenDialogs kitchen={kitchen} notify={showToast} />
 
       {showForm && (
         <RecipeFormModal
           initial={editingRecipe}
+          knownTags={filters.tags}
           saving={mutations.saving}
           onCancel={closeForm}
           onSubmit={(input, photo) => mutations.handleSave(input, editingRecipe, closeSavedForm, photo)}

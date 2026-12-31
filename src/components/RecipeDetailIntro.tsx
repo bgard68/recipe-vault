@@ -3,6 +3,7 @@ import type { Dispatch, SetStateAction } from 'react';
 import { usePhoto } from '../hooks/usePhoto';
 import type { Recipe } from '../types/recipe';
 import { formatMinutes, safeExternalUrl } from '../utils/format';
+import { RecipeTags } from './RecipeTags';
 
 interface RecipeDetailIntroProps {
   recipe: Recipe;
@@ -14,6 +15,8 @@ interface RecipeDetailIntroProps {
   /** The shopping list is still loading. */
   addToListDisabled?: boolean;
   onPlan?: () => void;
+  /** Shows the recipes with a tag of this one. Without it the tags are plain text. */
+  onShowTag?: (tag: string) => void;
 }
 
 function TimeStat({ label, minutes }: { label: string; minutes: number }) {
@@ -40,6 +43,7 @@ export function RecipeDetailIntro({
   onAddToShoppingList,
   addToListDisabled = false,
   onPlan,
+  onShowTag,
 }: RecipeDetailIntroProps) {
   const { photo, onPhotoError, ownPhotoFailed } = usePhoto(recipe);
   const sourceHref = safeExternalUrl(recipe.sourceUrl);
@@ -140,15 +144,7 @@ export function RecipeDetailIntro({
           )}
         </div>
 
-        {recipe.tags.length > 0 && (
-          <div className="tag-row">
-            {recipe.tags.map((tag) => (
-              <span key={tag} className="tag-chip">
-                #{tag}
-              </span>
-            ))}
-          </div>
-        )}
+        <RecipeTags tags={recipe.tags} onShowTag={onShowTag} />
       </div>
     </>
   );

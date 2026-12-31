@@ -60,8 +60,8 @@ export function PasteRecipe({ box }: { box: PasteRecipeBox }) {
             />
           </label>
           <p id={`${id}-help`} className="muted-copy">
-            Copy the whole recipe, with its ingredients and steps, and paste it here. A link on its
-            own won&apos;t work. Nothing is saved until you press Create Recipe.
+            Paste the whole recipe, not just a link. Have a photo? Copy the text from it with your
+            phone, then paste it here. Nothing is saved until you press Create Recipe.
           </p>
           {error && (
             <div ref={errorRef} id={`${id}-error`} className="form-error" role="alert">

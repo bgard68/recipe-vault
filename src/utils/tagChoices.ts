@@ -4,7 +4,7 @@ import { tagKey } from './recipeFilters';
 import { fold } from './searchText';
 
 /** A tag as it is shown after a '#'. It may have been saved with one. */
-const labelOf = (tag: string) => tag.trim().replace(/^#/, '').trim();
+export const labelOf = (tag: string) => tag.trim().replace(/^#/, '').trim();
 
 /** For tags as they are shown: a '#' that is left is part of the name. */
 const isSameTag = (a: string, b: string) => fold(a) === fold(b);

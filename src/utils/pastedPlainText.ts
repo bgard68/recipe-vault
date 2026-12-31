@@ -1,22 +1,19 @@
 import { parsePastedIngredient } from './pastedAmount';
 import { withoutCardButtons } from './pastedCardButtons';
-import { fitsWaiting, isClearInSteps, mayWait, named, nameOf, readLabelled, setValue, type Labelled, type Outcome } from './pastedLabels';
+import { isHeadingName, readHeading, type Section } from './pastedHeadings';
+import { itemText } from './pastedIngredientRun';
+import { fitsWaiting, isClearInSteps, mayWait, nameOf, readLabelled, setValue, type Labelled, type Outcome } from './pastedLabels';
 import { PASTE_LIMITS, RECIPE_LIMITS } from './pastedLimits';
+import { withoutPageLines } from './pastedPageLines';
 import { emptyParts, isGroupHeading, isIngredientGroup, type PastedParts } from './pastedParts';
+import { STEP_WORDS } from './pastedStepWords';
 import { endWithoutSignOff, isExclaimedTitle, isGreeting, isShortTitle, mayBeGreeting } from './pastedSurroundings';
 import { cleanLines, withoutBullet } from './pastedText';
+import { FOOT_MARK, withHeadings, withIngredientsHeading, withStepsHeading } from './pastedUnheaded';
 
 // Reads a recipe from text copied off a page, one line at a time, by its headings and labels.
-
-type Section = 'intro' | 'ingredients' | 'steps' | 'notes' | 'ignored';
-
-const HEADINGS = new Map<string, Section>([
-  ...named<Section>('ingredients', "ingredients|ingredient list|you will need|you'll need|what you need|what you will need|what you'll need"),
-  ...named<Section>('steps', 'instructions|directions|method|steps|preparation|procedure|cooking instructions|preparation steps|how to make it|how to make|how to do it|what to do|what you do|what you need to do'),
-  ...named<Section>('notes', "notes|note|recipe notes|tips|tip|tips & notes|notes & tips|tips and notes|cook's notes|cook's note|chef's notes|recipe tips"),
-  ...named<Section>('notes', 'storage|storing|storage tips|how to store|make ahead|make-ahead|make ahead tips|make ahead and storage'),
-  ...named<Section>('ignored', 'nutrition|nutrition per serving|nutrition info|nutrition facts|nutrition information|nutritional information|equipment|comments|reviews|leave a comment|leave a reply|leave a review|related recipes|more recipes|you may also like|did you make this recipe?|faq|faqs|about the author'),
-]);
+// When that finds no ingredients or no steps, pastedUnheaded.ts puts in the headings that are
+// missing, if it can tell where they go, and the text is read again.
 
 /** Buttons, adverts and video labels that a copied page leaves around and inside the recipe. Only the line itself is skipped. */
 const PAGE_LINES = new Set(
@@ -29,23 +26,8 @@ const PAGE_LINES = new Set(
 /** The page's own small print. '(c)' alone may letter a step, so there it takes a year. */
 const COPYRIGHT = /^(?:\u00A9|copyright\b|\(c\) ?\d{4})|\ball rights reserved\.?$/i;
 
-/** The heading a line is, with any text after its colon ('Method: Bake it.'), or null. */
-function readHeading(line: string): { section: Section; name: string; rest: string } | null {
-  const whole = nameOf(line.replace(/\([^()]*\):?$/, ''));
-  const section = HEADINGS.get(whole);
-  if (section) return { section, name: whole, rest: '' };
-  if (/^\d{1,6} (?:comments|reviews|responses|replies)$/.test(whole)) return { section: 'ignored', name: whole, rest: '' };
-  const colon = line.slice(0, 60).indexOf(':');
-  const name = colon > 0 ? nameOf(line.slice(0, colon)) : '';
-  const inline = HEADINGS.get(name);
-  return inline ? { section: inline, name, rest: line.slice(colon + 1).replace(/^[*_ ]+/, '') } : null;
-}
-
 const STEP_NUMBER = /^(?:(?:step )?\d{1,3}[.):](?= |$)|step \d{1,3}$|\d{1,3}$) ?/i;
 
-/** A step's usual first words, to notice one among text that is being left out. */
-const STEP_WORDS =
-  /^(?:add|allow|arrange|bake|beat|blend|boil|bring|brush|chill|chop|combine|cook|cool|cover|cut|dice|drain|drizzle|fill|fold|fry|garnish|grease|grill|heat|knead|lay|leave|let|line|lower|melt|mix|place|pour|preheat|press|put|reduce|refrigerate|remove|repeat|rest|return|roast|roll|season|serve|set|simmer|slice|spoon|spread|sprinkle|stir|strain|take|tip|top|toss|transfer|turn|whisk)\b/i;
 /** Counts that are not ingredients: '12 g fat', '300 kcal', '5 stars', '2 days ago'. */
 const OTHER_COUNTS =
   /\b(?:kcal|cal|calories|kj|mg|mcg|fat|saturates|carb\w*|protein|fibre|fiber|sodium|cholesterol|stars?|votes?|ratings?|likes?|ago)\b|\d ?g (?:of )?(?:sugars?|salt)\b/i;
@@ -120,7 +102,7 @@ class PlainTextReader {
     const exclaimed = this.parts.title ? -1 : this.introLines.map(isExclaimedTitle).lastIndexOf(true);
     if (exclaimed >= 0) [this.parts.title] = this.introLines.splice(exclaimed, 1);
     this.parts.title ||= this.titleOrGreeting;
-    const sentences = this.introLines.filter((line) => line.length >= 25);
+    const sentences = this.introLines.filter((line) => line.length >= PASTE_LIMITS.shortestDescription);
     if (sentences.length === 1) this.parts.description = sentences[0];
     else if (sentences.length > 1) this.parts.storyLeftOut = true;
     return this.parts;
@@ -172,7 +154,7 @@ class PlainTextReader {
 
     const name = nameOf(line);
     // 'Preparation' alone is a heading, and 'Bake' among the steps is one of them.
-    if (HEADINGS.has(name) || !mayWait(name, this.section)) return false;
+    if (isHeadingName(name) || !mayWait(name, this.section)) return false;
     this.pending = line.replace(/[*_: ]+$/, '');
     return true;
   }
@@ -186,7 +168,7 @@ class PlainTextReader {
     const { parts } = this;
     switch (this.section) {
       case 'ingredients': {
-        const text = withoutBullet(line).replace(/^\d{1,3}[.)] /, '');
+        const text = itemText(line);
         if (isIngredientGroup(text)) parts.groupHeadings++;
         else if (text && parts.ingredients.length <= RECIPE_LIMITS.MaxIngredients) parts.ingredients.push(text);
         return;
@@ -254,12 +236,33 @@ class PlainTextReader {
   }
 }
 
-export function readPlainText(input: string): PastedParts {
-  const lines = cleanLines(input);
+/** The recipe's lines, and whether there were more than are read. */
+function recipeLines(lines: string[]): { lines: string[]; cutShort: boolean } {
   const end = endWithoutSignOff(lines, (line) => STEP_WORDS.test(line));
+  return {
+    lines: withoutCardButtons(lines.slice(0, Math.min(end, PASTE_LIMITS.textLines))),
+    cutShort: end > PASTE_LIMITS.textLines,
+  };
+}
+
+function readLines(lines: readonly string[], cutShort: boolean): PastedParts {
   const reader = new PlainTextReader();
-  for (const line of withoutCardButtons(lines.slice(0, Math.min(end, PASTE_LIMITS.textLines)))) reader.readLine(line);
+  for (const line of lines.slice(0, PASTE_LIMITS.textLines)) reader.readLine(line);
   const parts = reader.finish();
-  parts.cutShort = end > PASTE_LIMITS.textLines;
+  parts.cutShort = cutShort || lines.length > PASTE_LIMITS.textLines;
   return parts;
+}
+
+export function readPlainText(input: string): PastedParts {
+  const pasted = cleanLines(input);
+  const asTyped = recipeLines(withoutPageLines(pasted));
+  const parts = readLines(asTyped.lines, asTyped.cutShort);
+  const [hasIngredients, hasSteps] = [parts.ingredients.length > 0, parts.steps.length > 0];
+  if (hasIngredients && hasSteps) return parts;
+
+  let headed: string[] | null;
+  if (hasSteps) headed = withIngredientsHeading(asTyped.lines);
+  else if (hasIngredients) headed = withStepsHeading(asTyped.lines);
+  else headed = withHeadings(recipeLines(withoutPageLines(pasted, FOOT_MARK)).lines);
+  return headed ? { ...readLines(headed, asTyped.cutShort), headingsGuessed: true } : parts;
 }

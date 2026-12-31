@@ -6,12 +6,24 @@ import { MAX_PHOTO_BYTES, MAX_PHOTO_SIDE, PHOTO_TYPE } from './photoFormat.ts';
 /** The biggest file that is opened. */
 export const MAX_PICTURE_FILE_BYTES = 20 * 1024 * 1024;
 
+/**
+ * The most pixels a picture may have. A file of a few KB can hold hundreds of millions of them, and
+ * drawing those stops the whole tab. Camera photos get room for a 200-megapixel phone (16,384 x 12,288).
+ * The other types are slower to draw, and a real photo of 50 megapixels in one of them is rare.
+ */
+export const MAX_CAMERA_PIXELS = 210_000_000;
+export const MAX_OTHER_PIXELS = 50_000_000;
+
+/** What phones and cameras write. */
+const CAMERA_TYPES: readonly string[] = [PHOTO_TYPE, 'image/heic', 'image/heif'];
+
 /** Why a file could not become a photo. */
-export type PhotoFileProblem = 'not-a-picture' | 'too-big' | 'cannot-open';
+export type PhotoFileProblem = 'not-a-picture' | 'too-big' | 'too-many-pixels' | 'cannot-open';
 
 const MESSAGES: Record<PhotoFileProblem, string> = {
   'not-a-picture': "That file isn't a picture we can use. Choose a JPG, PNG or WebP.",
   'too-big': 'This picture is too big. Choose one under 20 MB.',
+  'too-many-pixels': 'This picture is too large to open. Choose one with a smaller width and height.',
   'cannot-open': "We couldn't open this picture. Try another one.",
 };
 
@@ -79,15 +91,28 @@ function pictureType(start: string): string | null {
   return null;
 }
 
+/** Loads the picture, after which its size is known. Rejects when the browser cannot read it. */
+function load(image: HTMLImageElement, url: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    image.onload = () => resolve();
+    // The event does not say why. The same error as decode() gives for a damaged picture.
+    image.onerror = () => reject(new DOMException('The picture could not be loaded.', 'EncodingError'));
+    image.src = url;
+  });
+}
+
 /**
  * An <img> and not createImageBitmap, because every supported browser turns an <img> upright by itself,
- * from the orientation a phone wrote in the file.
+ * from the orientation a phone wrote in the file. The size is checked between load and decode: loading
+ * reads the size of every type of picture, and only decoding and drawing take time for each pixel.
  */
 async function openInBrowser<T>(picture: Blob, use: (opened: OpenedPicture) => Promise<T>): Promise<T> {
   const url = URL.createObjectURL(picture);
   try {
     const image = new Image();
-    image.src = url;
+    await load(image, url);
+    const maxPixels = CAMERA_TYPES.includes(picture.type) ? MAX_CAMERA_PIXELS : MAX_OTHER_PIXELS;
+    if (image.naturalWidth * image.naturalHeight > maxPixels) throw new PhotoFileError('too-many-pixels');
     await image.decode();
     return await use({
       width: image.naturalWidth,
@@ -136,8 +161,8 @@ async function smallJpeg({ width, height, toJpeg }: OpenedPicture): Promise<Blob
 
 /**
  * The picture as a JPEG of at most 960 px and 100,000 bytes, upright, with white where it was
- * see-through. Throws a PhotoFileError when the file is not a picture, is over 20 MB or cannot be opened;
- * its message can be shown as it is.
+ * see-through. Throws a PhotoFileError when the file is not a picture, is over 20 MB, has too many pixels
+ * or cannot be opened; its message can be shown as it is.
  */
 export async function shrinkPhoto(file: Blob, tools: PictureTools = BROWSER_TOOLS): Promise<Blob> {
   const type = pictureType(await firstCharacters(file));
@@ -149,8 +174,8 @@ export async function shrinkPhoto(file: Blob, tools: PictureTools = BROWSER_TOOL
       opened.width > 0 && opened.height > 0 ? await smallJpeg(opened) : null
     );
   } catch (err) {
-    // decode() rejects with an EncodingError when the file is damaged, or is of a type this browser does
-    // not know, as HEIC is to most. Anything else is a bug and is rethrown.
+    // load() and decode() reject with an EncodingError when the file is damaged, or is of a type this
+    // browser does not know, as HEIC is to most. Anything else is a bug and is rethrown.
     if (err instanceof DOMException) throw new PhotoFileError('cannot-open', err);
     throw err;
   }

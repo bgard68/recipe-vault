@@ -88,19 +88,6 @@ export function RecipeCard({ recipe, onOpen, onToggleFavorite }: RecipeCardProps
             {recipe.difficulty}
           </span>
         </div>
-
-        {recipe.tags.length > 0 && (
-          <div className="tag-row">
-            {recipe.tags.slice(0, 3).map((tag) => (
-              <span key={tag} className="tag-chip">
-                #{tag}
-              </span>
-            ))}
-            {recipe.tags.length > 3 && (
-              <span className="tag-chip muted">+{recipe.tags.length - 3}</span>
-            )}
-          </div>
-        )}
       </div>
     </article>
   );

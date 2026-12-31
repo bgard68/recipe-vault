@@ -22,7 +22,7 @@ export const HOLIDAYS: readonly Holiday[] = [
 
 /** People type "New Years", "new year’s" and "#New Year's" for the same holiday. */
 const keyOf = (tag: string) =>
-  tag.trim().toLowerCase().replace(/^#/, '').replace(/['’]/g, '').replace(/\s+/g, ' ');
+  tag.trim().toLowerCase().replace(/^#/, '').trim().replace(/['’]/g, '').replace(/\s+/g, ' ');
 
 const BY_KEY = new Map(HOLIDAYS.map((holiday) => [keyOf(holiday.tag), holiday]));
 

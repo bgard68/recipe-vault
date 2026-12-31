@@ -1,4 +1,5 @@
 /* The search box with its filters, and the sort order beside it (RecipeSearchBar.tsx, FilterPanel.tsx).
+   The box and its panel (ChipBox.tsx) are the recipe form's tag box too; see tagsField.css.
    The outline and colours of .search-input, .filter-pill and .sort-select are in styles.css, which can
    come after this file: what changes them here needs a more specific selector. */
 .search-bar {
@@ -15,7 +16,7 @@
   min-width: 0;
 }
 
-.search-bar .search-input {
+.search-and-panel .search-input {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -178,7 +179,7 @@
     gap: 8px;
     margin-bottom: 16px;
   }
-  .search-bar .search-input {
+  .search-and-panel .search-input {
     gap: 0 6px;
     /* A chip and the outline, so that the first chip moves nothing. */
     min-height: 46px;
@@ -201,7 +202,7 @@
   }
 
   /* As wide as the page: under the sort order too. */
-  .filter-panel {
+  .search-bar .filter-panel {
     right: -54px;
   }
   .filter-group {

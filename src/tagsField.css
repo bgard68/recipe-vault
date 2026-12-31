@@ -1,0 +1,40 @@
+/* The recipe form's tags (RecipeTagsField.tsx). The box and its panel are those of the search bar, in
+   searchBar.css; here is only their place in the form. Not a .field, whose rules for text fields would
+   give the one in the box a second outline. */
+.tags-field {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.tags-field > label {
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+/* Between the box and the panel, which would else lie over it. */
+.tags-field .form-error {
+  display: block;
+  margin-top: 5px;
+}
+
+/* The form scrolls to the panel when it opens. */
+.tags-field .filter-panel {
+  scroll-margin-bottom: 12px;
+}
+
+/* Finger-sized on a tablet too; searchBar.css does it for phones. */
+@media (pointer: coarse) {
+  .tags-field .search-chip {
+    height: 44px;
+    border-block: 7px solid transparent;
+    border-radius: 22px;
+  }
+  .tags-field .search-clear {
+    width: 44px;
+    height: 44px;
+    background: none;
+  }
+}

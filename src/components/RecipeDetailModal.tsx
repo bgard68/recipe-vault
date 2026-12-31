@@ -34,6 +34,8 @@ interface RecipeDetailModalProps {
   /** Both get the servings chosen here, not the recipe's own. */
   onAddToShoppingList?: (recipe: Recipe, servings: number) => void;
   onPlan?: (recipe: Recipe, servings: number) => void;
+  /** Closes this window and shows the recipes with the tag. Without it the tags are plain text. */
+  onShowTag?: (tag: string) => void;
   /** The shopping list is still loading. */
   addToListDisabled?: boolean;
   /** Keeps the ticks and the chosen servings when the window is closed; without it they go with it. */
@@ -58,6 +60,7 @@ export function RecipeDetailModal({
   onShare,
   onAddToShoppingList,
   onPlan,
+  onShowTag,
   addToListDisabled,
   cookingMemory,
   notify,
@@ -114,6 +117,7 @@ export function RecipeDetailModal({
             onAddToShoppingList={onAddToShoppingList && (() => onAddToShoppingList(recipe, servings))}
             addToListDisabled={addToListDisabled}
             onPlan={onPlan && (() => onPlan(recipe, servings))}
+            onShowTag={onShowTag}
           />
 
           <div className="detail-columns">

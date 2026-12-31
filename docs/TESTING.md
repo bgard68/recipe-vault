@@ -13,7 +13,7 @@ no test is weakened, skipped or moved out of a blocking check without the owner'
 | `server/tests/RecipeVault.UnitTests` | xUnit | 902 | nothing | Domain rules, the service layer, sharing, the local file store, keeping what a newer version stored, idempotency, failure mapping, architecture rules, the Cosmos DB indexing policy covering every query |
 | `server/tests/RecipeVault.ApiTests` | xUnit, ASP.NET Core test host | 830 | nothing | Every endpoint over HTTP: auth, Entra tokens, conditional requests, idempotency keys, the meal plan and shopping list, shared links, blocking one of them, choosing what to delete, limits, request bodies, rate limiting, the daily traffic limit, errors, CORS, the start-up store check |
 | `server/tests/RecipeVault.CosmosTests` | xUnit | 207 | Cosmos DB emulator (Docker) | The Cosmos DB store against the real emulator: contract, versions, keeping what a newer version stored, limits, idempotency, sample seeding, the cap's count charge, paging, deleting all of a user's data, the meal plan and shopping list, shared links |
-| `test/*.test.mjs` | Node test runner | 2,110 | nothing | Web app: API client, sign-in, staying signed in after a reload, the Back button, retries, timeouts, idempotency keys, import, conflicts, holidays, dragging ingredients, the meal plan, the shopping list, sharing, scaling amounts, hooks, components, accessibility, architecture rules |
+| `test/*.test.mjs` | Node test runner | 2,178 | nothing | Web app: API client, sign-in, staying signed in after a reload, the Back button, retries, timeouts, idempotency keys, import, conflicts, holidays, dragging ingredients, the meal plan, the shopping list, sharing, scaling amounts, hooks, components, accessibility, architecture rules |
 | `e2e/*.spec.ts` | Playwright (Chromium) | 57 | nothing (starts its own API and sites) | The real UI against the real API, end to end, the browser's Back button, and dragging with a mouse and a finger |
 | `scripts/test_deploy_targets.py` | Python unittest | 12 | Python | Which part of the app a push deploys (`scripts/deploy-targets.py`) |
 | `scripts/test_deploy_guard.py` | Python unittest | 16 | Python, git | That a deploy never replaces newer code that already succeeded (`scripts/deploy-guard.py`) |
@@ -22,9 +22,8 @@ no test is weakened, skipped or moved out of a blocking check without the owner'
 | `scripts/test_trx_only_connection_errors.py` | Python unittest | 31 | Python | That a Cosmos DB test batch is retried only for an emulator fault (`scripts/trx-only-connection-errors.py`) |
 | `scripts/test_cosmos_batches.py` | Python unittest | 8 | Python, bash | That CI's Cosmos DB jobs together run every test class exactly once, and a failed or empty batch fails its job (`scripts/cosmos-tests-in-batches.sh`, `ci.yml`) |
 
-Counts are the tests each suite ran locally on 2026-12-30, with two exceptions. The Python rows were
-counted on 2026-12-23 and not recounted then. The Cosmos DB suite's count is
-taken from the source, not from a local run, and CI runs it (see [In CI](#in-ci)). A test with
+Counts are the tests each suite ran locally on 2026-12-31, the Cosmos DB suite against the emulator in
+Docker; CI runs that suite too (see [In CI](#in-ci)). A test with
 several inputs counts once per input when it runs, but `dotnet test --list-tests` lists some of
 those tests once, so it shows fewer (872 and 820 for the first two).
 
@@ -165,6 +164,8 @@ The demo, pasting a recipe, and the legal pages:
 | `plainMessages` | A lost connection, the API's technical answers, a failed Microsoft window and a photo that was not saved are told in plain words, with the names the buttons and fields really have |
 | `parsePastedRecipeEmail` | A recipe pasted from an email: greetings and sign-offs are not taken for the title or a step |
 | `parsePastedRecipeSurroundings` | More greetings, sign-offs and a recipe card's unit and scale buttons are left out, and titles, steps and ingredients that resemble them stay |
+| `parsePastedRecipeUnheaded` | A recipe without headings, as a social media post has it: ingredients and steps are found, a guess gives a warning, the page's own lines and hashtags are left out, no line of the recipe is lost, and hostile input stays fast |
+| `pasteRecipeDefaults` | The form names a category and difficulty that the pasted recipe did not give, but not ones the user has set |
 | `quickPasteIngredients` | The form's quick paste list: an amount is read whole or left in the item as written, and a bullet or check box in front is taken off |
 | `recipeFormTags` | With more than 12 tags the form says how many to remove, and saves nothing until then |
 | `recipeFormUnsaved` | Text still in a paste box: Save includes the quick paste lines, and closing the form or leaving the page asks first |
@@ -210,7 +211,9 @@ Recipe cards, the recipe window and other small parts:
 | `movedRowHighlight` | The ingredient row moved last is marked |
 | `ingredientDrag` | Dragging an ingredient by its grip: the order changes only on the drop and is saved; Escape, a cancelled pointer, a second finger, a removed row and a closed form leave the list as it was and nothing running; a tap shows the row's arrows |
 | `holidays` | Which tags stand for a holiday, however they are typed, and the order the holidays come in |
-| `holidayTags` | The one-tap holidays under the tag field: the rest of the typed text is left alone, and the 12-tag limit and the question about unsaved changes still work |
+| `holidayTags` | Holidays in the recipe form's tag bar: typing finds each by its name, it is saved as its tag and taken out in every spelling, and the 12-tag limit and the question about unsaved changes still work |
+| `recipeTagBox` | The recipe form's tag bar: what typing offers, adding and removing tags by mouse and keyboard, and typed text that was not added is still saved |
+| `tapTag` | A tag pressed in an open recipe closes it and shows only the recipes with that tag, from any view, and where focus goes; cards show no tags; the form's tag bar offers the user's own tags |
 | `searchBar` | The search box that holds the filters too: what typing finds and offers, adding and removing filters by mouse, touch and keyboard, when the choices open and close, and where focus goes |
 | `smartSearch` | Tags and quick filters to choose from, the number of recipes found and when it is announced, accents, one mistyped letter, and the arrow keys |
 | `holidayFilter` | The Holiday filter offers only the holidays in use, and can always be undone |
@@ -218,7 +221,7 @@ Recipe cards, the recipe window and other small parts:
 | `shippedPhotos` | Every photo in the project is a whole JPEG or WebP with only a picture's own parts: no comment, no place it was taken, nothing after its end. Made-up bad files show that the check finds each of these; it does not see bytes hidden in the compressed pixels or their tables |
 | `samplePhotos` | Every sample recipe of an account shows a photo of its own from the project, never from another site; the user's own photo wins, and a renamed sample shows none |
 | `photoFallback` | A photo that does not load looks like no photo, and a changed link is tried again |
-| `shrinkPhoto`, `recipePhotoField`, `photoSave`, `photosApi`, `photosDemo`, `ownPhotoShown` | The user's own picture: which files are refused and how one is made small; choosing, pasting and dropping it in the form; that it is saved after its recipe and what happens when only it fails; what is kept on the device, for whom, and that it goes when the picture, its recipe or the session does; and showing it |
+| `shrinkPhoto`, `shrinkPhotoPixels`, `recipePhotoField`, `photoSave`, `photosApi`, `photosDemo`, `ownPhotoShown` | The user's own picture: which files are refused, one with too many pixels before it is decoded, and how one is made small; choosing, pasting and dropping it in the form; that it is saved after its recipe and what happens when only it fails; what is kept on the device, for whom, and that it goes when the picture, its recipe or the session does; and showing it |
 | `backupPhotos`, `backupPhotosDialogs` | Pictures in a backup file: out and in again unchanged, each with its own recipe, hostile ones refused without costing a recipe, and trying again only what is missing |
 | `importMessageTooLarge` | The import message names the recipes that were too large and stays short |
 | `favicon` | The tab icon is served, holds nothing active and is allowed by the content policy |

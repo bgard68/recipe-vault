@@ -21,6 +21,8 @@ interface RecipeFormDetailsFieldsProps {
   photoField: ReactNode;
   /** The recipe has a picture of its own, which is shown and not its Photo URL. */
   hasOwnPhoto: boolean;
+  /** The user's own tags, for the tag box to offer. */
+  knownTags: readonly string[];
 }
 
 /**
@@ -35,6 +37,7 @@ export function RecipeFormDetailsFields({
   clearLinkError,
   photoField,
   hasOwnPhoto,
+  knownTags,
 }: RecipeFormDetailsFieldsProps) {
   const { rating } = details;
   const setLink = (field: LinkField, value: string) => {
@@ -149,7 +152,11 @@ export function RecipeFormDetailsFields({
           </div>
         </div>
 
-        <RecipeTagsField value={details.tagsInput} onChange={(value) => setField('tagsInput', value)} />
+        <RecipeTagsField
+          value={details.tagsInput}
+          onChange={(value) => setField('tagsInput', value)}
+          knownTags={knownTags}
+        />
 
         {photoField}
 

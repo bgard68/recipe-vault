@@ -30,15 +30,17 @@ const isOnlyLink = (text: string) =>
 const inWords = (names: string[]) =>
   [names.slice(0, -1).join(', '), names[names.length - 1]].filter(Boolean).join(' and ');
 
-/** A note each for default numbers and for kept lists, only when there are any. */
-function notFromRecipeNotes({ defaultNumbers, keptLists }: NotFromDraft): string[] {
+/** A note each for default values and for kept lists, only when there are any. */
+function notFromRecipeNotes({ defaultChoices, defaultNumbers, keptLists }: NotFromDraft): string[] {
   const notes: string[] = [];
-  if (defaultNumbers.length > 0) {
+  const defaults = [...defaultChoices, ...defaultNumbers];
+  if (defaults.length > 0) {
+    const what = defaultChoices.length > 0 ? 'value' : 'number';
     const check =
-      defaultNumbers.length === 1
-        ? 'The number in the form is not from the recipe, so please check it.'
-        : 'The numbers in the form are not from the recipe, so please check them.';
-    notes.push(`Not found in the recipe: ${inWords(defaultNumbers)}. ${check}`);
+      defaults.length === 1
+        ? `The ${what} in the form is not from the recipe, so please check it.`
+        : `The ${what}s in the form are not from the recipe, so please check them.`;
+    notes.push(`Not found in the recipe: ${inWords(defaults)}. ${check}`);
   }
   if (keptLists.length > 0) {
     // "None were found", not "it has none": the parser can miss a list under an unusual heading.

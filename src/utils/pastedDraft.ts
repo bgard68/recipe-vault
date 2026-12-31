@@ -97,10 +97,14 @@ export function changedByDraft(draft: DraftFields, current: RecipeFormFields): D
 
 const NUMBER_FIELDS: ReadonlySet<keyof DraftFields> = new Set(['prepTime', 'cookTime', 'servings'] as const);
 
+const CHOICE_FIELDS: ReadonlySet<keyof DraftFields> = new Set(['category', 'difficulty'] as const);
+
 const LIST_FIELDS: ReadonlySet<keyof DraftFields> = new Set(['ingredients', 'steps'] as const);
 
 /** The fields, by name, that hold something the pasted recipe did not give and a reader may miss. */
 export interface NotFromDraft {
+  /** Category and difficulty still showing the choice the form opened with. */
+  defaultChoices: string[];
   /** Times and servings still showing the number the form opened with. */
   defaultNumbers: string[];
   /** Lists the user entered or edited, which stay because the draft has none. */
@@ -115,10 +119,11 @@ export function notFromDraft(
 ): NotFromDraft {
   const missing = FIELD_NAMES.filter(([key]) => draft[key] === undefined);
   const isOpeningValue = (key: keyof DraftFields) => contentOf(current[key]) === contentOf(opened[key]);
+  const defaultsAmong = (fields: ReadonlySet<keyof DraftFields>) =>
+    missing.filter(([key]) => fields.has(key) && isOpeningValue(key)).map(([, name]) => name);
   return {
-    defaultNumbers: missing
-      .filter(([key]) => NUMBER_FIELDS.has(key) && isOpeningValue(key))
-      .map(([, name]) => name),
+    defaultChoices: defaultsAmong(CHOICE_FIELDS),
+    defaultNumbers: defaultsAmong(NUMBER_FIELDS),
     keptLists: missing
       .filter(([key]) => LIST_FIELDS.has(key) && !isOpeningValue(key) && contentOf(current[key]) !== '')
       .map(([, name]) => name),

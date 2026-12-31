@@ -24,11 +24,12 @@ function renderForm() {
     })
   );
   fireEvent.change(document.querySelector('input[name="title"]'), { target: { value: 'Soup' } });
-  const input = screen.getByLabelText('Tags (comma-separated)');
+  const input = screen.getByRole('textbox', { name: 'Tags' });
   return {
     saved,
     input,
     type: (value) => fireEvent.change(input, { target: { value } }),
+    remove: (tag) => fireEvent.click(screen.getByRole('button', { name: `Remove ${tag}` })),
     // The button, not the form's submit event: only the button makes the browser check the fields.
     save: () => fireEvent.click(screen.getByRole('button', { name: 'Create Recipe' })),
   };
@@ -45,23 +46,28 @@ test('12 tags are saved without a message; repeats and blanks do not count', asy
 });
 
 test('more than 12 tags: the field says how many to remove, and nothing is saved until then', async () => {
-  const { saved, input, type, save } = renderForm();
+  const { saved, input, type, remove, save } = renderForm();
+  // The last one is still text in the field, and counts.
   type(tags(14).join(', '));
+  assert.equal(input.value, 'tag14');
   const message = 'A recipe can have 12 tags at most. Remove 2 to save it.';
   const alert = screen.getByRole('alert');
   assert.equal(alert.textContent, message);
   assert.equal(input.getAttribute('aria-invalid'), 'true');
-  assert.equal(input.getAttribute('aria-describedby'), alert.id);
+  const hint = screen.getByText('Type a tag or a holiday, like Christmas.');
+  assert.equal(input.getAttribute('aria-describedby'), `${alert.id} ${hint.id}`, 'the message first');
   assert.equal(input.validationMessage, message);
   save();
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.deepEqual(saved, []);
 
-  type(tags(13).join(', '));
+  type('');
   assert.equal(screen.getByRole('alert').textContent, 'A recipe can have 12 tags at most. Remove 1 to save it.');
 
-  type(tags(12).join(', '));
+  remove('tag13');
   assert.equal(screen.queryByRole('alert'), null);
+  assert.equal(input.getAttribute('aria-invalid'), 'false');
+  assert.equal(input.getAttribute('aria-describedby'), hint.id);
   assert.equal(input.validationMessage, '');
   save();
   await waitFor(() => assert.equal(saved.length, 1));
