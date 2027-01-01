@@ -2,6 +2,7 @@ using System.Runtime.ExceptionServices;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.Extensions.Options;
+using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 
 namespace RecipeVault.WebApi.Auth;
@@ -98,11 +99,11 @@ public static class AuthenticationSetup
         {
             OnAuthenticationFailed = async context =>
             {
-                // A bad token (malformed, unsigned, expired, wrong issuer or audience) fails with a
-                // SecurityToken*Exception, and the caller is simply not signed in (401). An Entra
+                // A bad token (unsigned, expired, wrong issuer or audience, or not readable at all) is
+                // known by IsTokenProblem, and the caller is simply not signed in (401). An Entra
                 // outage must not look like that: it has to be the logged, generic 500 the original
                 // API gave. Anything that is not a token problem is therefore rethrown unchanged.
-                if (!IsTokenProblem(context.Exception))
+                if (!IsTokenProblem(context.Exception, context.Request))
                 {
                     ExceptionDispatchInfo.Capture(context.Exception).Throw();
                 }
@@ -150,6 +151,28 @@ public static class AuthenticationSetup
     /// <summary>The delegated-scope claim of an Entra access token (inbound claim mapping is off).</summary>
     internal const string ScopeClaim = "scp";
 
-    private static bool IsTokenProblem(Exception exception) =>
-        exception is SecurityTokenException or SecurityTokenArgumentException;
+    /// <summary>
+    /// Whether the token itself is at fault. The library reports text it cannot decode as a plain
+    /// <see cref="ArgumentException"/> or, in a five-part token, a <see cref="FormatException"/>. Other
+    /// faults share those types, so the token is read once more to tell them apart. That happens only for
+    /// a request that has already failed.
+    /// </summary>
+    private static bool IsTokenProblem(Exception exception, HttpRequest request) =>
+        exception is SecurityTokenException or SecurityTokenArgumentException ||
+        (exception is ArgumentException or FormatException && !IsReadableToken(request.Headers.Authorization.ToString()["Bearer ".Length..].Trim()));
+
+    private static bool IsReadableToken(string token)
+    {
+        try
+        {
+            _ = new JsonWebToken(token);
+            return true;
+        }
+        catch (Exception exception) when (exception is ArgumentException or FormatException)
+        {
+            // The constructor throws these for text that is not a token. That is the answer asked for;
+            // the original exception is the one the handler reports.
+            return false;
+        }
+    }
 }
