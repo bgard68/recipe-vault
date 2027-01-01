@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using RecipeVault.Application.Idempotency;
 using RecipeVault.Application.Photos;
+using RecipeVault.Application.Publishing;
 using RecipeVault.Application.Recipes;
 using RecipeVault.Application.Sharing;
 using RecipeVault.Application.UserDocuments;
@@ -73,6 +74,11 @@ public static class DependencyInjection
         services.AddSingleton<IUserDocumentStore>(sp => RecipesContainer(sp) is { } container
             ? new CosmosUserDocumentStore(container, sp.GetRequiredService<TimeProvider>())
             : new LocalFileUserDocumentStore(LocalStorePath(sp, defaultLocalStorePath)));
+
+        // What the site's owner made public: in a partition of its own there, or in another sidecar.
+        services.AddSingleton<IPublicationStore>(sp => RecipesContainer(sp) is { } container
+            ? new CosmosPublicationStore(container, sp.GetRequiredService<TimeProvider>())
+            : new LocalFilePublicationStore(LocalStorePath(sp, defaultLocalStorePath)));
 
         AddPagingAndErasure(services);
         return services;

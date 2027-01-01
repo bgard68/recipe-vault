@@ -15,8 +15,8 @@ internal sealed record DailyByteLimit(DailyByteKind Kind);
 /// everything, and a check once the user and the address are known.
 ///
 /// Never refused: deletes, ending the sharing of a recipe (a delete too), and the endpoints open to
-/// everyone (health, auth status), except opening a shared link, which has budgets of its own. A
-/// request without a user goes on to its 401.
+/// everyone (health, auth status), except opening a shared link and the public recipes, which have
+/// budgets of their own. A request without a user goes on to its 401.
 ///
 /// Not counted, because it never passes through here: what App Service, TLS and HTTP framing add, and
 /// the server's own answers to requests it cannot read. The gap to App Service's 165 MB is for those.
@@ -51,6 +51,10 @@ internal static class DailyByteBudgetSetup
     /// </summary>
     public const string SharedMessage =
         "Shared recipes have reached today's limit. It resets at midnight UTC, within 24 hours. Please try again after that.";
+
+    /// <summary>One text too, for the same reason.</summary>
+    public const string PublicMessage =
+        "The public recipes have reached today's limit. It resets at midnight UTC, within 24 hours. Please try again after that.";
 
     public static IServiceCollection AddRecipeVaultDailyByteBudget(this IServiceCollection services)
     {
@@ -132,8 +136,9 @@ internal static class DailyByteBudgetSetup
     {
         var endpoint = context.GetEndpoint();
         var kind = endpoint?.Metadata.GetMetadata<DailyByteLimit>()?.Kind ?? DailyByteKind.Other;
-        if (kind == DailyByteKind.Shared)
+        if (kind is DailyByteKind.Shared or DailyByteKind.PublicRecipes or DailyByteKind.PublicPhotos)
         {
+            // Open to everyone, so by address, whoever is signed in.
             return new DailyByteCaller(kind, ClientAddressKey.For(context.Connection.RemoteIpAddress), MayBeCut: true);
         }
 
@@ -150,6 +155,7 @@ internal static class DailyByteBudgetSetup
     private static string MessageFor(DailyByteRefusal refusal) => refusal switch
     {
         { Kind: DailyByteKind.Shared } => SharedMessage,
+        { Kind: DailyByteKind.PublicRecipes or DailyByteKind.PublicPhotos } => PublicMessage,
         { Kind: DailyByteKind.Lists, ByApp: false } => ListsMessage,
         { Kind: DailyByteKind.Lists } => ListsByAppMessage,
         { Kind: DailyByteKind.Photos, ByApp: false } => PhotosMessage,

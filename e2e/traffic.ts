@@ -29,3 +29,29 @@ export function otherHosts(requests: Request[], site: string): string[] {
 
 export const apiPaths = (requests: Request[]) =>
   requests.map((request) => new URL(request.url()).pathname).filter((p) => p === '/api' || p.startsWith('/api/'));
+
+/** The recipes the site's owner made public, and their photos: the whole address after the site's own. */
+const PUBLIC_READ = /^\/api\/public\/(recipes|photos\/[0-9a-f]{16})$/;
+
+/**
+ * True only for a plain read of public recipes from the site itself: the same request for every visitor,
+ * with nothing of theirs in it. The address is compared whole, so one with a query is not.
+ */
+async function isPublicRead(request: Request, site: string): Promise<boolean> {
+  const url = request.url();
+  if (request.method() !== 'GET' || request.postDataBuffer() !== null) return false;
+  if (!url.startsWith(`${site}/`) || !PUBLIC_READ.test(url.slice(site.length))) return false;
+  // All of them: headers() leaves out the cookies.
+  const headers = await request.allHeaders();
+  return headers['authorization'] === undefined && headers['cookie'] === undefined;
+}
+
+/** What the demo asked the API for apart from public recipes, which is to be nothing: method and address. */
+export async function demoApiCalls(requests: Request[], site: string): Promise<string[]> {
+  const calls: string[] = [];
+  for (const request of requests) {
+    if (apiPaths([request]).length === 0 || (await isPublicRead(request, site))) continue;
+    calls.push(`${request.method()} ${request.url()}`);
+  }
+  return calls;
+}

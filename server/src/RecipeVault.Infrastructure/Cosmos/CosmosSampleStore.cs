@@ -21,16 +21,23 @@ internal sealed class CosmosSampleStore(Container container, TimeProvider clock)
     /// <summary>One try at a first 408, then the 408 goes to the caller (see SeedSamplesOnceAsync).</summary>
     private const int SeedAttempts = 2;
 
-    public async Task<bool> SeedSamplesOnceAsync(string userId, IReadOnlyList<Recipe> samples, CancellationToken cancellationToken)
+    public Task<bool> SeedSamplesOnceAsync(string userId, IReadOnlyList<Recipe> samples, CancellationToken cancellationToken)
     {
         RequireSampleBatch(userId, samples);
+        return SeedSamplesOnceAsync(userId, _ => Task.FromResult(samples), cancellationToken);
+    }
+
+    /// <summary>Asks for the samples only once the marker is known to be missing.</summary>
+    public async Task<bool> SeedSamplesOnceAsync(
+        string userId, Func<CancellationToken, Task<IReadOnlyList<Recipe>>> loadSamples, CancellationToken cancellationToken)
+    {
         var partition = new PartitionKey(userId);
 
         for (var attempt = 1; ; attempt++)
         {
             try
             {
-                return await SeedAttemptAsync(userId, samples, partition, cancellationToken);
+                return await SeedAttemptAsync(userId, loadSamples, partition, cancellationToken);
             }
             catch (Exception ex) when (attempt < SeedAttempts && IsRequestTimeout(ex))
             {
@@ -86,7 +93,11 @@ internal sealed class CosmosSampleStore(Container container, TimeProvider clock)
     /// Reads the marker and, if it is missing, writes it together with the missing samples in one
     /// all-or-nothing batch. Safe to run again after any outcome: the marker makes it once-only.
     /// </summary>
-    private async Task<bool> SeedAttemptAsync(string userId, IReadOnlyList<Recipe> samples, PartitionKey partition, CancellationToken cancellationToken)
+    private async Task<bool> SeedAttemptAsync(
+        string userId,
+        Func<CancellationToken, Task<IReadOnlyList<Recipe>>> loadSamples,
+        PartitionKey partition,
+        CancellationToken cancellationToken)
     {
         // A point read (1 RU) on every list; after the first list it is the only extra cost.
         using (var marker = await container.ReadItemStreamAsync(SamplesMarker.MarkerId, partition, cancellationToken: cancellationToken))
@@ -97,6 +108,9 @@ internal sealed class CosmosSampleStore(Container container, TimeProvider clock)
                 return false;
             }
         }
+
+        var samples = await loadSamples(cancellationToken);
+        RequireSampleBatch(userId, samples);
 
         // Never overwrite a recipe the user already has under a sample's id.
         var existing = await ExistingIdsAsync(userId, samples.Select(s => s.Id).ToList(), cancellationToken);

@@ -16,6 +16,12 @@ internal enum DailyByteKind
 
     /// <summary>Shared links opened, per client address and in total.</summary>
     Shared,
+
+    /// <summary>The list of public recipes, per client address and in total.</summary>
+    PublicRecipes,
+
+    /// <summary>Their pictures: counted together with the list, and refused before it.</summary>
+    PublicPhotos,
 }
 
 /// <summary>
@@ -51,7 +57,7 @@ internal sealed class DailyByteBudget(
     /// <summary>What an answer's status line and headers are taken to be; they are not measured.</summary>
     public const int HeaderBytesPerAnswer = 400;
 
-    /// <summary>The single key of <see cref="_sharedInTotal"/>.</summary>
+    /// <summary>The single key of <see cref="_sharedInTotal"/> and <see cref="_publicInTotal"/>.</summary>
     private const string Everyone = "";
 
     private readonly Lock _gate = new();
@@ -60,6 +66,8 @@ internal sealed class DailyByteBudget(
     private readonly DailyByteTable _other = new();
     private readonly DailyByteTable _shared = new();
     private readonly DailyByteTable _sharedInTotal = new();
+    private readonly DailyByteTable _public = new();
+    private readonly DailyByteTable _publicInTotal = new();
     private long _app;
     private DateOnly _day;
 
@@ -185,8 +193,16 @@ internal sealed class DailyByteBudget(
             new("shared links to one address", _shared, caller.Key, Bytes(limits.SharedRefuseMegabytes), Bytes(limits.SharedCutMegabytes)),
             new("shared links in total", _sharedInTotal, Everyone, Bytes(limits.SharedInTotalRefuseMegabytes), Bytes(limits.SharedInTotalCutMegabytes)),
         ],
+        DailyByteKind.PublicRecipes => PublicBudgets(caller.Key, "public recipes in total", limits.PublicInTotalRefuseMegabytes, limits),
+        DailyByteKind.PublicPhotos => PublicBudgets(caller.Key, "public photos in total", limits.PublicInTotalRefusePhotosMegabytes, limits),
         _ => throw new ArgumentOutOfRangeException(nameof(caller), caller.Kind, "Unknown kind of answer."),
     };
+
+    private Budget[] PublicBudgets(string address, string totalName, int refuseInTotal, DailyByteOptions limits) =>
+    [
+        new("public recipes to one address", _public, address, Bytes(limits.PublicRefuseMegabytes), Bytes(limits.PublicCutMegabytes)),
+        new(totalName, _publicInTotal, Everyone, Bytes(refuseInTotal), Bytes(limits.PublicInTotalCutMegabytes)),
+    ];
 
     private DailyByteRefusal? RefusalFor(DailyByteCaller caller, DailyByteOptions limits)
     {
@@ -198,7 +214,7 @@ internal sealed class DailyByteBudget(
         var appLimit = caller.Kind switch
         {
             DailyByteKind.Other => limits.AppRefuseOtherMegabytes,
-            DailyByteKind.Photos => limits.AppRefusePhotosMegabytes,
+            DailyByteKind.Photos or DailyByteKind.PublicPhotos => limits.AppRefusePhotosMegabytes,
             _ => limits.AppRefuseListsAndSharedMegabytes,
         };
         return _app >= Bytes(appLimit) ? new DailyByteRefusal(caller.Kind, ByApp: true) : null;
@@ -255,6 +271,8 @@ internal sealed class DailyByteBudget(
         _other.Clear();
         _shared.Clear();
         _sharedInTotal.Clear();
+        _public.Clear();
+        _publicInTotal.Clear();
         return now;
     }
 

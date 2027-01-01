@@ -35,6 +35,8 @@ keeps its recipes only in your browser.
 - Share one recipe by a link that works without an account, and turn the link off again, or all your
   links at once with Stop All Sharing in Account. Sharing is off until the site's owner [sets an address for reports](docs/setup.md#shared-links-settings-and-takedown).
 - Try it without an account: the demo keeps recipes only in your browser.
+- For the site's owner only: put recipes in the demo, or give them to new accounts, from the app. Off until
+  the owner's account [is set](docs/setup.md#public-recipes).
 - Import and export recipes as JSON. An import asks first when the list already has some of the file's
   recipes. Every account starts with sample recipes, which can be restored or reset.
 - Refresh the list to see what another tab or device has added, changed or deleted.
@@ -120,8 +122,9 @@ No Azure needed. Without Entra settings the app opens in **local preview mode** 
 no credentials).
 
 A site with Entra sign-in also has a **demo**: open `/?demo`, or choose **Try the demo** on the
-sign-in screen. It needs no account, keeps its recipes only in that browser, and sends nothing to
-the API or Microsoft; linked photos still load from their own sites. Without Entra settings `/?demo` does nothing.
+sign-in screen. It needs no account, keeps its recipes only in that browser, and sends nothing of the
+visitor's to the API or Microsoft; it only reads the [public recipes](docs/ARCHITECTURE.md#public-recipes) from
+the API, and linked photos still load from their own sites. Without Entra settings `/?demo` does nothing.
 
 | Task | Command |
 | --- | --- |

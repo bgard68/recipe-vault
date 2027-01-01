@@ -96,6 +96,15 @@ public interface IRecipeRepository
     Task<bool> SeedSamplesOnceAsync(string userId, IReadOnlyList<Recipe> samples, CancellationToken cancellationToken);
 
     /// <summary>
+    /// As above, with samples that take a read of their own. This one reads them every time; a store
+    /// should call <paramref name="loadSamples"/> only when the marker is missing, because every list
+    /// comes through here. When that fails, nothing is written and the failure reaches the caller.
+    /// </summary>
+    async Task<bool> SeedSamplesOnceAsync(
+        string userId, Func<CancellationToken, Task<IReadOnlyList<Recipe>>> loadSamples, CancellationToken cancellationToken) =>
+        await SeedSamplesOnceAsync(userId, await loadSamples(cancellationToken), cancellationToken);
+
+    /// <summary>
     /// Inserts or replaces the given samples, all owned by <paramref name="userId"/>, and records
     /// the user's "samples added" marker, atomically; returns the samples with their versions.
     /// </summary>

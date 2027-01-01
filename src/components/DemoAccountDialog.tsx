@@ -76,7 +76,7 @@ export function DemoAccountDialog({ onClose, onSignIn, onDeleteAllData }: DemoAc
               This demo is saved only in this browser, and anyone who uses this browser shares it. Deleting
               from it changes nothing in any other browser. You choose what goes: the recipes, meal plan,
               shopping list, or all of them. This cannot be undone. &ldquo;Restore sample recipes&rdquo; at the
-              top of the page (on a phone, under More) brings back only the original recipes, not ones you added.
+              top of the page (on a phone, under More) brings back only the recipes the demo comes with, not ones you added.
             </p>
             <div>
               <button type="button" className="btn btn-danger-outline" onClick={onDeleteAllData}>

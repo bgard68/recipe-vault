@@ -62,6 +62,15 @@ public sealed class RateLimitOptions
     /// what bounds the database reads that many addresses at once can cause.
     /// </summary>
     public int SharedPermitsPerMinuteInTotal { get; set; } = 120;
+
+    /// <summary>
+    /// Public recipes and their pictures (<c>/api/public</c>) per minute per client address. Opening the
+    /// demo asks for the list once and for the pictures on screen, at most 20.
+    /// </summary>
+    public int PublicPermitsPerMinute { get; set; } = 60;
+
+    /// <summary>The same by everyone together. They are answered from memory, so this bounds CPU time, not database reads.</summary>
+    public int PublicPermitsPerMinuteInTotal { get; set; } = 600;
 }
 
 /// <summary>
@@ -110,6 +119,12 @@ internal static class RateLimitingSetup
     public const string SharedPolicy = "shared";
 
     /// <summary>
+    /// Public recipes, in the same two steps: <see cref="RateLimitOptions.PublicPermitsPerMinute"/>, then
+    /// <see cref="RateLimitOptions.PublicPermitsPerMinuteInTotal"/>.
+    /// </summary>
+    public const string PublicPolicy = "public";
+
+    /// <summary>
     /// Retry-After when the limiter gives no time of its own: a concurrency cap frees up as soon as
     /// a running request ends, so one second, the shortest wait the header can ask for.
     /// </summary>
@@ -125,7 +140,8 @@ internal static class RateLimitingSetup
                 o => o.PermitsPerMinute > 0 && o.ImportsPerMinute > 0 && o.UserPermitsPerMinute > 0 && o.UserImportsPerMinute > 0
                     && o.UserConcurrentLists > 0 && o.UserConcurrentUpdates > 0
                     && o.PhotosPerMinute > 0 && o.UserPhotosPerMinute > 0
-                    && o.SharedPermitsPerMinute > 0 && o.SharedPermitsPerMinuteInTotal > 0,
+                    && o.SharedPermitsPerMinute > 0 && o.SharedPermitsPerMinuteInTotal > 0
+                    && o.PublicPermitsPerMinute > 0 && o.PublicPermitsPerMinuteInTotal > 0,
                 "RateLimiting budgets must be positive.")
             .ValidateOnStart();
 
@@ -154,6 +170,7 @@ internal static class RateLimitingSetup
             limiter.AddPolicy(ImportPolicy, context => PerClient(context, o => o.ImportsPerMinute));
             limiter.AddPolicy(PhotoPolicy, context => PerClient(context, o => o.PhotosPerMinute));
             limiter.AddPolicy(SharedPolicy, context => PerClient(context, o => o.SharedPermitsPerMinute));
+            limiter.AddPolicy(PublicPolicy, context => PerClient(context, o => o.PublicPermitsPerMinute));
 
             // The list's and the update's caps are per user only, applied after sign-in; named here
             // because the middleware throws on an endpoint whose policy its options lack.
@@ -187,8 +204,8 @@ internal static class RateLimitingSetup
     /// The per-user limiter. Call after authentication, which sets the user it partitions by.
     /// Its own options instance, so it has its own counters; it must also define
     /// <see cref="ImportPolicy"/>, <see cref="ListPolicy"/>, <see cref="UpdatePolicy"/>,
-    /// <see cref="PhotoPolicy"/> and <see cref="SharedPolicy"/> (one budget for everyone, whoever is signed in), because
-    /// the limiter middleware throws on an endpoint that names a policy its options lack.
+    /// <see cref="PhotoPolicy"/>, and <see cref="SharedPolicy"/> and <see cref="PublicPolicy"/> (each one
+    /// budget for everyone, whoever is signed in), because the limiter middleware throws on an endpoint that names a policy its options lack.
     /// </summary>
     public static WebApplication UseRecipeVaultPerUserRateLimiting(this WebApplication app)
     {
@@ -203,6 +220,7 @@ internal static class RateLimitingSetup
         perUser.AddPolicy(ListPolicy, context => ConcurrentPerUser(context, o => o.UserConcurrentLists));
         perUser.AddPolicy(UpdatePolicy, context => ConcurrentPerUser(context, o => o.UserConcurrentUpdates));
         perUser.AddPolicy(SharedPolicy, context => FixedWindow(context, string.Empty, o => o.SharedPermitsPerMinuteInTotal));
+        perUser.AddPolicy(PublicPolicy, context => FixedWindow(context, string.Empty, o => o.PublicPermitsPerMinuteInTotal));
         app.UseRateLimiter(perUser);
         return app;
     }

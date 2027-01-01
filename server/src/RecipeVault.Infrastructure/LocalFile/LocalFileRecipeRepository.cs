@@ -179,13 +179,21 @@ public sealed class LocalFileRecipeRepository(string filePath) : IRecipeReposito
     public Task<bool> SeedSamplesOnceAsync(string userId, IReadOnlyList<Recipe> samples, CancellationToken cancellationToken)
     {
         RequireOwner(userId, samples);
-        return LockedAsync(async ct =>
+        return SeedSamplesOnceAsync(userId, _ => Task.FromResult(samples), cancellationToken);
+    }
+
+    public Task<bool> SeedSamplesOnceAsync(
+        string userId, Func<CancellationToken, Task<IReadOnlyList<Recipe>>> loadSamples, CancellationToken cancellationToken) =>
+        LockedAsync(async ct =>
         {
             var markers = await _markers.ReadAsync(ct);
             if (markers.Contains(userId))
             {
                 return false;
             }
+
+            var samples = await loadSamples(ct);
+            RequireOwner(userId, samples);
 
             // Only samples the user does not have: a store seeded by the old first-run logic, or a
             // sample the user already edited, keeps its recipe as it is.
@@ -203,7 +211,6 @@ public sealed class LocalFileRecipeRepository(string filePath) : IRecipeReposito
             await _markers.WriteAsync(markers, ct);
             return true;
         }, cancellationToken);
-    }
 
     /// <remarks>
     /// Two files cannot change in one step, so this writes the recipes first and the marker

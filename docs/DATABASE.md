@@ -15,18 +15,19 @@ pass the same contract tests. For why Cosmos DB was chosen, see
 | Throughput cap | 1,000 RU/s across the whole account (`totalThroughputLimit`), the free tier's allowance | `infra/main.bicep` |
 | Database | `RecipeVaultDb`, 400 RU/s shared throughput | `infra/main.bicep`, `CosmosOptions.cs` |
 | Container | `Recipes` | same |
-| Partition key | `/userId` (one logical partition per user, and a small one per shared link) | `infra/main.bicep` |
+| Partition key | `/userId` (one logical partition per user, a small one per shared link, and one for the public recipes) | `infra/main.bicep` |
 | Consistency | Session | `infra/main.bicep` |
 | Backup | Continuous, 7-day point-in-time restore | `infra/main.bicep` |
 | Delete protection | `CanNotDelete` lock on the account | `infra/main.bicep` |
 | Access | Cosmos DB RBAC (Built-in Data Contributor) for the API's managed identity | `infra/main.bicep` |
 | Client | Cosmos .NET SDK, no ORM | `server/src/RecipeVault.Infrastructure/Cosmos` |
 
-## One container, seven kinds of document
+## One container, nine kinds of document
 
 What a user owns lives in one logical partition, keyed by their user id. That lets an import or a
-restore be one transactional batch. The exception is the [lookup of a shared link](#share-lookup),
-which has a partition of its own, because whoever opens the link has no user id to look under.
+restore be one transactional batch. The exceptions are the [lookup of a shared link](#share-lookup),
+which has a partition of its own, because whoever opens the link has no user id to look under, and the
+[public recipes](#public-recipe), which are together in one.
 
 ```mermaid
 erDiagram
@@ -38,6 +39,8 @@ erDiagram
     RECIPE ||--o| PHOTO : "has at most one"
     RECIPE ||--o| SHARE_RECORD : "has while shared"
     SHARE_RECORD ||--o| SHARE_LOOKUP : "names by hash"
+    RECIPE ||--o| PUBLICATION : "has while public"
+    PUBLICATION ||--o| PUBLICATION_PHOTO : "has if included"
 
     RECIPE {
         string id PK
@@ -97,6 +100,26 @@ erDiagram
         string ownerId
         string recipeId
         int ttl "3600, only while pending"
+    }
+    PUBLICATION {
+        string id "publication- + SHA-256 of owner and recipe id"
+        string userId "partition key: public:recipes"
+        string docType "publication"
+        string ownerId "never sent or logged"
+        string recipeId
+        string publicId "seed-pub- + 16 hex characters"
+        bool inDemo
+        bool forNewAccounts
+        bool includesNotes
+        string publishedAt
+        object content "what the public sees"
+    }
+    PUBLICATION_PHOTO {
+        string id "the publication's id + -photo"
+        string userId "partition key: public:recipes"
+        string docType "publication-photo"
+        string hash
+        string data "the JPEG in base64"
     }
 ```
 
@@ -264,9 +287,25 @@ by Cosmos DB after an hour. Finishing the link replaces the lookup without the `
 until the link is turned off or replaced, the recipe is deleted, or a samples reset overwrites the recipe. Both hashes are lower-case hex. The token itself is not stored. See
 [ARCHITECTURE.md](ARCHITECTURE.md#sharing-a-recipe-by-link) for the order of the writes.
 
+### Public recipe
+
+The site owner's [public recipes](ARCHITECTURE.md#public-recipes) are together in one partition, `public:recipes`.
+A user id that starts with `public:` is refused at sign-in. Each public recipe has up to two documents there,
+written and deleted in one transactional batch (`CosmosPublicationStore.cs`):
+
+- **The content** (`docType` `publication`): the public ID, what is public, where it is shown, whether the notes
+  are included, when it was published, the ID of the recipe it was made from, and its owner's user ID. The user
+  ID is private: no answer and no log line has it. It decides which publications are served and which ones a
+  delete ends. The document's id is `publication-` and a hash of the owner's ID and the recipe's, so a recipe
+  cannot be public twice.
+- **The photo** (`docType` `publication-photo`), only if it is included, with the same id and `-photo` after it. It is
+  apart so that reading the list does not read the pictures.
+
+Turning the feature off deletes neither.
+
 ### Reserved ids
 
-`samples-marker` and anything starting with `idem-`, `userdoc-`, `share-` or `photo-` are refused on every
+`samples-marker` and anything starting with `idem-`, `userdoc-`, `share-`, `photo-` or `publication-` are refused on every
 recipe route, so a user cannot read, overwrite or delete them as recipes.
 
 ## Versions and conflicts
@@ -328,8 +367,9 @@ did before. A path being removed stops being used at once, and a query on it doe
 | Own pictures per user | 100; replacing one is always allowed | 422 | `RecipePhotoService.cs` |
 | Recipe lists running at once, per user | 4 (`RateLimiting:UserConcurrentLists`) | 429 | `RateLimitingSetup.cs` |
 | Recipe updates, and meal plan and shopping list saves, running at once, per user | 16 in all (`RateLimiting:UserConcurrentUpdates`) | 429 | `RateLimitingSetup.cs` |
-| Bytes sent per UTC day | per user, per address and for the whole app ([the budgets](ARCHITECTURE.md#daily-byte-budgets)) | 429, `Retry-After` until midnight UTC | `DailyByteBudget.cs` |
+| Bytes sent per UTC day | per user, per address, for shared links and public recipes in total, and for the whole app ([the budgets](ARCHITECTURE.md#daily-byte-budgets)) | 429, `Retry-After` until midnight UTC | `DailyByteBudget.cs` |
 | Update retries on a write conflict | 3, then 409 | 409 | `RecipeService.cs` |
+| Public recipes | 20 in all; each 40,000 bytes of JSON without its photo; those for new accounts 200,000 bytes together, because a new account is given them in one batch with the samples | 422 | `PublicationService.cs` |
 | Meal plan | 200 entries; title 200 characters; servings a whole number 1-100; a real `YYYY-MM-DD` day | 400 | `KitchenRules.cs`, `MealPlanBuilder.cs` |
 | Shopping list | 300 items; item, amount and unit 300 characters each; up to 10 recipe titles of 200 characters per item | 400 | `KitchenRules.cs`, `ShoppingListBuilder.cs` |
 | Entry, item and planned recipe ids | 1-100 letters, digits, `-` or `_`; entry and item ids unique in the document | 400 | `KitchenChecks.cs` |
@@ -462,7 +502,8 @@ See [ARCHITECTURE.md](ARCHITECTURE.md#failures-and-retries).
 ## Seed data
 
 Every account gets the sample recipes in `server/src/RecipeVault.Infrastructure/Samples/
-sample-recipes.json` the first time it signs in. Users can restore missing samples or reset them
+sample-recipes.json` the first time it signs in, with the [public recipes](ARCHITECTURE.md#public-recipes)
+that the site's owner marked for new accounts. Users can restore missing samples or reset them
 from the app. The web app's copy in `src/data/seedRecipes.ts` must match; a test enforces it.
 
 ## Local JSON file store
@@ -478,11 +519,12 @@ start-up with a message naming the setting.
 | `<file>.idempotency.json` | Idempotency records; those older than 24 hours are pruned on write |
 | `<file>.documents.json` | Every user's meal plan and shopping list |
 | `<file>.shares.json` | Share records and lookups |
+| `<file>.public.json` | The public recipes, each with its photo |
 
 - Every write goes to `<file>.tmp` first and then replaces the file, so a crash never leaves
   half a file.
 - A lock per file serialises each read-modify-write.
-- A recipe's version is a SHA-256 of its stored JSON. The meal plan and the shopping list get a new
+- A recipe's version is a SHA-256 of its stored JSON. The meal plan, the shopping list and a public recipe get a new
   random version on every write.
 - A file that cannot be read is an error; it is never reset, so data is not overwritten.
 
@@ -492,6 +534,8 @@ start-up with a message naming the setting.
   last 7 days, into a new account. See Microsoft's docs for
   [Cosmos DB point-in-time restore](https://learn.microsoft.com/azure/cosmos-db/restore-account-continuous-backup).
   Step by step, with cost and how to point the API back: [RESTORE.md](RESTORE.md).
+  **It can make recipes public again** that the site's owner removed from public since that moment: check the
+  "Manage demo" page after a restore.
 - **Accidental delete:** the `cosmos-cannot-delete` lock stops the account, database or container
   being deleted until the lock is removed. See [setup](setup.md#tear-down).
 - **One user's data:** a user's documents have their `userId`, so one user's data can be found,

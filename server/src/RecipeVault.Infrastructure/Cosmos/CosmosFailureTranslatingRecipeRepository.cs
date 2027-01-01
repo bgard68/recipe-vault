@@ -57,6 +57,11 @@ public sealed class CosmosFailureTranslatingRecipeRepository(IRecipeRepository i
     public Task<bool> SeedSamplesOnceAsync(string userId, IReadOnlyList<Recipe> samples, CancellationToken cancellationToken) =>
         CosmosStoreFailures.GuardAsync(token => inner.SeedSamplesOnceAsync(userId, samples, token), _clock, cancellationToken);
 
+    // Has a default in the interface, which would load the samples on every list.
+    public Task<bool> SeedSamplesOnceAsync(
+        string userId, Func<CancellationToken, Task<IReadOnlyList<Recipe>>> loadSamples, CancellationToken cancellationToken) =>
+        CosmosStoreFailures.GuardAsync(token => inner.SeedSamplesOnceAsync(userId, loadSamples, token), _clock, cancellationToken);
+
     public Task<IReadOnlyList<VersionedRecipe>> RestoreSamplesAsync(string userId, IReadOnlyList<Recipe> samples, CancellationToken cancellationToken) =>
         CosmosStoreFailures.GuardAsync(token => inner.RestoreSamplesAsync(userId, samples, token), _clock, cancellationToken);
 }

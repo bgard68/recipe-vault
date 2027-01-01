@@ -1,6 +1,7 @@
 // The public demo, in the real App with Entra configured and a fake MSAL client: how it opens and
-// closes, that it sends nothing to the API or Microsoft, that a real account always wins over the
-// link, and that demo recipes and account recipes never mix.
+// closes, that it sends nothing to the API or Microsoft (it only reads the public recipes, a request
+// with nothing of the visitor's in it), that a real account always wins over the link, and that demo
+// recipes and account recipes never mix.
 import './support/dom.mjs';
 import './support/entraEnv.mjs';
 import assert from 'node:assert/strict';
@@ -84,8 +85,23 @@ async function openDemoPage() {
   await screen.findByText(SAMPLE);
 }
 
+/**
+ * True only for a plain read of the recipes the site's owner made public, or of one of their photos:
+ * the same request for every visitor, with nothing of theirs in it.
+ */
+function isPublicRead({ url, method, headers, body, credentials }) {
+  return (
+    method === 'GET' &&
+    // The whole address, so a query or another host is not let through.
+    /^\/api\/public\/(recipes|photos\/[0-9a-f]{16})$/.test(url) &&
+    body === undefined &&
+    credentials !== 'include' &&
+    headers.every((name) => name === 'accept')
+  );
+}
+
 function assertNothingSent() {
-  assert.deepEqual(requests, [], 'the demo sent a request');
+  assert.deepEqual(requests.filter((r) => !isPublicRead(r)), [], 'the demo sent a request');
   assert.deepEqual(msal.calls, [], 'the demo called Microsoft');
 }
 
@@ -98,7 +114,13 @@ beforeEach(() => {
   navigations = [];
   answerList = () => json({ recipes: [recipe('Account Soup', 'oid-alice')], storage: 'cosmos', etags: {}, continuationToken: null });
   globalThis.fetch = async (url, init) => {
-    requests.push({ url: String(url), method: init?.method ?? 'GET' });
+    requests.push({
+      url: String(url),
+      method: init?.method ?? 'GET',
+      headers: [...new Headers(init?.headers).keys()],
+      body: init?.body ?? undefined,
+      credentials: init?.credentials,
+    });
     return String(url).endsWith('/api/health') ? json({ storage: 'cosmos' }) : answerList();
   };
   window.location.assign = (url) => navigations.push(url);

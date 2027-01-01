@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Options;
+using RecipeVault.Application.Publishing;
 using RecipeVault.Application.Recipes;
 using RecipeVault.WebApi.Auth;
 using RecipeVault.WebApi.Hosting;
@@ -7,7 +8,8 @@ namespace RecipeVault.WebApi.Endpoints;
 
 /// <summary>
 /// /api/health, /api/auth/status and /api/auth/me: what the frontend probes at start-up. The
-/// first two are anonymous; the only other anonymous endpoint is /api/shared (<see cref="SharingEndpoints"/>).
+/// first two are anonymous; the only other anonymous endpoints are /api/shared (<see cref="SharingEndpoints"/>)
+/// and the two under /api/public (<see cref="PublicRecipeEndpoints"/>).
 /// </summary>
 internal static class HealthAndAuthEndpoints
 {
@@ -55,14 +57,19 @@ internal static class HealthAndAuthEndpoints
 
         // Sign-in required (the fallback policy): anonymous callers get the 401 before this runs.
         // contactEmail is left out when there is no valid address. It is given only here and with a
-        // shared recipe, never to a caller who has neither a sign-in nor a working link.
-        app.MapGet("/api/auth/me", (HttpContext context, RecipeService recipes, IOptionsMonitor<SharingOptions> sharing) =>
-            Results.Json(new
+        // shared recipe, never to a caller who has neither a sign-in nor a working link. canPublish is
+        // left out for everybody but the site's owner, so nobody else learns that there is such a thing.
+        app.MapGet("/api/auth/me", (HttpContext context, RecipeService recipes, IOptionsMonitor<SharingOptions> sharing, PublishingOwner owner) =>
+        {
+            var user = ClientUser.SignedIn(context.User);
+            return Results.Json(new
             {
                 storage = recipes.StorageBackend,
-                user = ClientUser.SignedIn(context.User),
+                user,
                 contactEmail = sharing.CurrentValue.ContactEmail,
-            }));
+                canPublish = owner.IsOwner(user.UserId) ? true : (bool?)null,
+            });
+        });
 
         return app;
     }

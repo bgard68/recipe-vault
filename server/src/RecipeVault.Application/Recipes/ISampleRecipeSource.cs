@@ -1,3 +1,4 @@
+using RecipeVault.Application.Publishing;
 using RecipeVault.Domain.Recipes;
 
 namespace RecipeVault.Application.Recipes;
@@ -21,6 +22,24 @@ public static class SampleRecipeStamping
     {
         var now = IsoTimestamp.Format(clock.GetUtcNow());
         return samples.ForUser(userId).Select(r => r with { CreatedAt = now, UpdatedAt = now }).ToList();
+    }
+
+    /// <summary>
+    /// <see cref="StampedFor"/> and the public recipes that accounts are given
+    /// (<paramref name="publicSamples"/>; null where there is no publishing).
+    /// </summary>
+    public static async Task<IReadOnlyList<Recipe>> StampedWithPublicAsync(
+        this ISampleRecipeSource samples, PublicSamples? publicSamples, string userId, TimeProvider clock, CancellationToken cancellationToken)
+    {
+        var recipes = samples.StampedFor(userId, clock);
+        if (publicSamples is not null)
+        {
+            var now = IsoTimestamp.Format(clock.GetUtcNow());
+            recipes.AddRange((await publicSamples.ForUserAsync(userId, cancellationToken))
+                .Select(r => r with { CreatedAt = now, UpdatedAt = now }));
+        }
+
+        return recipes;
     }
 }
 

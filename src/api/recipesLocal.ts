@@ -1,14 +1,25 @@
 // The recipe API in browser-preview mode: the same operations as recipesHttp.ts, kept in this
 // browser's localStorage under the preview user's id. recipesApi.ts picks one by storage mode.
-import { samplesFor } from '../data/demoRecipes';
+import { DEMO_USER_ID, samplesFor } from '../data/demoRecipes';
+import type { PublicRecipe } from '../types/publicRecipe';
 import type { Recipe, RecipeInput } from '../types/recipe';
 import { checkedParts, type DataPart } from '../utils/deleteParts';
 import { ApiError, isDomException } from '../utils/errors';
 import { makeId } from '../utils/format';
 import { getCurrentSession } from './authSessionStore';
-import { storeInBrowser } from './browserStorage';
+import { BrowserStorageError, storeInBrowser } from './browserStorage';
+import { stableStringify } from './idempotencyKey';
 import { openMealPlan, openShoppingList } from './kitchenApi';
 import { markSamplesGiven, samplesNotGiven, withSamples } from './newSamples';
+import {
+  copyOf,
+  followPublicRecipes,
+  readCopyRecord,
+  storeWithCopies,
+  withGiven,
+  type FollowScope,
+} from './publicCopies';
+import { getPublicRecipes } from './publicRecipesStore';
 import { sanitizeRecipe } from './recipeSanitize';
 import type { DeleteAllResult, VersionedRecipes } from './recipeResults';
 import type { VersionedRecipe } from './retriedConflict';
@@ -44,7 +55,8 @@ function addNewSamples(userId: string, recipes: Recipe[], now: string): Recipe[]
   }
 }
 
-function readLocalRecipes(userId: string): Recipe[] {
+/** The stored list, with the samples on a first visit. Null when there is none that can be read. */
+function readStoredRecipes(userId: string): Recipe[] | null {
   const key = storageKeyForUser(userId);
   try {
     const raw = localStorage.getItem(key);
@@ -66,13 +78,17 @@ function readLocalRecipes(userId: string): Recipe[] {
     // localStorage.getItem/setItem throw a SecurityError DOMException when the browser blocks
     // storage (some private modes) and setItem throws QuotaExceededError when it is full;
     // JSON.parse throws SyntaxError on corrupt data. In each case browser-preview mode can only
-    // show the sample recipes, which is what happens below. Saving still fails loudly: see
+    // show the sample recipes, which is what readLocalRecipes does. Saving still fails loudly: see
     // writeLocalRecipes. Anything else is a bug and is rethrown.
     if (!(err instanceof SyntaxError || isDomException(err, 'SecurityError', 'QuotaExceededError'))) {
       throw err;
     }
   }
-  return samplesFor(userId).map((r) => ({ ...r, userId }));
+  return null;
+}
+
+function readLocalRecipes(userId: string): Recipe[] {
+  return readStoredRecipes(userId) ?? samplesFor(userId).map((r) => ({ ...r, userId }));
 }
 
 // No catch: when the browser's storage is full or blocked, storeInBrowser throws, and the caller's
@@ -178,12 +194,60 @@ export function localImportRecipes(inputs: RecipeInput[]): VersionedRecipes {
   return { recipes: created, etags: new Map() };
 }
 
-/** Applies the API's sample-restore rules to localStorage. */
+/**
+ * Applies the API's sample-restore rules to localStorage. In the demo the owner's public recipes are
+ * samples too, once they have been read.
+ */
 export function localRestoreSampleRecipes(mode: SampleRestoreMode): SampleRestoreResult & VersionedRecipes {
   const userId = currentLocalUserId();
-  const { next, restored } = restoreSamplesInList(readLocalRecipes(userId), mode, userId, new Date().toISOString());
-  writeLocalRecipes(userId, next);
+  const now = new Date().toISOString();
+  const offered = userId === DEMO_USER_ID ? (getPublicRecipes() ?? []) : [];
+  const copies = offered.filter((r) => r.inDemo).map((r) => copyOf(r, userId, now));
+  const { next, restored } = restoreSamplesInList(readLocalRecipes(userId), mode, userId, now, copies);
+  if (copies.length === 0) writeLocalRecipes(userId, next);
+  else {
+    const { given, readAt } = readCopyRecord(userId);
+    storeWithCopies(storageKeyForUser(userId), userId, next, { given: withGiven(given, restored), readAt });
+  }
   return { restoredCount: restored.length, recipes: restored, etags: new Map() };
+}
+
+/**
+ * Brings the demo's stored list up to date with the public recipes (publicCopies.ts) and returns it. It is
+ * read and written in one step, so what the visitor did while they were loading, in any tab, is in it.
+ * `readAt` is when `offered` was read: another tab may have stored what it read later, and that stays.
+ * Null, with nothing changed, outside the demo and when the list cannot be read or stored.
+ */
+export function localFollowPublicRecipes(
+  offered: readonly PublicRecipe[],
+  readAt: number,
+  scope?: FollowScope
+): Recipe[] | null {
+  const userId = currentLocalUserId();
+  if (userId !== DEMO_USER_ID) return null;
+  const recipes = readStoredRecipes(userId);
+  if (!recipes) return null;
+  const before = readCopyRecord(userId);
+  if (before.readAt > readAt) return recipes;
+  const { next, given } = followPublicRecipes({
+    recipes,
+    given: before.given,
+    offered,
+    scope,
+    userId,
+    now: new Date().toISOString(),
+  });
+  // Every change of the list is a change of what is written down too.
+  if (before.readAt === readAt && stableStringify([...given]) === stableStringify([...before.given])) return recipes;
+  try {
+    storeWithCopies(storageKeyForUser(userId), userId, next, { given, readAt });
+    return next;
+  } catch (err) {
+    // The storage is full or blocked. The visitor asked for nothing here, so they keep the list they have,
+    // and the next visit tries again. Anything else is a bug and is rethrown.
+    if (err instanceof BrowserStorageError) return null;
+    throw err;
+  }
 }
 
 /**

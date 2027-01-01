@@ -8,7 +8,9 @@ namespace RecipeVault.Infrastructure.Cosmos;
 /// (<see cref="IdempotencyKey.RecordIdPrefix"/>), the meal plan and shopping list
 /// (<see cref="UserDocumentRecord.IdPrefix"/>), the share records and lookups
 /// (<see cref="CosmosRecipeShareStore.RecordIdPrefix"/>), and the users' own pictures
-/// (<see cref="CosmosRecipePhotoStore.RecordIdPrefix"/>). The repository treats them as reserved, so no
+/// (<see cref="CosmosRecipePhotoStore.RecordIdPrefix"/>). The publications
+/// (<see cref="CosmosPublicationStore.RecordIdPrefix"/>) have a partition of their own, but no recipe
+/// route may touch one there either. The repository treats them as reserved, so no
 /// recipe route can read, change or delete one; recipe ids (server-generated GUIDs, or "seed-..."
 /// sample ids) never take any of these forms.
 /// </summary>
@@ -18,5 +20,6 @@ internal static class ReservedIds
         SamplesMarker.IsReserved(id) || id.StartsWith(IdempotencyKey.RecordIdPrefix, StringComparison.Ordinal)
         || UserDocumentRecord.IsReserved(id)
         || id.StartsWith(CosmosRecipeShareStore.RecordIdPrefix, StringComparison.Ordinal)
-        || id.StartsWith(CosmosRecipePhotoStore.RecordIdPrefix, StringComparison.Ordinal);
+        || id.StartsWith(CosmosRecipePhotoStore.RecordIdPrefix, StringComparison.Ordinal)
+        || id.StartsWith(CosmosPublicationStore.RecordIdPrefix, StringComparison.Ordinal);
 }

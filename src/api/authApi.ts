@@ -73,9 +73,10 @@ async function startUp(): Promise<StartUp> {
   if (isEntraFrontendConfigured) {
     const account = await findSignedInAccount();
     if (!account) {
-      // Before the wake-up check: the demo sends the API nothing. Looking for an account makes no
-      // network request either: it reads what MSAL stored in this tab, and MSAL only asks the browser
-      // whether Microsoft's sign-in extension is installed.
+      // Before the wake-up check: the demo does not wait for the API, and sends it nothing of the
+      // visitor's (publicRecipesStore.ts only reads from it). Looking for an account makes no network
+      // request: it reads what MSAL stored in this tab, and MSAL only asks the browser whether
+      // Microsoft's sign-in extension is installed.
       if (isDemoLink()) {
         const demo = startDemo();
         return { session: demo, storage: demo.storage };

@@ -43,6 +43,10 @@ param sharingEnabled bool = true
 @description('Shared links that were taken down: the SHA-256 hashes of their tokens, separated by commas (docs/setup.md, Take down a reported link). Every deployment sets it, so pass the live value to keep it (scripts/provision-azure.ps1 does); left out, every blocked link opens again. Never commit it to main.bicepparam.')
 param sharingBlockedLinks string = ''
 
+@secure()
+@description('User ID of the one account that may make its recipes public, for the demo and for new accounts (docs/setup.md, Public recipes). Empty: nobody may, and nothing is public. Every deployment sets it, so pass the live value to keep it (scripts/provision-azure.ps1 does). Secure so it is not shown in deployment history; never commit it to main.bicepparam.')
+param publishingOwnerUserId string = ''
+
 @description('Put a CanNotDelete lock on the Cosmos DB account, so neither it nor its database and container can be deleted until the lock is removed. See docs/setup.md for teardown.')
 param enableCosmosDeleteLock bool = true
 
@@ -303,6 +307,10 @@ resource webApp 'Microsoft.Web/sites@2024-04-01' = {
         {
           name: 'Sharing__BlockedLinks'
           value: sharingBlockedLinks
+        }
+        {
+          name: 'Publishing__OwnerUserId'
+          value: publishingOwnerUserId
         }
       ], enableMonitoring ? [
         {

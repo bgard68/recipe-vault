@@ -1,3 +1,4 @@
+using RecipeVault.Application.Publishing;
 using RecipeVault.Domain.Recipes;
 
 namespace RecipeVault.Application.Recipes;
@@ -11,7 +12,8 @@ public sealed class RecipePageService(
     IRecipeRepository repository,
     IRecipePageReader pages,
     ISampleRecipeSource samples,
-    TimeProvider clock)
+    TimeProvider clock,
+    PublicSamples? publicSamples = null)
 {
     /// <summary>Most recipes one page may ask for.</summary>
     public const int MaxLimit = 200;
@@ -49,7 +51,8 @@ public sealed class RecipePageService(
             // As the unpaged list: the first page is the first thing a new account's client asks
             // for, so the samples are added here (once per account, by the store's marker). Later
             // pages follow a first page, so they skip it.
-            await repository.SeedSamplesOnceAsync(userId, samples.StampedFor(userId, clock), cancellationToken);
+            await repository.SeedSamplesOnceAsync(
+                userId, ct => samples.StampedWithPublicAsync(publicSamples, userId, clock, ct), cancellationToken);
         }
 
         var page = await pages.ReadPageAsync(userId, query, limit, storeToken, cancellationToken);

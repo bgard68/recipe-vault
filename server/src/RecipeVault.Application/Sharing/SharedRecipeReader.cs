@@ -3,8 +3,8 @@ using RecipeVault.Application.Recipes;
 namespace RecipeVault.Application.Sharing;
 
 /// <summary>
-/// Opens a shared link: the one use case without a signed-in user. Every reason a link does not
-/// work gives the same null, so a caller cannot tell them apart.
+/// Opens a shared link, for anyone who has it: no signed-in user is needed. Every reason a link does
+/// not work gives the same null, so a caller cannot tell them apart.
 /// </summary>
 public sealed class SharedRecipeReader(IRecipeRepository recipes, IRecipeShareStore shares)
 {

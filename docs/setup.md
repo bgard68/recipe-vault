@@ -11,12 +11,13 @@ Everything goes into **one resource group**, the External ID tenant's resource i
 3. [First-time tenant admin](#first-time-tenant-admin)
 4. [After setup: deploy the app](#after-setup-deploy-the-app)
 5. [Shared links: settings and takedown](#shared-links-settings-and-takedown)
-6. [Delete a user's sign-in account](#delete-a-users-sign-in-account)
-7. [Troubleshooting](#troubleshooting)
-8. [Manual steps (what the scripts do)](#manual-steps-what-the-scripts-do)
-9. [Run the Cosmos DB tests](#run-the-cosmos-db-tests)
-10. [Cost](#cost)
-11. [Tear down](#tear-down)
+6. [Public recipes](#public-recipes)
+7. [Delete a user's sign-in account](#delete-a-users-sign-in-account)
+8. [Troubleshooting](#troubleshooting)
+9. [Manual steps (what the scripts do)](#manual-steps-what-the-scripts-do)
+10. [Run the Cosmos DB tests](#run-the-cosmos-db-tests)
+11. [Cost](#cost)
+12. [Tear down](#tear-down)
 
 ## Prerequisites
 
@@ -270,6 +271,30 @@ You need the whole link, which a report email contains unless the sender removed
 
 **What opens blocked links again:** removing their hashes from `Sharing__BlockedLinks`, a [deployment without the script](#shared-links-settings-and-takedown) that does not pass them on, and going back to an API build from before this setting existed.
 
+## Public recipes
+
+One account may [make its recipes public](ARCHITECTURE.md#public-recipes), for the demo and for new accounts. **Nobody may until you set its user ID.**
+
+1. Sign in to the site with that account, open **Account** and copy the **User ID**.
+2. Add the app setting `Publishing__OwnerUserId` with that value to the API web app: in the Azure portal **Settings > Environment variables > App settings**, or:
+   ```powershell
+   $rg = "rg-recipevaultapp"
+   $app = az webapp list --resource-group $rg --query "[0].name" --output tsv
+   az webapp config appsettings set --resource-group $rg --name $app --settings "Publishing__OwnerUserId=<user-id>" --output none
+   ```
+   This restarts the API. Do not write the ID into a file in the repository.
+3. Reload the site. The account now has **Make public** on its recipes and the **Manage demo** page.
+
+**After Remove, a browser may still show the recipe's photo for up to 24 hours,** if it had loaded it before. Recipes already given to an account stay there.
+
+**To turn it off,** clear the setting: the public recipes leave the demo and new accounts get only the built-in samples. Nothing stored is deleted, so setting the ID again brings the public recipes back.
+
+What anyone can read of them is limited per minute and per day ([the limits](ARCHITECTURE.md#failures-and-retries)).
+
+**Provisioning again keeps the setting.** `provision-azure.ps1` reads the live value and passes it on, as it does for [sharing](#shared-links-settings-and-takedown), and never prints it. If you deploy `infra/main.bicepparam` yourself, set `RV_PUBLISHING_OWNER_USER_ID` to the value first: not set or empty, the deployment turns public recipes off.
+
+*Not run against Azure.*
+
 ## Delete a user's sign-in account
 
 Signed-in users find the address in `Sharing__ReportEmail` in their account window, also while sharing is paused. Without a valid address the window says that there is none.
@@ -359,6 +384,7 @@ $env:RV_ENTRA_CLIENT_ID = "<client-id>"
 # Optional: $env:RV_SHARING_REPORT_EMAIL = "<address>" (turns sharing recipes on; not set, sharing is off, also if it is on now; never put it in main.bicepparam)
 # Optional: $env:RV_SHARING_ENABLED = "false" (keeps sharing paused; not set, a pause ends)
 # Optional: $env:RV_SHARING_BLOCKED_LINKS = "<hashes>" (keeps the links you took down closed; not set, they all open again; never put it in main.bicepparam)
+# Optional: $env:RV_PUBLISHING_OWNER_USER_ID = "<user-id>" (the account that may make recipes public; not set, public recipes are off, also if they are on now; never put it in main.bicepparam)
 
 az deployment group create `
   --resource-group rg-recipevaultapp `

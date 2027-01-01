@@ -69,22 +69,24 @@ public sealed class JsonContentTypeTests : IDisposable
     [Fact]
     public async Task Every_post_and_put_endpoint_refuses_plain_text()
     {
-        _api.Repository.Add(InMemoryRecipeRepository.Sample("local-dev-user", "r-1"));
-        var routes = _api.Services.GetRequiredService<EndpointDataSource>().Endpoints
+        // The caller may publish, or that endpoint would answer 403 before it looks at the body's type.
+        using var api = TestApi.LocalDev(("Publishing:OwnerUserId", "local-dev-user"));
+        api.Repository.Add(InMemoryRecipeRepository.Sample("local-dev-user", "r-1"));
+        var routes = api.Services.GetRequiredService<EndpointDataSource>().Endpoints
             .OfType<RouteEndpoint>()
             .SelectMany(e => e.Metadata.GetRequiredMetadata<IHttpMethodMetadata>().HttpMethods
                 .Where(m => m is "POST" or "PUT" or "PATCH")
                 .Select(m => (Method: m, Url: e.RoutePattern.RawText!.Replace("{id}", "r-1", StringComparison.Ordinal))))
             .ToList();
-        Assert.Equal(9, routes.Count);
+        Assert.Equal(10, routes.Count);
 
         foreach (var (method, url) in routes)
         {
-            var response = await _api.Client.SendAsync(Request(method, url, "{\"title\":\"T\",\"mode\":\"reset\"}", "text/plain"));
+            var response = await api.Client.SendAsync(Request(method, url, "{\"title\":\"T\",\"mode\":\"reset\"}", "text/plain"));
             Assert.True(response.StatusCode == HttpStatusCode.UnsupportedMediaType, $"{method} {url} answered {response.StatusCode}");
         }
 
-        Assert.Equal("Toast", Assert.Single(_api.Repository.All).Title);
+        Assert.Equal("Toast", Assert.Single(api.Repository.All).Title);
     }
 
     [Theory]

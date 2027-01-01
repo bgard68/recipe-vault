@@ -1,5 +1,6 @@
 using Microsoft.Net.Http.Headers;
 using RecipeVault.Application.Photos;
+using RecipeVault.Application.Publishing;
 using RecipeVault.Domain.Photos;
 using RecipeVault.WebApi.Auth;
 using RecipeVault.WebApi.Hosting;
@@ -65,10 +66,11 @@ internal static class PhotoEndpoints
             : RecipeEndpoints.ToResult(context, await photos.SaveAsync(user.UserId, id, photo, cancellationToken), StatusCodes.Status200OK);
     }
 
-    private static async Task<IResult> RemoveAsync(string id, HttpContext context, RecipePhotoService photos, CancellationToken cancellationToken)
+    /// <summary>A public copy of the picture goes too.</summary>
+    private static async Task<IResult> RemoveAsync(string id, HttpContext context, PublishedRecipeRemovalService recipes, CancellationToken cancellationToken)
     {
         var user = ClientUser.SignedIn(context.User);
-        return RecipeEndpoints.ToResult(context, await photos.RemoveAsync(user.UserId, id, cancellationToken), StatusCodes.Status200OK);
+        return RecipeEndpoints.ToResult(context, await recipes.RemovePhotoAsync(user.UserId, id, cancellationToken), StatusCodes.Status200OK);
     }
 
     private static (JpegPhoto? Photo, IResult? Refusal) Parse(ReadOnlySpan<byte> body) =>

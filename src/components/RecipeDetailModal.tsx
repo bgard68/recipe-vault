@@ -31,6 +31,8 @@ interface RecipeDetailModalProps {
   onRate: (recipe: Recipe, rating: number) => void;
   /** Left out where a recipe cannot be shared. */
   onShare?: (recipe: Recipe) => void;
+  /** Only for the site's owner. */
+  onMakePublic?: (recipe: Recipe) => void;
   /** Both get the servings chosen here, not the recipe's own. */
   onAddToShoppingList?: (recipe: Recipe, servings: number) => void;
   onPlan?: (recipe: Recipe, servings: number) => void;
@@ -58,6 +60,7 @@ export function RecipeDetailModal({
   onToggleFavorite,
   onRate,
   onShare,
+  onMakePublic,
   onAddToShoppingList,
   onPlan,
   onShowTag,
@@ -105,6 +108,7 @@ export function RecipeDetailModal({
           onDuplicate={onDuplicate}
           onToggleFavorite={onToggleFavorite}
           onShare={onShare}
+          onMakePublic={onMakePublic}
           onSend={send && (() => send({ text: recipeMessage(recipe, servings) }))}
         />
 

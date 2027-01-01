@@ -1,3 +1,4 @@
+using RecipeVault.Application.Publishing;
 using RecipeVault.Domain.Recipes;
 
 namespace RecipeVault.Application.Recipes;
@@ -6,9 +7,11 @@ namespace RecipeVault.Application.Recipes;
 /// The recipe use cases. Every operation takes the signed-in user's id and touches only that
 /// user's recipes. Each account starts with copies of the sample recipes (added on its first
 /// list); the originals in <see cref="ISampleRecipeSource"/> are never changed, so a user can
-/// restore them at any time.
+/// restore them at any time. With publishing (<paramref name="publicSamples"/>) the samples include the
+/// public recipes meant for accounts.
 /// </summary>
-public sealed class RecipeService(IRecipeRepository repository, ISampleRecipeSource samples, TimeProvider clock)
+public sealed class RecipeService(
+    IRecipeRepository repository, ISampleRecipeSource samples, TimeProvider clock, PublicSamples? publicSamples = null)
 {
     /// <summary>Entries past this many in one import are ignored, as in the original API.</summary>
     public const int MaxImportCount = 100;
@@ -39,7 +42,7 @@ public sealed class RecipeService(IRecipeRepository repository, ISampleRecipeSou
         // The list is the first thing a new account's client asks for, so the samples are added
         // here. The store's marker makes it once per account: deleting every sample does not
         // bring them back on the next list (restoring them is an explicit request).
-        await repository.SeedSamplesOnceAsync(userId, StampedSamples(userId), cancellationToken);
+        await repository.SeedSamplesOnceAsync(userId, ct => StampedSamplesAsync(userId, ct), cancellationToken);
         var recipes = await repository.ListVersionedByUserAsync(userId, cancellationToken);
         return query.Apply(recipes);
     }
@@ -57,7 +60,7 @@ public sealed class RecipeService(IRecipeRepository repository, ISampleRecipeSou
         SampleRestoreMode mode,
         CancellationToken cancellationToken)
     {
-        IReadOnlyList<Recipe> toRestore = StampedSamples(userId);
+        var toRestore = await StampedSamplesAsync(userId, cancellationToken);
 
         // Which samples the user still has: one read of the sample ids, not of every recipe.
         var current = await repository.GetManyAsync(userId, toRestore.Select(r => r.Id).ToList(), cancellationToken);
@@ -78,7 +81,8 @@ public sealed class RecipeService(IRecipeRepository repository, ISampleRecipeSou
     }
 
     /// <summary>The user's copies of the samples, dated now so they read as new in the list.</summary>
-    private List<Recipe> StampedSamples(string userId) => samples.StampedFor(userId, clock);
+    private Task<IReadOnlyList<Recipe>> StampedSamplesAsync(string userId, CancellationToken cancellationToken) =>
+        samples.StampedWithPublicAsync(publicSamples, userId, clock, cancellationToken);
 
     /// <summary>The recipe with its current version (the HTTP ETag); null when the user has none with that id.</summary>
     public Task<VersionedRecipe?> GetVersionedAsync(string userId, string id, CancellationToken cancellationToken) =>
