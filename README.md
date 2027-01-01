@@ -35,11 +35,16 @@ keeps its recipes only in your browser.
 - Share one recipe by a link that works without an account, and turn the link off again, or all your
   links at once with Stop All Sharing in Account. Sharing is off until the site's owner [sets an address for reports](docs/setup.md#shared-links-settings-and-takedown).
 - Try it without an account: the demo keeps recipes only in your browser.
-- For the site's owner only: put recipes in the demo, or give them to new accounts, from the app. Off until
-  the owner's account [is set](docs/setup.md#public-recipes).
+- For the site's owner only, and off until the owner's account [is set](docs/setup.md#public-recipes):
+  - **Manage demo** lists all recipes, each with one switch that puts it in the demo or takes it out, also those that
+    come with the app. The owner's recipes can also be given to new accounts.
+  - Use your own version of a recipe in place of the one that comes with the app.
+  - **Save and Update Demo** saves an edit and shows it in the demo with one press. Your own notes and photo are
+    shown to others only after you tick them.
 - Import and export recipes as JSON. An import asks first when the list already has some of the file's
   recipes. Every account starts with sample recipes, which can be restored or reset.
 - Refresh the list to see what another tab or device has added, changed or deleted.
+- Undo a delete, or with an account put a recipe back from **Recently deleted** for 30 days.
 - Delete your recipes, meal plan, shopping list or all three at once from Account, after typing
   `DELETE` to confirm.
 - Ask by private email, from Account, to have your sign-in account deleted, or about privacy. The email
@@ -174,8 +179,8 @@ recipe-vault/
 
 ## Testing
 
-Eleven suites: API unit tests, API tests over HTTP, Cosmos DB emulator tests, web tests,
-Playwright end-to-end tests and six for the CI scripts. Architecture tests enforce the server's layers, the web app's layers, no silent
+Twelve suites: API unit tests, API tests over HTTP, Cosmos DB emulator tests, web tests,
+Playwright end-to-end tests, six for the CI scripts and one for the setup scripts. Architecture tests enforce the server's layers, the web app's layers, no silent
 `catch`, and no HTML-injection sinks. Counts, commands and CI gates:
 [docs/TESTING.md](docs/TESTING.md).
 

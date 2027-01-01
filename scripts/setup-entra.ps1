@@ -100,27 +100,6 @@ $RepoRoot = Split-Path -Parent $PSScriptRoot
 
 . (Join-Path $PSScriptRoot 'common.ps1')
 
-function Invoke-Graph {
-    <# A Graph v1.0 call with a JSON body. Errors are not caught: a failed call stops the script. #>
-    param(
-        [Parameter(Mandatory)][ValidateSet('GET', 'POST', 'PATCH')][string]$Method,
-        [Parameter(Mandatory)][string]$Path,
-        [object]$Body
-    )
-    $request = @{ Method = $Method; Uri = "https://graph.microsoft.com/v1.0/$Path"; OutputType = 'PSObject' }
-    if ($null -ne $Body) {
-        $request.Body = $Body | ConvertTo-Json -Depth 20 -Compress
-        $request.ContentType = 'application/json'
-    }
-    Invoke-MgGraphRequest @request
-}
-
-function ConvertTo-ODataLiteral {
-    <# Quotes a value for an OData $filter: a single quote is doubled. #>
-    param([Parameter(Mandatory)][string]$Value)
-    "'" + $Value.Replace("'", "''") + "'"
-}
-
 # ------------------------------------------------------------------ sign in
 Write-Step 'Sign in to the external tenant'
 $scopes = @(
@@ -363,4 +342,4 @@ if ($IncludeLocalhostRedirect) {
     Write-Info 'this script with -IncludeLocalhostRedirect; it is added to the same app registration the live site uses.'
 }
 Write-Info 'Azure: sign back in to your subscription (az login), then run ./scripts/provision-azure.ps1'
-Write-Info 'After the first deploy: re-run this script with -RedirectUri <the Static Web App URL>.'
+Write-Info 'That script ends with the exact command that adds the site as a redirect. setup-all.ps1 does all of it.'

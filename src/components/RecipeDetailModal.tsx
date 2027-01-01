@@ -4,6 +4,7 @@ import { useBackStep } from '../hooks/useBackStep';
 import { useDialogEscape } from '../hooks/useDialogEscape';
 import { useDialogFocus } from '../hooks/useDialogFocus';
 import { useChosenServings } from '../hooks/useCookingMemory';
+import type { DemoSwitchAction } from '../hooks/useRecipeInDemo';
 import { useScreenOn } from '../hooks/useScreenOn';
 import type { Recipe } from '../types/recipe';
 import type { CookingMemory } from '../utils/cookingMemory';
@@ -27,12 +28,14 @@ interface RecipeDetailModalProps {
   onDuplicate: (recipe: Recipe) => void;
   /** Resolves once the delete has finished, successfully or not (the caller reports errors). */
   onDelete: (recipe: Recipe) => Promise<void>;
+  /** See RecipeDetailFooter. */
+  deleteNote: string;
   onToggleFavorite: (recipe: Recipe) => void;
   onRate: (recipe: Recipe, rating: number) => void;
   /** Left out where a recipe cannot be shared. */
   onShare?: (recipe: Recipe) => void;
   /** Only for the site's owner. */
-  onMakePublic?: (recipe: Recipe) => void;
+  demo?: DemoSwitchAction;
   /** Both get the servings chosen here, not the recipe's own. */
   onAddToShoppingList?: (recipe: Recipe, servings: number) => void;
   onPlan?: (recipe: Recipe, servings: number) => void;
@@ -57,10 +60,11 @@ export function RecipeDetailModal({
   onEdit,
   onDuplicate,
   onDelete,
+  deleteNote,
   onToggleFavorite,
   onRate,
   onShare,
-  onMakePublic,
+  demo,
   onAddToShoppingList,
   onPlan,
   onShowTag,
@@ -108,7 +112,7 @@ export function RecipeDetailModal({
           onDuplicate={onDuplicate}
           onToggleFavorite={onToggleFavorite}
           onShare={onShare}
-          onMakePublic={onMakePublic}
+          demo={demo}
           onSend={send && (() => send({ text: recipeMessage(recipe, servings) }))}
         />
 
@@ -144,7 +148,13 @@ export function RecipeDetailModal({
           </div>
         </div>
 
-        <RecipeDetailFooter recipe={recipe} editDisabled={editDisabled} onEdit={onEdit} onDelete={handleDelete} />
+        <RecipeDetailFooter
+          recipe={recipe}
+          editDisabled={editDisabled}
+          onEdit={onEdit}
+          onDelete={handleDelete}
+          deleteNote={deleteNote}
+        />
       </div>
     </div>
   );

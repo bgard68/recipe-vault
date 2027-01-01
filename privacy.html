@@ -15,7 +15,7 @@
 
     <main>
       <h1>Privacy</h1>
-      <p class="effective">Effective 31 December 2026</p>
+      <p class="effective">Effective 1 January 2027</p>
 
       <p>
         RecipeVault is a free hobby project for keeping your own recipes. It has no ads, no
@@ -50,9 +50,9 @@
         </li>
         <li>
           <strong>Small housekeeping records.</strong> One notes when the sample recipes were added
-          to your account, so they are not added again. Others stop a repeated save or import from
+          to your account, so they are not added again. Others stop a repeated save, import or restore from
           adding recipes twice. They hold scrambled codes (hashes) and recipe IDs, not the
-          recipe text, and expire after 24 hours.
+          recipe text, and expire after 24 hours. The one for a restore holds only recipe IDs.
         </li>
         <li>
           <strong>Your IP address.</strong> Your browser sends it with every request. The recipe
@@ -208,7 +208,11 @@
           Resetting the sample recipes to the original also removes your changes to them and the photos
           you added to them. When the meal plan
           is full, the app removes its oldest entries from more than 8 weeks ago to make room, and
-          says so.
+          says so. With an account, a recipe you delete stays under “Recently deleted” for 30 days, with its
+          photo, unless you put it back, delete it there or there are too many; then the oldest go first.
+          The demo has no “Recently deleted”, only “Undo”. For that, the page remembers the last recipe you
+          deleted and its photo until you put it back, delete another one, leave the demo or close the
+          page.
         </li>
         <li>
           Sharing records are deleted when you turn sharing off, for one recipe or for all of them,
@@ -223,6 +227,7 @@
           <strong>Deleted data stays in backups for up to 7 days.</strong> The database is backed
           up continuously so it can be put back to any moment in the last 7 days. If a backup has to be
           restored to repair data, that temporary copy can last until the repair is finished.
+          For a recipe, this counts from when it leaves “Recently deleted”.
         </li>
         <li>
           Your sign-in account stays until it is deleted, which is a separate step (see below).
@@ -243,15 +248,16 @@
           shopping list.
         </li>
         <li>
-          <strong>Delete one recipe:</strong> open it and delete it. Its photo is deleted and its shared
-          link stops too. Your
+          <strong>Delete one recipe:</strong> open it and delete it. Its shared link stops at once. With an
+          account, you can put the recipe back for 30 days, or delete it forever, under “Recently deleted”
+          (on a phone, in the “More” menu). In the demo you can only press “Undo” after you delete it. Your
           meal plan and shopping list keep its title where you used it, until you remove those entries.
         </li>
         <li>
           <strong>Delete your data:</strong> choose “Account” (on a phone, in the “More” menu), then “Delete My Data…”.
           Tick your recipes, meal plan, shopping list, or everything, and type
-          <strong>DELETE</strong>. Deleting the recipes also removes their photos, their shared links and the 24-hour
-          records. If you keep the meal plan or shopping list, it still shows the names of the deleted
+          <strong>DELETE</strong>. Deleting the recipes also removes their photos, their shared links, the 24-hour
+          records and everything under “Recently deleted”. If you keep the meal plan or shopping list, it still shows the names of the deleted
           recipes. This cannot be undone, so export first if you may want your recipes back.
         </li>
         <li>

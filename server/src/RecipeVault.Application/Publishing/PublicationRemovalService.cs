@@ -8,22 +8,45 @@ namespace RecipeVault.Application.Publishing;
 /// recipe with the same id (every account has the same sample ids) changes nothing. Doing it twice is
 /// the same as doing it once.
 /// </summary>
-public sealed class PublicationRemovalService(IPublicationStore store, IRecipeRepository recipes, PublicRecipeCache cache)
+public sealed class PublicationRemovalService(
+    IPublicationStore store, IRecipeRepository recipes, PublicRecipeCache cache, IBuiltInLinkStore links)
 {
     /// <summary>Each lost attempt means another request changed the publication, so a few are plenty.</summary>
     private const int MaxAttempts = 5;
+
+    private readonly BuiltInLinkDocument _links = new(links, cache);
 
     /// <summary>The recipe is not public any more, also when it was not before.</summary>
     public Task RemoveAsync(string ownerId, string recipeId, CancellationToken cancellationToken) =>
         ChangeAsync(ownerId, recipeId, stored => store.TryDeleteAsync(stored, cancellationToken), cancellationToken);
 
-    /// <summary>None of the user's recipes is public any more. One at a time: a failure leaves the rest for the same call again.</summary>
+    /// <summary>The recipe is not in the demo any more. New accounts go on getting it if they did.</summary>
+    public Task RemoveFromDemoAsync(string ownerId, string recipeId, CancellationToken cancellationToken) =>
+        ChangeAsync(
+            ownerId,
+            recipeId,
+            async stored => stored.Publication switch
+            {
+                { ForNewAccounts: false } => await store.TryDeleteAsync(stored, cancellationToken),
+                { InDemo: false } => true,
+                _ => await PublicationPlaces.TryChangeAsync(
+                    store, stored, inDemo: false, forNewAccounts: true, cancellationToken) is not null,
+            },
+            cancellationToken);
+
+    /// <summary>
+    /// None of the user's recipes is public any more, and nothing is known of which of them stood for the
+    /// app's or what was turned off. One at a time: a failure leaves the rest for the same call again. The
+    /// links go last, because one of them may be all that keeps a recipe out of the demo.
+    /// </summary>
     public async Task RemoveAllAsync(string ownerId, CancellationToken cancellationToken)
     {
         foreach (var publication in await ListAsync(ownerId, cancellationToken))
         {
             await RemoveAsync(ownerId, publication.RecipeId, cancellationToken);
         }
+
+        await _links.RemoveAsync(ownerId, cancellationToken);
     }
 
     /// <summary>The recipe stays public, without its picture.</summary>

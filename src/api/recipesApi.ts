@@ -1,6 +1,7 @@
 // The recipe API the hooks call. Each operation goes to the API over HTTP (recipesHttp.ts) or,
 // in browser-preview mode, to this browser's localStorage (recipesLocal.ts); this module only
 // picks one by storage mode, so the hooks see one interface either way.
+import type { DeletedRecipe, RestoredRecipe } from '../types/deletedRecipe';
 import type { Recipe, RecipeInput, StorageMode } from '../types/recipe';
 import type { DataPart } from '../utils/deleteParts';
 import type { DeleteAllResult, LoadResult, VersionedRecipe, VersionedRecipes } from './recipeResults';
@@ -14,6 +15,8 @@ import {
   httpRestoreSampleRecipes,
   httpUpdateRecipe,
 } from './recipesHttp';
+import { deleteLocalForUndo, forgetLocalUndo, undoLocalDelete } from './deletedLocal';
+import { httpRestoreDeletedRecipe } from './deletedRecipesApi';
 import { clearOutLocalPhotos } from './photosLocal';
 import { getCurrentSession } from './authSessionStore';
 import { dropKeptPhotos, forgetKeptPhotos, keepOnlyPhotosOf, removeLocalPhotos } from './photoStore';
@@ -21,7 +24,6 @@ import {
   currentLocalUserId,
   localCreateRecipe,
   localDeleteAllMyData,
-  localDeleteRecipe,
   localGetRecipe,
   localImportRecipes,
   localLoadRecipes,
@@ -97,18 +99,26 @@ export async function updateRecipe(
 
 /**
  * Deletes a recipe. ifMatch works as for updateRecipe (a 412 carrying the current version). A
- * 404 ApiError means another tab or device already deleted it: this call deleted nothing.
+ * 404 ApiError means another tab or device already deleted it: this call deleted nothing. Returns
+ * what restoreDeletedRecipe needs, or undefined when this delete cannot be undone from here.
  */
-export async function deleteRecipe(id: string, mode: StorageMode, ifMatch?: string): Promise<void> {
-  if (mode !== 'browser-local') {
-    await httpDeleteRecipe(id, ifMatch);
-    await dropPhotosOf([id]);
-    return;
-  }
-  const userId = currentLocalUserId();
-  localDeleteRecipe(id);
-  // Its picture is stored apart from it here.
-  await clearOutLocalPhotos({ userId, recipeIds: [id] });
+export async function deleteRecipe(
+  id: string,
+  mode: StorageMode,
+  ifMatch?: string
+): Promise<DeletedRecipe | undefined> {
+  if (mode === 'browser-local') return await deleteLocalForUndo(id);
+  const deleted = await httpDeleteRecipe(id, ifMatch);
+  await dropPhotosOf([id]);
+  return deleted;
+}
+
+/**
+ * Puts a deleted recipe back (see httpRestoreDeletedRecipe). Browser-preview mode can do so for the
+ * last one deleted in this tab only, and sends nothing.
+ */
+export async function restoreDeletedRecipe(deleted: DeletedRecipe, mode: StorageMode): Promise<RestoredRecipe> {
+  return mode === 'browser-local' ? await undoLocalDelete(deleted) : await httpRestoreDeletedRecipe(deleted);
 }
 
 /**
@@ -157,7 +167,9 @@ export async function deleteAllMyData(storage: StorageMode, parts: readonly Data
     // First, and not logged and passed over as elsewhere: the user must not be told that everything is
     // deleted while the pictures are still here.
     if (parts.includes('recipes')) await removeLocalPhotos({ userId: currentLocalUserId() });
-    return localDeleteAllMyData(parts);
+    const deleted = localDeleteAllMyData(parts);
+    if (parts.includes('recipes')) forgetLocalUndo();
+    return deleted;
   }
   const result = await httpDeleteAllMyData(parts);
   // The copies on this device too.

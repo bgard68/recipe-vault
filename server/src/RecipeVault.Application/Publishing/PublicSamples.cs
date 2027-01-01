@@ -14,7 +14,16 @@ public sealed class PublicSamples(PublicRecipeCache cache, PublishingOwner owner
     /// public one by its id. A store that cannot be read is the caller's to report; giving out the
     /// samples without these would leave them out for good.
     /// </summary>
-    public async Task<IReadOnlyList<Recipe>> ForUserAsync(string userId, CancellationToken cancellationToken)
+    public Task<IReadOnlyList<Recipe>> ForUserAsync(string userId, CancellationToken cancellationToken) =>
+        ForUserAsync(userId, starterIds: [], cancellationToken);
+
+    /// <summary>
+    /// As above. The copy of a recipe that stands for one of the samples in <paramref name="starterIds"/>
+    /// gets that sample's id, to be given instead of it: one recipe and never two. Also while the owner has
+    /// it turned off, which is only about the demo.
+    /// </summary>
+    public async Task<IReadOnlyList<Recipe>> ForUserAsync(
+        string userId, IReadOnlyCollection<string> starterIds, CancellationToken cancellationToken)
     {
         if (owner.IsOwner(userId))
         {
@@ -22,14 +31,18 @@ public sealed class PublicSamples(PublicRecipeCache cache, PublishingOwner owner
         }
 
         var snapshot = await cache.GetAsync(cancellationToken);
-        return snapshot.Publications.Where(p => p.ForNewAccounts).Select(p => CopyFor(userId, p)).ToList();
+        return snapshot.Publications
+            .Where(p => p.ForNewAccounts)
+            .Select(p => CopyFor(
+                userId, snapshot.BuiltInIdOf(p) is { } builtInId && starterIds.Contains(builtInId) ? builtInId : p.PublicId, p))
+            .ToList();
     }
 
-    private static Recipe CopyFor(string userId, Publication publication)
+    private static Recipe CopyFor(string userId, string id, Publication publication)
     {
         var content = publication.Content;
         return new Recipe(
-            publication.PublicId,
+            id,
             userId,
             content.Title,
             content.Description,

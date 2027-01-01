@@ -4,7 +4,7 @@ import './support/dom.mjs';
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
 import { cleanup, fireEvent, render } from '@testing-library/react';
-import { createElement as h, useRef } from 'react';
+import { createElement as h, useLayoutEffect, useRef } from 'react';
 import { useDialogFocus } from '../src/hooks/useDialogFocus.ts';
 
 // happy-dom does no layout, so every element reports no client rects and would count as
@@ -49,6 +49,23 @@ test('focus moves into the panel on open and returns to the opener on close', ()
   assert.equal(document.activeElement, getByTestId('a'));
   unmount();
   assert.equal(document.activeElement, opener);
+});
+
+test('a dialog that nothing focused had opened leaves the focus where the user has put it by the time it closes', () => {
+  const next = withOpener();
+  next.blur();
+  // The effects' cleanup runs after the dialog has gone from the page; a layout effect is between the two.
+  function Page({ open }) {
+    useLayoutEffect(() => {
+      if (!open) next.focus();
+    }, [open]);
+    return open ? h(Dialog, { name: 'a' }) : null;
+  }
+  assert.ok(document.activeElement === document.body);
+  const { rerender, getByTestId } = render(h(Page, { open: true }));
+  assert.ok(document.activeElement === getByTestId('a'));
+  rerender(h(Page, { open: false }));
+  assert.ok(document.activeElement === next, `the focus is on ${document.activeElement.localName}`);
 });
 
 test('Tab from the last control wraps to the first, Shift+Tab from the first to the last', () => {

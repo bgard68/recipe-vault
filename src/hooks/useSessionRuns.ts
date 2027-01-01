@@ -30,9 +30,12 @@ export function useSessionRuns(captureSession: () => () => boolean) {
     publish();
   });
 
+  /** Whether this session is running it, also before the next render. */
+  const isRunning = (key: string): boolean => runs.current.get(key)?.isCurrent() === true;
+
   /** Starts the action, or returns null when this session is already running it. */
   const begin = (key: string): SessionRun | null => {
-    if (runs.current.get(key)?.isCurrent()) return null;
+    if (isRunning(key)) return null;
     const run = { key, isCurrent: captureSession() };
     runs.current.set(key, run);
     publish();
@@ -46,5 +49,5 @@ export function useSessionRuns(captureSession: () => () => boolean) {
     publish();
   };
 
-  return { active, begin, end };
+  return { active, isRunning, begin, end };
 }

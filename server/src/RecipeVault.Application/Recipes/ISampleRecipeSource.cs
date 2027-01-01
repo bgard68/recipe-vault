@@ -26,7 +26,8 @@ public static class SampleRecipeStamping
 
     /// <summary>
     /// <see cref="StampedFor"/> and the public recipes that accounts are given
-    /// (<paramref name="publicSamples"/>; null where there is no publishing).
+    /// (<paramref name="publicSamples"/>; null where there is no publishing). One that stands for a sample
+    /// has its id and takes its place.
     /// </summary>
     public static async Task<IReadOnlyList<Recipe>> StampedWithPublicAsync(
         this ISampleRecipeSource samples, PublicSamples? publicSamples, string userId, TimeProvider clock, CancellationToken cancellationToken)
@@ -35,8 +36,19 @@ public static class SampleRecipeStamping
         if (publicSamples is not null)
         {
             var now = IsoTimestamp.Format(clock.GetUtcNow());
-            recipes.AddRange((await publicSamples.ForUserAsync(userId, cancellationToken))
-                .Select(r => r with { CreatedAt = now, UpdatedAt = now }));
+            foreach (var given in await publicSamples.ForUserAsync(userId, recipes.Select(r => r.Id).ToList(), cancellationToken))
+            {
+                var recipe = given with { CreatedAt = now, UpdatedAt = now };
+                var place = recipes.FindIndex(r => r.Id == recipe.Id);
+                if (place < 0)
+                {
+                    recipes.Add(recipe);
+                }
+                else
+                {
+                    recipes[place] = recipe;
+                }
+            }
         }
 
         return recipes;

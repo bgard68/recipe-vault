@@ -45,10 +45,16 @@ export function markSamplesGiven(userId: string): void {
 /**
  * The list with those samples added, as new recipes. A list without any sample stays as it is: its user
  * deleted them all. A sample that is in it already, as after "Add back missing samples", is not added
- * again.
+ * again. `wantsSamples`: none is left because the site's owner took them, and not because its user did.
  */
-export function withSamples(samples: Recipe[], recipes: Recipe[], userId: string, now: string): Recipe[] {
+export function withSamples(
+  samples: Recipe[],
+  recipes: Recipe[],
+  userId: string,
+  now: string,
+  wantsSamples = false
+): Recipe[] {
   const present = new Set(recipes.map((r) => canonicalSampleId(r.id)));
-  if (!samplesFor(userId).some((s) => present.has(s.id))) return recipes;
+  if (!wantsSamples && !samplesFor(userId).some((s) => present.has(s.id))) return recipes;
   return [...samples.filter((s) => !present.has(s.id)).map((s) => sampleFor(s, userId, now)), ...recipes];
 }

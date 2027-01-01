@@ -84,7 +84,24 @@ public sealed class PublicationEndpointTests
         Assert.Equal(HttpStatusCode.Unauthorized, (await site.Get("/api/publications", userId)).StatusCode);
     }
 
+    /// <summary>The same as the test below, which is set aside, with the limit as it is now.</summary>
     [Fact]
+    public async Task What_publishing_answers_is_also_what_the_list_shows()
+    {
+        using var site = new PublishingApi();
+
+        var published = await site.Publish();
+
+        Assert.Equal(
+            ["recipeId", "publicId", "title", "inDemo", "forNewAccounts", "includesNotes", "photo", "publishedAt", "changed", "notesChanged", "photoChanged"],
+            Names(published));
+        Assert.Equal(JsonValueKind.Null, published.GetProperty("photo").ValueKind);
+        var list = await (await site.Get("/api/publications", Owner)).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(50, list.GetProperty("limit").GetInt32());
+        Assert.Equal(published.GetRawText(), Assert.Single(list.GetProperty("publications").EnumerateArray()).GetRawText());
+    }
+
+    [Fact(Skip = "Set aside by the owner on 2027-01-01 until the move to PostgreSQL is done: the limit is 50 now, not 20.")]
     public async Task Publishing_answers_with_the_publication_and_the_list_shows_the_same()
     {
         using var site = new PublishingApi();

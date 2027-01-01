@@ -38,8 +38,8 @@ name: CI
 on:
   # Not for changes that nothing here builds, tests or deploys: docs, the licence, .gitignore,
   # the Bicep templates and their linter config (bicep-lint.yml checks those), the PowerShell
-  # setup scripts, local-only config, and the workflows that are not part of this pipeline
-  # (CodeQL scans those). The .sh script, the .py rules and their tests,
+  # setup scripts (setup-scripts.yml tests those), local-only config, and the workflows that are
+  # not part of this pipeline (CodeQL scans those). The .sh script, the .py rules and their tests,
   # infra/cosmos-indexing-policy.json, the two deploy workflows and this file are not skipped:
   # the cosmos and changes jobs run the scripts, the unit and emulator tests read the indexing
   # policy, and this file calls the deploy workflows. A push that touches any other file still
@@ -66,6 +66,7 @@ on:
       - '.github/workflows/keep-warm.yml'
       - '.github/workflows/nuget-audit.yml'
       - '.github/workflows/secret-scan.yml'
+      - '.github/workflows/setup-scripts.yml'
   pull_request:
     branches: [main]
     paths-ignore:
@@ -88,6 +89,7 @@ on:
       - '.github/workflows/keep-warm.yml'
       - '.github/workflows/nuget-audit.yml'
       - '.github/workflows/secret-scan.yml'
+      - '.github/workflows/setup-scripts.yml'
   # Manual run: every check, then (from main) the chosen deploy. 'none' only runs the checks.
   workflow_dispatch:
     inputs:
@@ -237,13 +239,21 @@ jobs:
       - name: Test
         run: dotnet test server/RecipeVault.slnx --no-build -c Release
 
+      # Only built, not run: see the cosmos job.
+      - name: Build the Cosmos DB tests
+        run: dotnet build server/tests/RecipeVault.CosmosTests -c Release -warnaserror
+
       # What the weekly nuget-audit.yml uses to decide pass or fail. Tested here because that
       # workflow does not run on a push or pull request.
       - name: Test the NuGet audit's rule
         run: python3 -I scripts/test_nuget_vulnerabilities.py
 
+  # Set aside by the owner on 2027-01-01, because the app is moving to PostgreSQL. Nothing of it is removed:
+  # the repository variable RUN_COSMOS_TESTS with the value `true` makes these tests run and gate the API
+  # deploy again. Until then the api job still builds them, so that they keep compiling.
   cosmos:
     name: API Cosmos DB tests (emulator, ${{ matrix.suite.name }})
+    if: vars.RUN_COSMOS_TESTS == 'true'
     # Gates the API deploy only (the website does not use this code). A web-only change deploys
     # even when this fails, but only once this has finished: deploy-web waits for deploy-api,
     # which waits for this.
@@ -390,11 +400,16 @@ jobs:
     timeout-minutes: 5
     permissions: {}
     steps:
-      - name: Every blocking batch passed
+      - name: Every blocking batch passed, or the tests are set aside
         env:
           RESULT: ${{ needs.cosmos.result }}
+          RUN_COSMOS_TESTS: ${{ vars.RUN_COSMOS_TESTS }}
         run: |
           echo "Cosmos DB batches: $RESULT"
+          if [ "$RUN_COSMOS_TESTS" != true ] && [ "$RESULT" = skipped ]; then
+            echo "::warning::The Cosmos DB tests are set aside and did not run (see the cosmos job)"
+            exit 0
+          fi
           test "$RESULT" = success || { echo "::error::A blocking Cosmos DB batch did not pass; see its own job"; exit 1; }
 
   # What this run deploys: nothing on a pull request or off main; the manual choice on a manual
@@ -481,7 +496,17 @@ jobs:
   deploy-api:
     name: Deploy API
     needs: [changes, frontend, api, e2e, cosmos]
-    if: needs.changes.outputs.api == 'true'
+    # While the Cosmos DB tests are set aside, their job is skipped, and a skipped job would skip this one
+    # too. So each required result is spelled out, as for deploy-web; a skip counts only while they are.
+    if: >-
+      ${{ !cancelled()
+      && needs.changes.outputs.api == 'true'
+      && needs.changes.result == 'success'
+      && needs.frontend.result == 'success'
+      && needs.api.result == 'success'
+      && needs.e2e.result == 'success'
+      && (needs.cosmos.result == 'success'
+      || (needs.cosmos.result == 'skipped' && vars.RUN_COSMOS_TESTS != 'true')) }}
     # id-token: the deploy signs in to Azure with OIDC (no stored credential). actions:read:
     # its stale-deploy guard lists this workflow's successful runs (read only).
     permissions:

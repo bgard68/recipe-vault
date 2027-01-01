@@ -1,0 +1,31 @@
+/* The form's bottom bar for a recipe that is in the demo (RecipeFormFooter.tsx). Any other recipe has the
+   plain .modal-footer of styles.css. */
+.demo-form-note {
+  margin: 0 auto 0 0;
+  font-size: 0.9rem;
+  font-weight: 500;
+}
+
+/* As styles.css: a phone, or a page at 200%. The one that also updates the demo is first to the eye, while
+   Enter and the Tab key go by the page's own order. */
+@media (max-width: 720px) {
+  .demo-form-footer {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .demo-form-footer .btn {
+    justify-content: center;
+    width: 100%;
+    order: 2;
+  }
+
+  .demo-form-footer .demo-form-update {
+    order: 1;
+  }
+
+  .demo-form-footer .btn-ghost {
+    order: 3;
+  }
+}

@@ -1,35 +1,34 @@
 import { useState } from 'react';
 import { AccountDialogs } from './components/AccountDialogs';
+import { ActionBar } from './components/ActionBar';
 import { AppFooter } from './components/AppFooter';
 import { AppHeader } from './components/AppHeader';
 import { AuthScreen } from './components/AuthScreen';
-import { BackupPhotosDialog } from './components/BackupPhotosDialog';
-import { DeleteAllDataDialog } from './components/DeleteAllDataDialog';
-import { ImportRepeatsDialog } from './components/ImportRepeatsDialog';
+import { DataDialogs } from './components/DataDialogs';
+import { DemoQuestion } from './components/DemoQuestion';
 import { KitchenDialogs } from './components/KitchenDialogs';
-import { MakePublicDialog } from './components/MakePublicDialog';
 import { ManageDemoView } from './components/ManageDemoView';
 import { MealPlanView } from './components/MealPlanView';
+import { RecentlyDeletedDialog } from './components/RecentlyDeletedDialog';
 import { RecipeDetailModal } from './components/RecipeDetailModal';
-import { RecipeFormModal } from './components/RecipeFormModal';
-import { RecipeGrid } from './components/RecipeGrid';
-import { RecipeToolbar } from './components/RecipeToolbar';
+import { RecipeFormDialogs } from './components/RecipeFormDialogs';
+import { RecipesView } from './components/RecipesView';
 import { RenewSignInDialog } from './components/RenewSignInDialog';
-import { RestoreSamplesDialog } from './components/RestoreSamplesModal';
-import { SaveConflictDialog } from './components/SaveConflictDialog';
 import { SessionCheck } from './components/SessionCheck';
 import { ShoppingListView } from './components/ShoppingListView';
 import { useAppView } from './hooks/useAppView';
 import { useCookingMemory } from './hooks/useCookingMemory';
 import { useDeleteAllData } from './hooks/useDeleteAllData';
+import { useDeletedRecipes } from './hooks/useDeletedRecipes';
 import { useImportExport } from './hooks/useImportExport';
 import { useImportRepeats } from './hooks/useImportRepeats';
 import { useKitchen } from './hooks/useKitchen';
 import { useManageDemo } from './hooks/useManageDemo';
 import { useMissingRecipes } from './hooks/useMissingRecipes';
 import { usePublicRecipes } from './hooks/usePublicRecipes';
-import { toolbarFilters, useRecipeFilters } from './hooks/useRecipeFilters';
+import { useRecipeFilters } from './hooks/useRecipeFilters';
 import { useRecipeForm } from './hooks/useRecipeForm';
+import { useRecipeInDemo } from './hooks/useRecipeInDemo';
 import { useRecipeMutations } from './hooks/useRecipeMutations';
 import { useRecipes } from './hooks/useRecipes';
 import { useRefreshRecipes } from './hooks/useRefreshRecipes';
@@ -74,22 +73,33 @@ export function App() {
   // list with it. Older content with that version would let an edit overwrite another device's change.
   const selectedRecipe = openedRecipe && (recipes.find(({ id }) => id === openedRecipe.id) ?? openedRecipe);
 
-  usePublicRecipes({ ...auth, recipes, setRecipes, openRecipeId: (editingRecipe ?? selectedRecipe)?.id });
+  const openRecipeId = (editingRecipe ?? selectedRecipe)?.id;
+  usePublicRecipes({ ...auth, recipes, setRecipes, openRecipeId });
   const recipeContext = { storageMode, captureSession, notify: showToast, setRecipes, setSelectedRecipe, versions };
   const changes = () => mutations.changes;
-  const manageDemo = useManageDemo({ ...recipeList, session, view, recipeContext, changes });
+  const recipeOpen = openRecipeId !== undefined;
+  const manageDemo = useManageDemo({ ...recipeList, session, view, recipeContext, changes, recipeOpen });
 
   const showCreated = useViewBehindWindow({
     view,
     windowOpen:
-      selectedRecipe !== null || showForm || kitchen.dialog !== null || manageDemo.window.recipe !== null,
+      selectedRecipe !== null || showForm || kitchen.dialog !== null || manageDemo.demo.question.recipe !== null,
     recipeCount: recipes.length,
     mainRef,
     resetView,
     showRecipe: filters.showRecipe,
   });
 
-  const mutations = useRecipeMutations({ ...recipeContext, recipes, selectedRecipe, onCreated: showCreated });
+  const deleted = useDeletedRecipes({ ...recipeList, storageMode, toast, notify: showToast, mainRef });
+  const recipeInDemo = useRecipeInDemo({ manageDemo, bar: deleted.bar, captureSession, notify: showToast });
+  const mutations = useRecipeMutations({
+    ...recipeContext,
+    notify: deleted.notifyOfMutation,
+    recipes,
+    selectedRecipe,
+    onCreated: showCreated,
+    onDeleted: (recipe) => deleted.offerUndo(recipe, mutations.handleRestore),
+  });
   const refresh = useRefreshRecipes({ ...recipeContext, ...recipeList, selectedRecipe, changes: mutations.changes });
   const restore = useRestoreSamples(recipeContext);
   const importRepeats = useImportRepeats();
@@ -118,6 +128,7 @@ export function App() {
     documents: { mealPlan: kitchen.mealPlan, shoppingList: kitchen.shoppingList },
     onDeleted: () => {
       cancelLoad();
+      deleted.bar.clear();
       mutations.forgetSubmissions();
       importExport.forgetSubmissions();
       manageDemo.adding.forgetSubmissions();
@@ -137,6 +148,7 @@ export function App() {
     closeForm();
     mutations.dismissConflict();
     setShowSecurity(false);
+    deleted.reset();
     restore.closeRestoreSamples();
     deleteAll.closeDeleteAll();
     clearRecipes();
@@ -188,6 +200,7 @@ export function App() {
         fileInputRef={importExport.fileInputRef}
         onExport={importExport.handleExport}
         onImportFile={(e) => void importExport.handleImportFile(e)}
+        onRecentlyDeleted={deleted.openWindow}
         onRestoreSamples={() => restore.setShowRestoreSamples(true)}
         onToggleTheme={toggleTheme}
         onAccount={() => setShowSecurity(true)}
@@ -199,29 +212,20 @@ export function App() {
       />
 
       <main className="main-content no-print" ref={mainRef} tabIndex={-1} aria-label={viewName}>
+        <ActionBar bar={deleted.bar} />
         {view === 'recipes' && (
-          <>
-            <RecipeToolbar
-              displayName={session.displayName}
-              recipeCount={recipes.length}
-              countsKnown={recipesReady}
-              refresh={refresh}
-              {...toolbarFilters(filters)}
-            />
-
-            <RecipeGrid
-              loading={loading}
-              loadError={loadError}
-              recipes={filters.filteredRecipes}
-              totalCount={recipes.length}
-              writesInFlight={deleteAll.waitingForWrites}
-              onRetry={() => session && void fetchUserRecipes(session.storage)}
-              onAddFirst={() => openForm(null)}
-              onClearFilters={filters.clearFilters}
-              onOpen={setSelectedRecipe}
-              onToggleFavorite={(r) => void mutations.handleToggleFavorite(r)}
-            />
-          </>
+          <RecipesView
+            session={session}
+            list={recipeList}
+            recipesReady={recipesReady}
+            filters={filters}
+            refresh={refresh}
+            onRecentlyDeleted={deleted.openWindow}
+            writesInFlight={deleteAll.waitingForWrites}
+            onAddFirst={() => openForm(null)}
+            onOpen={setSelectedRecipe}
+            onToggleFavorite={(r) => void mutations.handleToggleFavorite(r)}
+          />
         )}
         {view === 'meal-plan' && (
           <MealPlanView
@@ -263,11 +267,12 @@ export function App() {
           }}
           onDuplicate={(r) => void mutations.handleDuplicate(r)}
           onDelete={mutations.handleDelete}
+          deleteNote={recipeInDemo.deleteNote(deleted.deleteNote, selectedRecipe)}
           onToggleFavorite={(r) => void mutations.handleToggleFavorite(r)}
           onRate={(r, rating) => void mutations.handleRate(r, rating)}
           // A link opens the recipe from the recipe service, which has no copy of a browser's own.
           onShare={storageMode === 'browser-local' ? undefined : kitchen.openShare}
-          onMakePublic={manageDemo.canPublish ? ({ id }) => manageDemo.openWindow(id) : undefined}
+          demo={recipeInDemo.switchFor(selectedRecipe)}
           onAddToShoppingList={kitchen.addRecipe}
           addToListDisabled={kitchen.listLoading}
           onPlan={kitchen.openPlan}
@@ -277,27 +282,18 @@ export function App() {
       )}
 
       <KitchenDialogs kitchen={kitchen} notify={showToast} />
-      <MakePublicDialog publications={manageDemo.publications} window={manageDemo.window} />
+      <DemoQuestion question={manageDemo.demo.question} />
 
-      {showForm && (
-        <RecipeFormModal
-          initial={editingRecipe}
-          knownTags={filters.tags}
-          saving={mutations.saving}
-          onCancel={closeForm}
-          onSubmit={(input, photo) => mutations.handleSave(input, editingRecipe, closeSavedForm, photo)}
-        />
-      )}
-
-      {mutations.conflict && (
-        <SaveConflictDialog
-          recipeTitle={mutations.conflict.recipe.title}
-          busy={mutations.resolving}
-          onLoadTheirs={() => void mutations.loadTheirVersion()}
-          onKeepMine={() => void mutations.keepMyChanges()}
-          onDismiss={mutations.dismissConflict}
-        />
-      )}
+      <RecipeFormDialogs
+        open={showForm}
+        recipe={editingRecipe}
+        knownTags={filters.tags}
+        mutations={mutations}
+        onCancel={closeForm}
+        onSaved={closeSavedForm}
+        inDemo={recipeInDemo.isInDemo(editingRecipe)}
+        onUpdateDemo={recipeInDemo.updateAfterSave}
+      />
 
       {showSecurity && (
         <AccountDialogs
@@ -309,15 +305,19 @@ export function App() {
         />
       )}
 
-      <ImportRepeatsDialog repeats={importRepeats} />
-      <BackupPhotosDialog backup={importExport.photoBackup} />
-      <RestoreSamplesDialog restore={restore} isDemo={auth.isDemo} />
-      <DeleteAllDataDialog state={deleteAll} isDemo={auth.isDemo} />
+      <DataDialogs data={{ importRepeats, importExport, restore, deleteAll }} isDemo={auth.isDemo} />
+      {deleted.windowOpen && (
+        <RecentlyDeletedDialog
+          restore={mutations.handleRestore}
+          refreshRecipes={deleted.refreshRecipes}
+          onClose={deleted.closeWindow}
+        />
+      )}
       {/* The last window, so that it is on top of all others: each of them can be waiting for it. */}
       <RenewSignInDialog />
 
       {/* Always in the page, or a screen reader may miss its text. */}
-      <div className="toast no-print" role="status">
+      <div className={`toast no-print${deleted.bar.hidesToast ? ' behind-bar' : ''}`} role="status">
         {toast}
       </div>
     </div>

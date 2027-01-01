@@ -119,6 +119,30 @@ public sealed class CosmosIndexingPolicyTests
         }
     }
 
+    [Fact]
+    public void The_search_finds_an_interpolated_query()
+    {
+        var directory = Directory.CreateTempSubdirectory("rv-cosmos-interpolated-");
+        try
+        {
+            File.WriteAllText(
+                Path.Combine(directory.FullName, "Store.cs"),
+                """
+                class Store
+                {
+                    object Q() => new QueryDefinition($"SELECT * FROM c WHERE c.docType = '{Kind}'");
+                    string NotAQuery() => $"plain {Kind}";
+                }
+                """);
+
+            Assert.Equal(["SELECT * FROM c WHERE c.docType = '{Kind}'"], CosmosQueries.InterpolatedQueries(directory.FullName));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
     /// <summary>A path is indexed if the policy includes it, or a wildcard parent of it, and does not exclude it.</summary>
     private static bool IsIndexed(CosmosIndexingPolicyFile policy, string path)
     {
@@ -170,7 +194,7 @@ internal static partial class CosmosQueries
     public static IReadOnlyList<string> InterpolatedQueries(string directory) =>
         SourceFiles(directory)
             .SelectMany(root => root.DescendantNodes().OfType<InterpolatedStringExpressionSyntax>())
-            .Select(node => node.ToString())
+            .Select(node => node.Contents.ToString())
             .Where(IsQuery)
             .ToList();
 

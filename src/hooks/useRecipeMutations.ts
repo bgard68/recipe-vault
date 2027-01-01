@@ -1,6 +1,10 @@
 import { useState } from 'react';
+import { getCurrentSession } from '../api/authSessionStore';
 import { isAlreadyGone, isPreconditionFailed, reportError, requestErrorMessage } from '../utils/errors';
 import { RecipeChanges } from '../utils/recipeChanges';
+import { withSavedFirst } from '../utils/recipeList';
+import { trackWrite } from '../utils/writesInFlight';
+import type { DeletedRecipe, RestoreDeleted, TitledDeletedRecipe } from '../types/deletedRecipe';
 import type { Recipe, RecipeInput } from '../types/recipe';
 import {
   CHANGED_ELSEWHERE_MESSAGE,
@@ -21,6 +25,11 @@ export const DELETE_CHANGED_PROMPT = 'This recipe changed since you loaded it. D
 interface UseRecipeMutationsOptions extends DuplicateRecipeContext {
   /** Asks the user a yes/no question; window.confirm by default, replaceable for tests. */
   confirm?: (message: string) => boolean;
+  /**
+   * Called after a recipe was deleted here and is off the screen, when it can be put back, and only in the
+   * session the delete began in.
+   */
+  onDeleted?: (deleted: TitledDeletedRecipe) => void;
 }
 
 /**
@@ -112,19 +121,21 @@ export function useRecipeMutations(options: UseRecipeMutationsOptions) {
   /**
    * Deletes conditionally on the known version. On a 412 the user is asked whether to delete
    * the changed recipe anyway; yes deletes it at its current version, no shows that version.
-   * Returns false when nothing was deleted.
+   * Returns null when nothing was deleted, otherwise what can undo it, if anything.
    */
-  const deleteConditionally = async (recipe: Recipe, isCurrent: () => boolean): Promise<boolean> => {
+  const deleteConditionally = async (
+    recipe: Recipe,
+    isCurrent: () => boolean
+  ): Promise<{ undo: DeletedRecipe | undefined } | null> => {
     try {
-      await api.deleteRecipe(recipe.id, storageMode, versions.get(recipe.id));
-      return true;
+      return { undo: await api.deleteRecipe(recipe.id, storageMode, versions.get(recipe.id)) };
     } catch (err) {
       // After a session change the question, and the second DELETE, would be the next person's:
       // sample recipes have the same id in every account.
       if (!isPreconditionFailed(err) || !isCurrent()) throw err;
       if (!confirm(DELETE_CHANGED_PROMPT)) {
         await reloadChanged(recipe, isCurrent, LATEST_SHOWN_MESSAGE);
-        return false;
+        return null;
       }
       // The 412 should carry the current version; if it did not, read it. A 404 then means it
       // was deleted elsewhere meanwhile: gone, as the user wanted, but not by this click.
@@ -135,22 +146,22 @@ export function useRecipeMutations(options: UseRecipeMutationsOptions) {
         } catch (readErr) {
           if (!isAlreadyGone(readErr)) throw readErr;
           if (isCurrent()) removeDeletedElsewhere(options, recipe.id);
-          return false;
+          return null;
         }
-        if (!isCurrent()) return false;
+        if (!isCurrent()) return null;
       }
-      await api.deleteRecipe(recipe.id, storageMode, etag ?? undefined);
-      return true;
+      return { undo: await api.deleteRecipe(recipe.id, storageMode, etag ?? undefined) };
     }
   };
 
   const handleDelete = async (recipe: Recipe) => {
     const isCurrent = captureSession();
     try {
-      if (!(await deleteConditionally(recipe, isCurrent))) return;
-      if (!isCurrent()) return;
+      const deleted = await deleteConditionally(recipe, isCurrent);
+      if (!deleted || !isCurrent()) return;
       removeRecipe(options, recipe.id);
       notify('Recipe deleted');
+      if (deleted.undo) options.onDeleted?.({ ...deleted.undo, title: recipe.title });
     } catch (err) {
       // A 404 from either DELETE: deleted elsewhere. Gone, as the user wanted, so no error, but
       // not by this click (deleteRecipe already counts a 404 on its own resend as success).
@@ -160,6 +171,30 @@ export function useRecipeMutations(options: UseRecipeMutationsOptions) {
       }
       reportError('Delete recipe', err);
       if (isCurrent()) notify(requestErrorMessage(err, 'Could not delete recipe'));
+    }
+  };
+
+  /**
+   * Counted as a write until it is answered, so that Delete My Data waits for it. A refresh leaves the old ID
+   * alone meanwhile; one under a new ID is known to it by the version recorded here.
+   */
+  const handleRestore: RestoreDeleted = async (deleted) => {
+    const isCurrent = captureSession();
+    try {
+      return await changes.during(deleted.recipeId, () =>
+        trackWrite(getCurrentSession()?.userId, async () => {
+          const back = await api.restoreDeletedRecipe(deleted, storageMode);
+          if (!isCurrent()) return null;
+          versions.set(back.recipe.id, back.etag);
+          options.setRecipes((prev) => withSavedFirst(prev, [back.recipe]));
+          return back;
+        })
+      );
+    } catch (err) {
+      if (isCurrent()) throw err;
+      // The caller and its window are gone with the session, so nobody else would log it.
+      reportError('Put a deleted recipe back', err);
+      return null;
     }
   };
 
@@ -173,8 +208,13 @@ export function useRecipeMutations(options: UseRecipeMutationsOptions) {
   const conflictId = save.conflict?.recipe.id;
   return {
     ...save,
-    handleSave: (input: RecipeInput, editing: Recipe | null, closeForm: () => void, photo?: PhotoChange | null) =>
-      changes.during(editing?.id, () => save.handleSave(input, editing, closeForm, photo)),
+    handleSave: (
+      input: RecipeInput,
+      editing: Recipe | null,
+      closeForm: () => void,
+      photo?: PhotoChange | null,
+      onSaved?: (recipe: Recipe) => void
+    ) => changes.during(editing?.id, () => save.handleSave(input, editing, closeForm, photo, onSaved)),
     keepMyChanges: () => changes.during(conflictId, save.keepMyChanges),
     loadTheirVersion: () => changes.during(conflictId, save.loadTheirVersion),
     duplicating,
@@ -186,5 +226,6 @@ export function useRecipeMutations(options: UseRecipeMutationsOptions) {
     handleRate: (recipe: Recipe, rating: number) => changes.during(recipe.id, () => handleRate(recipe, rating)),
     handleDuplicate,
     handleDelete: (recipe: Recipe) => changes.during(recipe.id, () => handleDelete(recipe)),
+    handleRestore,
   };
 }

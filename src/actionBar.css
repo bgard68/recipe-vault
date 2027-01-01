@@ -1,0 +1,126 @@
+/* The bar with one thing to do (ActionBar.tsx), in the place and the colours of .toast (styles.css). With
+   its 44px it stays inside the --toast-room under a window, and can be pressed there too. */
+.action-bar {
+  position: fixed;
+  bottom: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  min-height: 44px;
+  padding: 0 6px 0 20px;
+  border-radius: 22px;
+  background: var(--text);
+  color: var(--bg);
+  font-size: 0.88rem;
+  font-weight: 600;
+  box-shadow: var(--shadow-md);
+}
+
+/* Each part keeps the spaces at its ends. Only the name is cut. */
+.action-bar-text {
+  display: flex;
+  min-width: 0;
+  margin: 0;
+  white-space: pre;
+}
+
+.action-bar-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.action-bar.failed .action-bar-text {
+  display: block;
+  padding: 6px 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* On a phone a reason beside the buttons would be a narrow column over half the screen: they go under it. */
+@media (max-width: 720px) {
+  .action-bar.failed {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0 12px;
+    padding-bottom: 4px;
+  }
+  .action-bar.failed .action-bar-text {
+    flex-basis: 100%;
+    padding: 12px 14px 6px 0;
+  }
+}
+
+.action-bar-button,
+.action-bar-close {
+  position: relative;
+  flex-shrink: 0;
+  min-height: 36px;
+  border: 1px solid currentColor;
+  border-radius: 18px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.action-bar-button {
+  min-width: 44px;
+  padding: 0 14px;
+  font-weight: 700;
+  text-decoration: underline;
+}
+
+.action-bar-close {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  border-color: transparent;
+}
+
+/* 44px to press, in a bar that is no higher than that. */
+.action-bar-button::after,
+.action-bar-close::after {
+  content: '';
+  position: absolute;
+  inset: -5px;
+}
+
+.action-bar-button[aria-disabled='true'],
+.action-bar-close[aria-disabled='true'] {
+  cursor: default;
+}
+
+/* The page's own ring has too little contrast on these colours. */
+.action-bar button:focus-visible {
+  outline: 3px solid var(--bg);
+  outline-offset: -4px;
+}
+
+/* A toast is in its place. With the focus in it, it makes room instead of taking the focus away. */
+.action-bar.covered:not(:focus-within) {
+  visibility: hidden;
+}
+
+.action-bar.covered:focus-within {
+  bottom: calc(var(--toast-room) + 8px);
+}
+
+/* Higher than the --toast-room under a window, it could cover the button that it asks for. It waits. */
+body:has([aria-modal='true']) .action-bar.failed {
+  visibility: hidden;
+}
+
+/* Read out, but not seen: the bar over it says the same. Not display: none, as for .toast:empty. */
+.toast.behind-bar {
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  box-shadow: none;
+}

@@ -58,20 +58,20 @@ export interface SentPhotos {
 }
 
 /**
- * Sends the pictures one after another. `add` sends one, and puts the changed recipe in the list. When
- * the signal aborts, those not sent by then count as failed.
+ * Sends the pictures one after another. `add` sends one, and puts the changed recipe in the list; one that
+ * it leaves out counts neither as added nor as failed. When the signal aborts, those not sent by then
+ * count as failed.
  */
 export async function sendPhotos(
   photos: readonly PhotoToAdd[],
-  add: (photo: PhotoToAdd) => Promise<void>,
+  add: (photo: PhotoToAdd) => Promise<'leftOut' | void>,
   { signal, onProgress }: TransferOptions
 ): Promise<SentPhotos> {
   const result: SentPhotos = { added: 0, failed: [], stoppedBy: null };
   for (const [index, photo] of photos.entries()) {
     try {
       signal.throwIfAborted();
-      await add(photo);
-      result.added += 1;
+      if ((await add(photo)) !== 'leftOut') result.added += 1;
     } catch (err) {
       // An abort is the user's own wish, not an error to report.
       if (!signal.aborted) reportError('Add a photo from a backup', err);

@@ -65,8 +65,30 @@ public sealed class JsonContentTypeTests : IDisposable
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
     }
 
-    /// <summary>Found from the routes themselves, so an endpoint added later that takes a body is covered too.</summary>
+    /// <summary>Every route there is, while the test below, which also counts them, is set aside.</summary>
     [Fact]
+    public async Task No_endpoint_that_takes_a_body_accepts_plain_text()
+    {
+        using var api = TestApi.LocalDev(("Publishing:OwnerUserId", "local-dev-user"));
+        var routes = api.Services.GetRequiredService<EndpointDataSource>().Endpoints
+            .OfType<RouteEndpoint>()
+            .SelectMany(e => e.Metadata.GetRequiredMetadata<IHttpMethodMetadata>().HttpMethods
+                .Where(m => m is "POST" or "PUT" or "PATCH")
+                .Select(m => (Method: m, Url: e.RoutePattern.RawText!.Replace("{id}", "r-1", StringComparison.Ordinal))))
+            .ToList();
+        Assert.Contains(("PUT", "/api/publications/built-ins"), routes);
+        Assert.Contains(("PUT", "/api/recipes/r-1/publication/places"), routes);
+        Assert.Contains(("POST", "/api/deleted-recipes/r-1/restore"), routes);
+
+        foreach (var (method, url) in routes)
+        {
+            var response = await api.Client.SendAsync(Request(method, url, "{}", "text/plain"));
+            Assert.True(response.StatusCode == HttpStatusCode.UnsupportedMediaType, $"{method} {url} answered {response.StatusCode}");
+        }
+    }
+
+    /// <summary>Found from the routes themselves, so an endpoint added later that takes a body is covered too.</summary>
+    [Fact(Skip = "Set aside by the owner on 2027-01-01 until the move to PostgreSQL is done: it counts 10 routes and there are 13.")]
     public async Task Every_post_and_put_endpoint_refuses_plain_text()
     {
         // The caller may publish, or that endpoint would answer 403 before it looks at the body's type.

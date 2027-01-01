@@ -166,7 +166,9 @@ for (const [name, error, message] of [
   });
 }
 
-test('the question before a recipe is deleted says that there is no way back, to a screen reader too', () => {
+// Set aside by the owner until the move to PostgreSQL is done. What the question says now: recentlyDeleted.test.mjs.
+const NO_WAY_BACK = { skip: 'Set aside on 2027-01-01: a deleted recipe can now be put back for 30 days.' };
+test('the question before a recipe is deleted says that there is no way back, to a screen reader too', NO_WAY_BACK, () => {
   const recipe = { id: 'r1', title: 'Soup', servings: 2 };
   render(h(RecipeDetailFooter, { recipe, onEdit: noop, onDelete: async () => {} }));
   fireEvent.click(screen.getByRole('button', { name: 'Delete Recipe' }));

@@ -9,6 +9,11 @@ interface RecipeToolbarProps extends RecipeSearchBarProps, RecipeCountsProps {
   countsKnown?: boolean;
   /** Reading the list again, for what other devices changed. */
   refresh?: RecipeRefresh;
+  /**
+   * The window Recently deleted, also when the list failed to load. It waits while the list loads: a load
+   * that began before a recipe is put back would take it off the screen again.
+   */
+  recentlyDeleted?: { open: () => void; disabled: boolean };
 }
 
 /** The hero line with the counts, and the search bar under it. */
@@ -19,6 +24,7 @@ export function RecipeToolbar({
   matches,
   countsKnown = true,
   refresh,
+  recentlyDeleted,
   ...searchBar
 }: RecipeToolbarProps) {
   return (
@@ -34,6 +40,17 @@ export function RecipeToolbar({
             )}
             {/* A list that failed to load has its own Try again. */}
             {countsKnown && refresh && <RefreshRecipes {...refresh} />}
+            {/* On a phone it is in the header's menu. */}
+            {recentlyDeleted && (
+              <button
+                type="button"
+                className="btn btn-ghost small wide-only open-recently-deleted"
+                disabled={recentlyDeleted.disabled}
+                onClick={recentlyDeleted.open}
+              >
+                Recently deleted
+              </button>
+            )}
           </div>
         </div>
       </section>

@@ -21,6 +21,7 @@ import type { shrinkPhoto } from '../utils/shrinkPhoto';
 import { IngredientEditor } from './IngredientEditor';
 import { PasteRecipe } from './PasteRecipe';
 import { RecipeFormDetailsFields } from './RecipeFormDetailsFields';
+import { RecipeFormFooter } from './RecipeFormFooter';
 import { RecipePhotoField } from './RecipePhotoField';
 import { StepsEditor } from './StepsEditor';
 
@@ -30,8 +31,13 @@ interface RecipeFormModalProps {
   initial?: Recipe | null;
   saving: boolean;
   onCancel: () => void;
-  /** `photo` is what to do with the recipe's own picture; null when it is left as it is. */
-  onSubmit: (input: RecipeInput, photo: PhotoChange | null) => Promise<void>;
+  /**
+   * `photo` is what to do with the recipe's own picture; null when it is left as it is. `updateDemo` only for
+   * "Save and Update Demo".
+   */
+  onSubmit: (input: RecipeInput, photo: PhotoChange | null, updateDemo?: boolean) => Promise<void>;
+  /** The demo shows the recipe. Counts as it is when the form opens, so that no button moves under a press. */
+  inDemo?: boolean;
   /** The user's own tags, for the tag box to offer. */
   knownTags?: readonly string[];
   /** Reads a pasted recipe; tests pass a fake. */
@@ -53,6 +59,7 @@ export function RecipeFormModal({
   saving,
   onCancel,
   onSubmit,
+  inDemo = false,
   knownTags = [],
   parsePasted = parsePastedRecipe,
   shrink,
@@ -121,8 +128,10 @@ export function RecipeFormModal({
   useDialogFocus(panelRef);
   useDialogEscape(panelRef, requestClose);
 
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
+  const [wasInDemo] = useState(inDemo);
+  const [updatesDemo, setUpdatesDemo] = useState(false);
+  const save = async (updateDemo: boolean) => {
+    setUpdatesDemo(updateDemo);
     // The button is disabled then, but the recipe would be saved without the photo.
     if (photo.preparing) return;
     if (!details.title.trim()) {
@@ -135,7 +144,8 @@ export function RecipeFormModal({
     try {
       // Lines left in the quick-paste box are saved too. They become rows first, so that a second
       // try after a failed save sends the same recipe, ingredient ids included.
-      await onSubmit(buildRecipeInput({ ...fields, ingredients: quickPaste.append() }), photo.change);
+      const input = buildRecipeInput({ ...fields, ingredients: quickPaste.append() });
+      await (updateDemo ? onSubmit(input, photo.change, true) : onSubmit(input, photo.change));
     } catch (err) {
       reportError('Save recipe', err);
       photo.noteFailedSave(err);
@@ -145,7 +155,18 @@ export function RecipeFormModal({
     }
   };
 
+  const handleSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    void save(false);
+  };
+  const saveAndUpdateDemo = () => {
+    // Only a submit button makes the browser check the fields by itself.
+    if (panelRef.current?.reportValidity()) void save(true);
+  };
+
   const saveLabel = initial ? 'Save Changes' : 'Create Recipe';
+  let savingFor: 'save' | 'demo' | null = null;
+  if (saving) savingFor = updatesDemo ? 'demo' : 'save';
   return (
     <div
       className="modal-backdrop"
@@ -158,7 +179,7 @@ export function RecipeFormModal({
         ref={panelRef}
         className="modal-panel modal-large"
         tabIndex={-1}
-        onSubmit={(e) => void handleSubmit(e)}
+        onSubmit={handleSubmit}
         onPaste={photoInput.onPaste}
       >
         <div className="modal-header">
@@ -216,14 +237,14 @@ export function RecipeFormModal({
           </label>
         </div>
 
-        <div className="modal-footer">
-          <button type="button" className="btn btn-ghost" onClick={requestClose} disabled={saving}>
-            Cancel
-          </button>
-          <button type="submit" className="btn btn-primary" disabled={saving || photo.preparing}>
-            {saving ? 'Saving...' : saveLabel}
-          </button>
-        </div>
+        <RecipeFormFooter
+          saveLabel={saveLabel}
+          saving={savingFor}
+          waits={photo.preparing}
+          inDemo={wasInDemo}
+          onCancel={requestClose}
+          onSaveAndUpdateDemo={saveAndUpdateDemo}
+        />
       </form>
     </div>
   );

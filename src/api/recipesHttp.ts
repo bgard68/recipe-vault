@@ -1,5 +1,6 @@
 // The recipe API over HTTP: every call goes through authenticatedFetch (bearer token, retry
 // policy, one refresh on a 401). recipesApi.ts picks this or recipesLocal.ts by storage mode.
+import type { DeletedRecipe } from '../types/deletedRecipe';
 import type { Recipe, RecipeInput } from '../types/recipe';
 import { isExactly, type DataPart } from '../utils/deleteParts';
 import { isAlreadyGone } from '../utils/errors';
@@ -40,6 +41,16 @@ export function replaceApiDependenciesForTests(deps: AuthenticatedFetchDependenc
   return () => {
     apiDependencies = DEFAULT_API_DEPENDENCIES;
   };
+}
+
+/** What deletedRecipesApi.ts sends its requests through too, so that one test seam covers both. */
+export const currentApiDependencies = (): AuthenticatedFetchDependencies => apiDependencies;
+
+const DELETED_ID = /^deleted-[0-9a-f]{64}$/;
+
+/** Whether this is an ID that the API gives to a deleted recipe it keeps. */
+export function isDeletedId(value: unknown): value is string {
+  return typeof value === 'string' && DELETED_ID.test(value);
 }
 
 // Stays async (it was before the token and 401 logic moved to authenticatedFetch.ts) so anything
@@ -104,10 +115,16 @@ export async function httpUpdateRecipe(
   }
 }
 
-export async function httpDeleteRecipe(id: string, ifMatch: string | undefined): Promise<void> {
+/**
+ * Asks for a delete that can be undone; the API refuses it (409) while it cannot keep the recipe. Undefined
+ * when the recipe is deleted but the answer does not say what to undo.
+ */
+export async function httpDeleteRecipe(id: string, ifMatch: string | undefined): Promise<DeletedRecipe | undefined> {
   const { url, init, options } = deleteRecipeRequest(API_BASE_URL, id, ifMatch);
   try {
-    await fetchJson<{ deleted: boolean }>(url, init, options);
+    const answer = await fetchJson<{ deletedId?: unknown } | null>(`${url}?undo=true`, init, options);
+    const deletedId = answer?.deletedId;
+    return isDeletedId(deletedId) ? { deletedId, recipeId: id } : undefined;
   } catch (err) {
     // A 404 on a resent DELETE is our own earlier attempt, deleted before its answer was lost:
     // a success. That holds only when an earlier attempt could have reached the endpoint (no
@@ -115,6 +132,7 @@ export async function httpDeleteRecipe(id: string, ifMatch: string | undefined):
     // endpoint ran, so the recipe was deleted elsewhere, as on a first attempt: rethrown, as is
     // everything else.
     if (!isAlreadyGone(err) || !err.earlierAttemptMayHaveApplied) throw err;
+    return undefined;
   }
 }
 

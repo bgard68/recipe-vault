@@ -22,12 +22,12 @@ pass the same contract tests. For why Cosmos DB was chosen, see
 | Access | Cosmos DB RBAC (Built-in Data Contributor) for the API's managed identity | `infra/main.bicep` |
 | Client | Cosmos .NET SDK, no ORM | `server/src/RecipeVault.Infrastructure/Cosmos` |
 
-## One container, nine kinds of document
+## One container, fourteen kinds of document
 
 What a user owns lives in one logical partition, keyed by their user id. That lets an import or a
 restore be one transactional batch. The exceptions are the [lookup of a shared link](#share-lookup),
 which has a partition of its own, because whoever opens the link has no user id to look under, and the
-[public recipes](#public-recipe), which are together in one.
+[public recipes](#public-recipe), which are together in one with the [links](#links-to-the-apps-recipes).
 
 ```mermaid
 erDiagram
@@ -35,12 +35,17 @@ erDiagram
     USER ||--o| SAMPLES_MARKER : "has at most one"
     USER ||--o{ IDEMPOTENCY_RECORD : "has, for 24 hours"
     USER ||--o{ USER_DOCUMENT : "has at most one of each kind"
+    USER ||--o{ DELETED_RECIPE : "can restore, for 30 days"
+    DELETED_RECIPE ||--|| DELETED_BODY : "has"
+    DELETED_RECIPE ||--o| DELETED_PHOTO : "has at most one"
+    DELETED_RECIPE ||--o| DELETED_MARKER : "becomes, for 24 hours, when restored"
     RECIPE ||--o{ INGREDIENT : contains
     RECIPE ||--o| PHOTO : "has at most one"
     RECIPE ||--o| SHARE_RECORD : "has while shared"
     SHARE_RECORD ||--o| SHARE_LOOKUP : "names by hash"
     RECIPE ||--o| PUBLICATION : "has while public"
     PUBLICATION ||--o| PUBLICATION_PHOTO : "has if included"
+    BUILTIN_LINKS |o--o{ RECIPE : "says which stand for the app's"
 
     RECIPE {
         string id PK
@@ -85,6 +90,40 @@ erDiagram
         string docType "user-document"
         object content "the whole plan or list"
     }
+    DELETED_RECIPE {
+        string id "deleted- + SHA-256 of the recipe id and its ETag"
+        string userId "partition key"
+        string docType "deleted-recipe"
+        string recipeId
+        string title
+        string deletedAt
+        int bytes "of the recipe and its picture"
+        string photoHash "only with a picture"
+        int ttl "2592000"
+    }
+    DELETED_BODY {
+        string id "the header's id + -body"
+        string userId "partition key"
+        string docType "deleted-body"
+        object recipe "the recipe as it was stored"
+        int ttl "2592000"
+    }
+    DELETED_PHOTO {
+        string id "the header's id + -photo"
+        string userId "partition key"
+        string docType "deleted-photo"
+        string hash
+        string data "the JPEG in base64"
+        int ttl "2592000"
+    }
+    DELETED_MARKER {
+        string id "the header's id, in its place"
+        string userId "partition key"
+        string docType "deleted-restored"
+        string recipeId "the id it has now"
+        bool newId
+        int ttl "86400"
+    }
     SHARE_RECORD {
         string id "share- + SHA-256 of the recipe id"
         string userId "partition key"
@@ -113,6 +152,7 @@ erDiagram
         bool includesNotes
         string publishedAt
         object content "what the public sees"
+        bool appPhoto "only when true"
     }
     PUBLICATION_PHOTO {
         string id "the publication's id + -photo"
@@ -120,6 +160,13 @@ erDiagram
         string docType "publication-photo"
         string hash
         string data "the JPEG in base64"
+    }
+    BUILTIN_LINKS {
+        string id "publication-builtins"
+        string userId "partition key: public:recipes"
+        string docType "builtin-links"
+        string ownerId "never sent or logged"
+        object links "by the id of the app's recipe"
     }
 ```
 
@@ -177,7 +224,8 @@ status, createdAt, updatedAt, responseStatus?, recipeIds? }`
   than 60 seconds is treated as abandoned.
 - `ttl` of 86,400 seconds makes Cosmos DB delete the record after 24 hours. The container has
   `defaultTtl: -1`, which turns expiry on only for documents with a `ttl` of their own: these records,
-  and the [lookup of a shared link](#share-lookup) that is not finished yet. The other documents do not
+  the [lookup of a shared link](#share-lookup) that is not finished yet, and a
+  [deleted recipe](#deleted-recipe). The other documents do not
   expire.
 
 See [ARCHITECTURE.md](ARCHITECTURE.md#idempotency) for how the records are used.
@@ -301,11 +349,89 @@ written and deleted in one transactional batch (`CosmosPublicationStore.cs`):
 - **The photo** (`docType` `publication-photo`), only if it is included, with the same id and `-photo` after it. It is
   apart so that reading the list does not read the pictures.
 
+`appPhoto` is `true` in the content document when the recipe goes out with the app's own photo, and is left out
+otherwise. No picture is stored for it.
+
 Turning the feature off deletes neither.
+
+### Links to the app's recipes
+
+Which of the site owner's recipes [stand for one that comes with the app](ARCHITECTURE.md#public-recipes), and which
+of the app's are turned off. It is one document for the whole site, beside the public recipes, so that one write
+changes several links and every reader sees all of it or nothing (`CosmosBuiltInLinkStore.cs`).
+
+```json
+{
+  "id": "publication-builtins",
+  "userId": "public:recipes",
+  "docType": "builtin-links",
+  "ownerId": "<owner's user id>",
+  "links": {
+    "seed-chili": {
+      "recipeId": "<recipe id>",
+      "hidden": false,
+      "copiedPhoto": "<the recipe's photo after the app's was uploaded for it>",
+      "keepBoth": ["<recipe id>"]
+    }
+  }
+}
+```
+
+- `recipeId` is the owner's recipe. It may be gone by now: deleting a recipe does not change the links.
+- `hidden` is Off. `keepBoth` names recipes of the owner with the same name that are to stay beside the app's.
+- All but `hidden` are left out when there is nothing to say.
+- The API does not know the recipes that only the demo has, so an ID of the right form that no recipe has is stored
+  and does nothing.
+- A document of another owner than the one in the setting counts as empty, and that owner's first change
+  replaces it whole.
+- A change is written only if the document is still the version that was read. If not, it is made again on the new
+  one, up to five times in all, then it is a 503.
+
+**What it costs,** in RU, measured on the emulator with 50 public recipes and 50 links: reading the public list
+with the links 8.1, a change of links 15.0, creating the document 8.3 and reading it 1.1.
+
+### Deleted recipe
+
+A recipe that is deleted is kept for 30 days, in its owner's partition, so that it can be
+[put back](ARCHITECTURE.md#deleted-recipes). `CosmosDeletedRecipeStore.cs` writes up to three documents, in the
+one transactional batch that deletes the recipe and its picture:
+
+- **The header** (`docType` `deleted-recipe`): the recipe's ID and title, when it was deleted, and the size of the
+  other two. The list of deleted recipes, and the search for the oldest when there are too many, read only headers.
+- **The body** (`docType` `deleted-body`): the recipe's document as it was stored, also the fields that this version
+  of the API does not know, without what Cosmos DB adds (`_etag` and the like).
+- **The picture** (`docType` `deleted-photo`), if it had one.
+
+The ID is `deleted-` and a SHA-256 of the recipe's ID, a line break and its ETag, so the same version of a recipe
+always gets the same one. The other two have that ID with `-body` or `-photo` after it. All three have a `ttl` of
+2,592,000 seconds, which is 30 days. Cosmos DB counts it from the last write, so they are never changed. The API
+also checks the 30 days itself, from `deletedAt`.
+
+**A restore** is one batch too: it writes the recipe and its picture, deletes the body and the kept picture, and
+replaces the header with a marker (`docType` `deleted-restored`). The marker has the ID that the recipe has now,
+whether that is a new one, and no title. It stays for 24 hours, so that the same restore sent again gets the same
+answer and does not make a second recipe.
+
+**What it costs,** in request units (RU), measured on the Cosmos DB emulator and not on the real service:
+
+| Operation | Without a picture | With a picture of 100 KB |
+| --- | --- | --- |
+| Delete a recipe | 23.5 (8.9 before recipes were kept) | 145.6 (58.6 before) |
+| Restore it | 30.0 | 152.1 |
+| Delete it forever | 15.7 | 65.6 |
+
+Listing 100 kept recipes with 20 MB of bodies cost 6.5. The largest recipe with the largest picture (1.93 MB)
+cost 1,684 to delete and 1,689 to restore.
+
+Deleting all of them forever, and the same step in "Delete my data", is slowed down on purpose, because all users
+share 400 RU a second. It takes 200 a second on average, and up to 300 when it would otherwise last over a minute, as
+the web app waits 90 seconds (`CosmosDeletedRecipeEraser.cs`). On the emulator, 100 recipes with pictures took 6,355 RU
+in under 40 seconds, and 100 with 20 MB together 10,705 RU in under 45 seconds. One erase runs at a time in the whole
+app (`CosmosErasePace.cs`); another waits up to 15 seconds and is then told to try again with a 429.
 
 ### Reserved ids
 
-`samples-marker` and anything starting with `idem-`, `userdoc-`, `share-`, `photo-` or `publication-` are refused on every
+`samples-marker` and anything starting with `idem-`, `userdoc-`, `share-`, `photo-`, `publication-` or `deleted-` are refused on every
 recipe route, so a user cannot read, overwrite or delete them as recipes.
 
 ## Versions and conflicts
@@ -365,11 +491,16 @@ did before. A path being removed stops being used at once, and a query on it doe
 | Own picture of a recipe | 100,000 bytes | 413 | `JpegPhoto.cs` |
 | Side of a picture | 960 pixels | 400 | `JpegPhoto.cs` |
 | Own pictures per user | 100; replacing one is always allowed | 422 | `RecipePhotoService.cs` |
+| Deleted recipes kept per user | 100, and 20,000,000 bytes (20 MB) together with their pictures, for 30 days | none: the oldest are removed after a delete | `DeletedRecipeService.cs` |
+| One deleted recipe | 2,000,000 bytes serialised with its picture, under Cosmos DB's 2 MB batch limit | 422 with `?undo=true`, and nothing is deleted; without it the recipe is deleted for good | `CosmosDeletedRecipeStore.cs` |
 | Recipe lists running at once, per user | 4 (`RateLimiting:UserConcurrentLists`) | 429 | `RateLimitingSetup.cs` |
 | Recipe updates, and meal plan and shopping list saves, running at once, per user | 16 in all (`RateLimiting:UserConcurrentUpdates`) | 429 | `RateLimitingSetup.cs` |
 | Bytes sent per UTC day | per user, per address, for shared links and public recipes in total, and for the whole app ([the budgets](ARCHITECTURE.md#daily-byte-budgets)) | 429, `Retry-After` until midnight UTC | `DailyByteBudget.cs` |
 | Update retries on a write conflict | 3, then 409 | 409 | `RecipeService.cs` |
-| Public recipes | 20 in all; each 40,000 bytes of JSON without its photo; those for new accounts 200,000 bytes together, because a new account is given them in one batch with the samples | 422 | `PublicationService.cs` |
+| Public recipes | 50 in all, and 400,000 bytes of JSON together without their photos; each 40,000 bytes; 20 with a photo of the owner's own | 422 | `PublicationLimits.cs` |
+| Public recipes for new accounts | 20, and 200,000 bytes together, because a new account is given them in one batch with the samples | 422 | `PublicationLimits.cs` |
+| Links to the app's recipes | 100, and as many changes in one request; 20 `keepBoth` each | 400 | `BuiltInLinkRules.cs` |
+| Request body to change links, or where a recipe is public | 64 KiB, 1 KiB | 413 | `BuiltInLinkEndpoints.cs`, `PublicationEndpoints.cs` |
 | Meal plan | 200 entries; title 200 characters; servings a whole number 1-100; a real `YYYY-MM-DD` day | 400 | `KitchenRules.cs`, `MealPlanBuilder.cs` |
 | Shopping list | 300 items; item, amount and unit 300 characters each; up to 10 recipe titles of 200 characters per item | 400 | `KitchenRules.cs`, `ShoppingListBuilder.cs` |
 | Entry, item and planned recipe ids | 1-100 letters, digits, `-` or `_`; entry and item ids unique in the document | 400 | `KitchenChecks.cs` |
@@ -379,7 +510,8 @@ did before. A path being removed stops being used at once, and a query on it doe
 The per-user caps (recipes and pictures) are checked by counting and then writing, without a transaction, so two writes
 racing at a cap can both pass. It bounds storage; it is not an exact quota. The size limit is soft
 too, and small recipes can take an account to about twice its value
-([why](ARCHITECTURE.md#concurrency-and-race-conditions)).
+([why](ARCHITECTURE.md#concurrency-and-race-conditions)). The limits of public recipes are soft in the same way, and an
+update that makes nothing larger is not refused, also over a limit.
 
 The web app has copies of the recipe, meal plan, shopping list and import limits. Tests compare them
 with the C# source (`test/apiLimits.test.mjs`, `test/parsePastedRecipe.test.mjs`,
@@ -429,6 +561,34 @@ knows the new shape if you must roll back.
 **A nested field in a meal plan or shopping list row needs one more push, before these two:** the web app
 that knows it. If the API returns such a field first, even as a default, nobody with rows can save until
 they load the new web app.
+
+**A new kind of document** needs a version that can delete it before the first one is written. An API older
+than [deleted recipes](#deleted-recipe) does not know theirs: "Delete My Data" there would leave them until
+their 30 days are over. So they have a switch, the setting `DeletedRecipes__Enabled`:
+
+- **Before the first release that has them,** set it to `false`. Once that version is live and healthy, remove it.
+- **While it is off,** the web app's delete is refused with a 409, because it asks for a delete that can be undone.
+  A tab from before the feature deletes for good, as it always did. What is kept already can still be listed,
+  restored and deleted. Any value but `true` is off; one that is neither `true` nor `false` is also logged as a
+  warning at start-up.
+- **To check it,** look for the line `Recently deleted (DeletedRecipes:Enabled) is on.` or `is off.`, which the API logs
+  once at each start. A mistyped setting name leaves it on. From outside, while signed in:
+  `DELETE /api/recipes/<an ID that does not exist>?undo=true` is a 409 while it is off and a 404 while it is on. Make the
+  ID up: while it is on, this deletes a recipe that exists.
+- **Once one has been written, do not roll back behind that version.** Turn the switch off and fix forward.
+
+The [links to the app's recipes](#links-to-the-apps-recipes) need no switch. An API older than them does not read
+their document, and while it runs:
+
+- The demo shows the app's recipes that were replaced or turned off. The owner's version of one that was turned off
+  stays away, because Off also takes it out of the demo as stored, unless that second step had failed.
+- A new account gets a sample and the owner's version of it as two recipes.
+- With more than 20 public recipes, updating one is refused until enough are removed. Removing works.
+- Publishing a recipe again drops its `appPhoto`, so it is without a photo until it is published again by the newer
+  version.
+- "Delete my data" leaves the links.
+
+The links are kept meanwhile, so going forward again brings back what they say.
 
 | Change | First push | Later push |
 | --- | --- | --- |
@@ -520,21 +680,25 @@ start-up with a message naming the setting.
 | `<file>.documents.json` | Every user's meal plan and shopping list |
 | `<file>.shares.json` | Share records and lookups |
 | `<file>.public.json` | The public recipes, each with its photo |
+| `<file>.builtins.json` | The links to the app's recipes; no file while there are none |
+| `<file>.deleted.json` | Deleted recipes that are still kept, each with its photo, and the 24-hour records of restores |
 
 - Every write goes to `<file>.tmp` first and then replaces the file, so a crash never leaves
   half a file.
 - A lock per file serialises each read-modify-write.
-- A recipe's version is a SHA-256 of its stored JSON. The meal plan, the shopping list and a public recipe get a new
+- A recipe's version is a SHA-256 of its stored JSON. The meal plan, the shopping list, a public recipe and the links get a new
   random version on every write.
 - A file that cannot be read is an error; it is never reset, so data is not overwritten.
 
 ## Recovery
 
+- **A recipe deleted by mistake:** its owner restores it from **Recently deleted** in the app, for 30 days
+  ([deleted recipes](ARCHITECTURE.md#deleted-recipes)). Only after that is a backup needed.
 - **Restore to a point in time:** continuous backup restores the account to any moment in the
   last 7 days, into a new account. See Microsoft's docs for
   [Cosmos DB point-in-time restore](https://learn.microsoft.com/azure/cosmos-db/restore-account-continuous-backup).
   Step by step, with cost and how to point the API back: [RESTORE.md](RESTORE.md).
-  **It can make recipes public again** that the site's owner removed from public since that moment: check the
+  **It can make recipes public again** that the site's owner removed from public or turned off since that moment: check the
   "Manage demo" page after a restore.
 - **Accidental delete:** the `cosmos-cannot-delete` lock stops the account, database or container
   being deleted until the lock is removed. See [setup](setup.md#tear-down).
@@ -547,7 +711,7 @@ start-up with a message naming the setting.
 
   | Part | Deletes | Leaves |
   | --- | --- | --- |
-  | `recipes` | The recipes' shared links (each lookup, then its share record), every recipe, any link made meanwhile, then the idempotency records | The meal plan, whose entries keep their copied titles, and the shopping list |
+  | `recipes` | The recipes' shared links (each lookup, then its share record), every recipe, any link made meanwhile, then the idempotency records; before all this, and once more after it, the [deleted recipes](#deleted-recipe) still kept and, for the site's owner, the public recipes and the [links](#links-to-the-apps-recipes) | The meal plan, whose entries keep their copied titles, and the shopping list |
   | `mealPlan` | The meal plan | Everything else |
   | `shoppingList` | The shopping list | Everything else |
 

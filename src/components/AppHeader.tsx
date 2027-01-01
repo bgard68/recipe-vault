@@ -10,6 +10,7 @@ import {
   RotateCcw,
   ShieldCheck,
   Sun,
+  Trash2,
   Upload,
 } from 'lucide-react';
 import type { ChangeEvent, RefObject } from 'react';
@@ -34,7 +35,7 @@ interface AppHeaderProps {
   theme: 'light' | 'dark';
   importing: boolean;
   /**
-   * The recipe list is loading. New, Import and Restore wait for it: a load that read the list
+   * The recipe list is loading. New, Import and both restores wait for it: a load that read the list
    * before such a write was saved would then take the new recipe off the screen.
    */
   listLoading: boolean;
@@ -43,6 +44,8 @@ interface AppHeaderProps {
   fileInputRef: RefObject<HTMLInputElement | null>;
   onExport: () => void;
   onImportFile: (e: ChangeEvent<HTMLInputElement>) => void;
+  /** Only with an account. In the menu alone: on a wide screen its button is in RecipeToolbar. */
+  onRecentlyDeleted?: () => void;
   onRestoreSamples: () => void;
   onToggleTheme: () => void;
   onAccount: () => void;
@@ -65,6 +68,7 @@ export function AppHeader({
   fileInputRef,
   onExport,
   onImportFile,
+  onRecentlyDeleted,
   onRestoreSamples,
   onToggleTheme,
   onAccount,
@@ -83,6 +87,9 @@ export function AppHeader({
   const menuActions: MenuAction[] = [
     { label: 'Export recipes', icon: Download, onSelect: onExport, disabled: cannotExport },
     { label: 'Import recipes', icon: Upload, onSelect: chooseImportFile, disabled: cannotImport },
+    ...(onRecentlyDeleted
+      ? [{ label: 'Recently deleted', icon: Trash2, onSelect: onRecentlyDeleted, disabled: listLoading }]
+      : []),
     { label: 'Restore sample recipes', icon: RotateCcw, onSelect: onRestoreSamples, disabled: listLoading },
     ...(onManageDemo ? [{ label: 'Manage demo', icon: Globe, onSelect: onManageDemo }] : []),
     { label: 'Account', icon: ShieldCheck, onSelect: onAccount },

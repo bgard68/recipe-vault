@@ -43,6 +43,11 @@ param sharingEnabled bool = true
 @description('Shared links that were taken down: the SHA-256 hashes of their tokens, separated by commas (docs/setup.md, Take down a reported link). Every deployment sets it, so pass the live value to keep it (scripts/provision-azure.ps1 does); left out, every blocked link opens again. Never commit it to main.bicepparam.')
 param sharingBlockedLinks string = ''
 
+// Off is for a few minutes only: the web app always asks for a delete that can be undone, and the API
+// answers that with a 409 while this is off, so nobody can delete a single recipe in it.
+@description('False stops keeping deleted recipes for 30 days; those kept already can still be restored. Every deployment sets it, so pass the live value to keep an "off" made in the portal (scripts/provision-azure.ps1 does).')
+param deletedRecipesEnabled bool = true
+
 @secure()
 @description('User ID of the one account that may make its recipes public, for the demo and for new accounts (docs/setup.md, Public recipes). Empty: nobody may, and nothing is public. Every deployment sets it, so pass the live value to keep it (scripts/provision-azure.ps1 does). Secure so it is not shown in deployment history; never commit it to main.bicepparam.')
 param publishingOwnerUserId string = ''
@@ -307,6 +312,10 @@ resource webApp 'Microsoft.Web/sites@2024-04-01' = {
         {
           name: 'Sharing__BlockedLinks'
           value: sharingBlockedLinks
+        }
+        {
+          name: 'DeletedRecipes__Enabled'
+          value: deletedRecipesEnabled ? 'true' : 'false'
         }
         {
           name: 'Publishing__OwnerUserId'

@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Testing;
+using RecipeVault.Application.DeletedRecipes;
 using RecipeVault.Application.Idempotency;
 using RecipeVault.Application.Photos;
 using RecipeVault.Application.Publishing;
@@ -97,6 +98,14 @@ internal sealed class TestApi : IDisposable
                     // What the site's owner made public.
                     s.RemoveAll<IPublicationStore>();
                     s.AddSingleton<IPublicationStore>(PublicationStore);
+                    s.RemoveAll<IBuiltInLinkStore>();
+                    s.AddSingleton<IBuiltInLinkStore>(LinkStore);
+
+                    // The deleted recipes that are kept, over whichever recipe and picture store is
+                    // registered in the end: a test may replace those.
+                    s.RemoveAll<IDeletedRecipeStore>();
+                    s.AddSingleton<IDeletedRecipeStore>(sp => new InMemoryDeletedRecipeStore(
+                        sp.GetRequiredService<IRecipeRepository>(), sp.GetRequiredService<IRecipePhotoStore>()));
                 }
 
                 // No samples unless a test asks for them, so the list holds only what a test adds.
@@ -125,6 +134,11 @@ internal sealed class TestApi : IDisposable
     public InMemoryRecipePhotoStore PhotoStore { get; }
 
     public InMemoryPublicationStore PublicationStore { get; } = new();
+
+    /// <summary>Which of the owner's recipes stand for the app's own.</summary>
+    public InMemoryBuiltInLinkStore LinkStore { get; } = new();
+
+    public InMemoryDeletedRecipeStore DeletedStore => (InMemoryDeletedRecipeStore)Services.GetRequiredService<IDeletedRecipeStore>();
 
     /// <summary>The samples new accounts get; empty unless a test sets them.</summary>
     public TestSampleRecipes Samples { get; } = new();

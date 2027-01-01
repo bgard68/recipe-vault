@@ -1,5 +1,5 @@
 using RecipeVault.Application.Account;
-using RecipeVault.Application.Publishing;
+using RecipeVault.Application.DeletedRecipes;
 using RecipeVault.WebApi.Auth;
 using RecipeVault.WebApi.Hosting;
 using RecipeVault.WebApi.Http;
@@ -28,6 +28,13 @@ internal static class AccountEndpoints
     public const string ConfirmChosenRequiredMessage =
         "To delete the chosen data, send the header X-Confirm-Delete-All: delete-chosen-data.";
 
+    /// <summary>Whether the request has <see cref="ConfirmHeader"/> once, with exactly this value.</summary>
+    public static bool IsConfirmed(HttpRequest request, string value)
+    {
+        var confirm = request.Headers[ConfirmHeader];
+        return confirm.Count == 1 && string.Equals(confirm[0], value, StringComparison.Ordinal);
+    }
+
     public static IEndpointRouteBuilder MapAccountEndpoints(this IEndpointRouteBuilder app)
     {
         // Sign-in is required by the fallback policy (AuthorizationSetup). One call can issue a
@@ -43,18 +50,18 @@ internal static class AccountEndpoints
     /// <c>{ "deletedCount": n, "deletedParts": [...] }</c>, n the recipes this call deleted: a repeat
     /// answers 0. Without <c>parts</c> it deletes the recipes only and answers <c>deletedCount</c>
     /// alone, as before there was a choice: a tab still open from then promised its user just that.
+    /// The deleted recipes that are still kept go with the recipes, and are not counted.
     /// </summary>
     private static async Task<IResult> DeleteAllDataAsync(
         HttpContext context,
-        PublishedRecipeRemovalService recipes,
+        DeletedRecipeService recipes,
         ILoggerFactory loggers,
         CancellationToken cancellationToken)
     {
         var user = ClientUser.SignedIn(context.User);
         var choice = context.Request.Query["parts"];
         var chosen = choice.Count > 0;
-        var confirm = context.Request.Headers[ConfirmHeader];
-        if (confirm.Count != 1 || !string.Equals(confirm[0], chosen ? ConfirmChosenValue : ConfirmValue, StringComparison.Ordinal))
+        if (!IsConfirmed(context.Request, chosen ? ConfirmChosenValue : ConfirmValue))
         {
             return ApiResults.Error(StatusCodes.Status400BadRequest, chosen ? ConfirmChosenRequiredMessage : ConfirmRequiredMessage);
         }

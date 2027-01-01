@@ -1,5 +1,5 @@
-// "Make recipe public" and "Manage demo" in the real App, over a fake MSAL client and a scripted API:
-// nobody but the owner sees them or asks for them, no notes or photo go out that the owner has not
+// "Manage demo" and its question about notes and photo in the real App, over a fake MSAL client and a scripted
+// API: nobody but the owner sees them or asks for them, no notes or photo go out that the owner has not
 // ticked and seen, and nothing is said to have worked before the API said so.
 import './support/dom.mjs';
 import './support/entraEnv.mjs';
@@ -14,8 +14,7 @@ import { App } from '../src/App.tsx';
 import { DEMO_RECIPES } from '../src/data/demoRecipes.ts';
 import { RecipeVersions } from '../src/api/recipeVersions.ts';
 import { useFocusAfter } from '../src/hooks/useFocusAfter.ts';
-import { useMakePublicWindow } from '../src/hooks/useMakePublicWindow.ts';
-import { demoCountsText, updatedText, updateHint, waitingText } from '../src/utils/demoPanelText.ts';
+import { useIncludeQuestion } from '../src/hooks/useIncludeQuestion.ts';
 import { account, fakeMsal, tokenResult } from './support/fakeMsal.mjs';
 import { jpegOf } from './support/photos.mjs';
 
@@ -30,6 +29,10 @@ const OWNER = account('owner');
 const OTHER = account('other');
 const PHOTO = 'aaaaaaaaaaaaaaaa';
 const NEW_PHOTO = 'bbbbbbbbbbbbbbbb';
+// The list is by title and shows 24 at first: these come before all of the app's.
+const SOUP = 'A Soup';
+const BREAD = 'A Bread';
+const CAKE = 'A Cake';
 
 const recipe = (id, title, extra = {}) => ({
   id,
@@ -76,6 +79,7 @@ let restores;
 let msal;
 let recipes;
 let publications;
+let builtIns;
 /** Who the API lets publish. */
 let mayPublish;
 let requests;
@@ -90,8 +94,18 @@ async function api(url, init = {}) {
   if (special) return special;
   if (pathname === '/api/health') return json(200, { storage: 'cosmos' });
   if (pathname === '/api/auth/me') return json(200, mayPublish ? { canPublish: true } : {});
-  if (pathname === '/api/publications') return json(200, { publications, limit: 20 });
-  const [, id, part] = /^\/api\/recipes\/([^/]+)(?:\/(\w+))?$/.exec(pathname) ?? [];
+  if (pathname === '/api/publications') {
+    return json(200, { publications, limit: 50, newAccountsLimit: 20, photosLimit: 20, builtIns });
+  }
+  if (pathname === '/api/publications/built-ins') {
+    for (const change of JSON.parse(init.body).changes) {
+      const empty = { recipeId: null, hidden: false, copiedPhoto: null, keepBoth: [] };
+      const before = builtIns.find((one) => one.builtInId === change.builtInId) ?? empty;
+      builtIns = [...builtIns.filter((one) => one !== before), { ...before, ...change }];
+    }
+    return json(200, { builtIns });
+  }
+  const [, id, part] = /^\/api\/recipes\/([^/]+)(?:\/(.+))?$/.exec(pathname) ?? [];
   const stored = recipes.find((r) => r.id === id);
   if (part === 'photo') {
     return new Response(jpegOf(), { status: 200, headers: { 'Content-Type': 'image/jpeg', ETag: `"${stored.photo}"` } });
@@ -124,8 +138,9 @@ async function api(url, init = {}) {
 
 beforeEach(() => {
   mayPublish = true;
-  recipes = [recipe('a', 'Soup', { notes: 'Aunt May is ill.', photo: PHOTO }), recipe('b', 'Bread'), recipe('c', 'Cake')];
+  recipes = [recipe('a', SOUP, { notes: 'Aunt May is ill.', photo: PHOTO }), recipe('b', BREAD), recipe('c', CAKE)];
   publications = [];
+  builtIns = [];
   requests = [];
   intercept = () => undefined;
   console.error = () => undefined; // The failures scripted here are logged by design.
@@ -161,46 +176,52 @@ const bodyOf = (request) => JSON.parse(request.body);
 /** The header's button; its More menu for phones holds the same action once opened. */
 const headerButton = (label) => document.querySelector(`header button[aria-label="${label}"]`);
 const recipeAction = (label) => document.querySelector(`.detail-header button[aria-label="${label}"]`);
-const makePublicWindow = () => screen.findByRole('dialog', { name: /^(Make recipe public|Public recipe options)$/ });
+const question = (name = /in the demo\?$|to new accounts\?$|for new accounts\?$|^Notes and photo of/) =>
+  screen.findByRole('dialog', { name });
 const box = (dialog, name) => within(dialog).getByRole('checkbox', { name });
 const press = (dialog, name) => fireEvent.click(within(dialog).getByRole('button', { name }));
 
 async function signInAs(who) {
   msal.script({ loginPopup: () => tokenResult(who) });
   fireEvent.click(await screen.findByRole('button', { name: /Sign In \/ Create Account/ }));
-  await screen.findByRole('button', { name: 'Soup' });
+  await screen.findByRole('button', { name: SOUP });
 }
 async function start() {
   render(h(App));
   await signInAs(OWNER);
   await waitFor(() => assert.ok(headerButton('Manage demo')));
 }
-async function openWindow(title = 'Soup') {
-  fireEvent.click(screen.getByRole('button', { name: title }));
-  fireEvent.click(recipeAction('Make public'));
-  const dialog = await makePublicWindow();
-  await within(dialog).findByRole('checkbox', { name: 'Show it in the demo' });
-  return dialog;
-}
-const PUBLIC = /^My public recipes/;
-const OTHERS = /^My other recipes/;
-const BUILT_IN = /^Built into the app/;
-const heading = (name) => screen.getByRole('button', { name });
-const isOpen = (name) => heading(name).getAttribute('aria-expanded') === 'true';
-/** The recipes listed in a section now. */
-const listed = (name) =>
-  [...heading(name).closest('section').querySelectorAll('li h4')].map((title) => title.textContent);
-/** Opens the page and waits for its lists. */
+const switchOf = (title) => document.querySelector(`[role="switch"][aria-label="${title}, in the demo"]`);
+const rowOf = (title) => switchOf(title)?.closest('li');
+const stateOf = (title) => rowOf(title)?.querySelector('.md-place').textContent;
+const stateSays = (title, text) => waitFor(() => assert.equal(stateOf(title), text));
+/** The recipes listed now. */
+const listed = () => [...document.querySelectorAll('.md-rows h4')].map((title) => title.textContent);
+/** Opens the page and waits for its list. */
 async function openPage() {
   fireEvent.click(headerButton('Manage demo'));
-  await waitFor(() => assert.match(heading(PUBLIC).textContent, /\d+ of \d+/));
+  await waitFor(() => assert.ok(switchOf(BREAD)));
 }
-/** What the panel at the top says: its heading and the line under it. */
-const panelText = () =>
-  [...document.querySelectorAll('.md-panel [role="status"] > *')].map((line) => line.textContent).join('\n');
-const panelSays = (text) => waitFor(() => assert.equal(panelText(), text));
-const waitsFor = (title) =>
-  [...document.querySelectorAll('.md-panel li')].find((row) => row.textContent.includes(title))?.textContent;
+/** Opens the question from the recipe's row. */
+async function openQuestion(title = SOUP) {
+  await openPage();
+  fireEvent.click(switchOf(title));
+  return await choices();
+}
+/** The question, once the recipe was read for it. */
+async function choices() {
+  const dialog = await question();
+  await within(dialog).findByText('Anyone can see it, without signing in.');
+  return dialog;
+}
+/** Chooses an item of the row's More menu. */
+function fromMenu(title, item) {
+  clickOn(screen.getByRole('button', { name: `More for ${title}` }));
+  fireEvent.click(screen.getByRole('menuitem', { name: item }));
+}
+/** What the notice at the top says: its heading and the line under it. */
+const noticeText = () => [...document.querySelectorAll('.md-notice-text > p')].map((line) => line.textContent).join('\n');
+const noticeSays = (text) => waitFor(() => assert.equal(noticeText(), text));
 const search = (value) => fireEvent.change(screen.getByRole('searchbox', { name: 'Search all recipes' }), { target: { value } });
 const pageButton = (name) => screen.getByRole('button', { name });
 /** A click with the focus that a real one gives, which fireEvent leaves out. */
@@ -215,6 +236,7 @@ const focusIsOn = (element) =>
     assert.equal(wordsOf(document.activeElement).slice(0, 200), wordsOf(element()).slice(0, 200));
     assert.ok(document.activeElement === element());
   });
+const heading = () => screen.getByRole('heading', { name: 'Manage demo' });
 const puts = () => requests.filter(({ line }) => /^PUT .*publication$/.test(line));
 
 /** Holds every answer to `line` until the returned function is called. */
@@ -225,37 +247,37 @@ function hold(line) {
   return () => act(async () => release());
 }
 
-test('for anybody but the owner there is no button, no page and no request for public recipes', async () => {
+test('for anybody but the owner there is no button, no page and no request for what is in the demo', async () => {
   mayPublish = false;
   render(h(App));
   await signInAs(OTHER);
   await waitFor(() => assert.equal(sent('GET /api/auth/me').length, 1));
   await settle();
-  fireEvent.click(screen.getByRole('button', { name: 'Soup' }));
+  fireEvent.click(screen.getByRole('button', { name: SOUP }));
   assert.ok(recipeAction('Share recipe'));
-  assert.equal(recipeAction('Make public'), null);
+  assert.equal(recipeAction('Put in the demo'), null);
+  assert.equal(recipeAction('Take out of the demo'), null);
   assert.equal(headerButton('Manage demo'), null);
   assert.deepEqual(requests.filter(({ line }) => line.includes('publication')), []);
 });
 
-test('unticked notes and photo are not sent, and it is public only once the API says so', async () => {
+test('unticked notes and photo are not sent, and the switch moves only once the API says so', async () => {
   await start();
-  const dialog = await openWindow();
+  const dialog = await openQuestion();
   assert.match(dialog.textContent, /Aunt May is ill\./, 'the notes are shown beside their box');
-  assert.deepEqual(
-    ['Show it in the demo', 'Give it to new accounts', 'Include my photo', 'Include my notes'].map((n) => box(dialog, n).checked),
-    [true, false, false, false]
-  );
+  assert.deepEqual(['Show my photo', 'Show my notes'].map((n) => box(dialog, n).checked), [false, false]);
   const release = hold('PUT /api/recipes/a/publication');
-  press(dialog, 'Make public');
-  press(dialog, 'Make public');
+  press(dialog, 'Put in the demo');
+  press(dialog, 'Put in the demo');
   await settle();
-  assert.doesNotMatch(toast(), /public/);
+  assert.doesNotMatch(toast(), /demo/);
+  assert.equal(switchOf(SOUP).checked, false);
   fireEvent.keyDown(document.activeElement, { key: 'Escape' });
-  assert.ok(await makePublicWindow(), 'it stays open while it saves');
+  assert.ok(await question(), 'it stays open while it saves');
   await release();
-  await waitFor(() => assert.equal(toast(), '"Soup" is public now.'));
-  assert.equal(screen.queryByRole('dialog', { name: 'Make recipe public' }), null);
+  await waitFor(() => assert.equal(toast(), `“${SOUP}” is in the demo. Anyone can see it.`));
+  assert.equal(screen.queryByRole('dialog'), null);
+  assert.equal(switchOf(SOUP).checked, true);
   assert.equal(puts().length, 1, 'pressing twice sends once');
   assert.deepEqual(bodyOf(puts()[0]), { inDemo: true, forNewAccounts: false, notes: null, photo: null });
 });
@@ -263,93 +285,101 @@ test('unticked notes and photo are not sent, and it is public only once the API 
 test('the photo can be ticked only once it is on screen', async () => {
   await start();
   const release = hold('GET /api/recipes/a/photo');
-  const dialog = await openWindow();
-  const photoBox = () => box(dialog, 'Include my photo');
+  const dialog = await openQuestion();
+  const photoBox = () => box(dialog, 'Show my photo');
   assert.equal(photoBox().disabled, true, 'while it loads');
   await release();
   await waitFor(() => assert.equal(photoBox().disabled, false));
   assert.ok(within(dialog).getByRole('img', { name: 'Your photo of this recipe' }));
   fireEvent.click(photoBox());
-  press(dialog, 'Make public');
-  await waitFor(() => assert.equal(bodyOf(sent('PUT /api/recipes/a/publication')[0]).photo, PHOTO));
+  press(dialog, 'Put in the demo');
+  await waitFor(() => assert.equal(bodyOf(puts()[0]).photo, PHOTO));
 });
 
-test('a photo that cannot be shown is not sent, even for a recipe whose photo is public', async () => {
-  publications = [publication('a', 'Soup', { photo: PHOTO })];
+test('a photo that cannot be shown is not sent, even for a recipe whose photo is in the demo', async () => {
+  publications = [publication('a', SOUP, { photo: PHOTO })];
   intercept = (method, path) => (path.endsWith('/photo') ? json(404, { error: 'Not found' }) : undefined);
   await start();
-  const dialog = await openWindow();
-  await within(dialog).findByText(/the public recipe will have no photo/);
-  assert.equal(box(dialog, 'Include my photo').disabled, true);
-  press(dialog, 'Update');
-  await waitFor(() => assert.equal(bodyOf(sent('PUT /api/recipes/a/publication')[0]).photo, null));
+  await openPage();
+  fromMenu(SOUP, 'Notes and photo…');
+  const dialog = await choices();
+  await within(dialog).findByText('Your photo could not be loaded, so it is left out.');
+  assert.equal(box(dialog, 'Show my photo').disabled, true);
+  press(dialog, 'Update the demo');
+  await waitFor(() => assert.equal(bodyOf(puts()[0]).photo, null));
 });
 
-test('when the photo was replaced elsewhere, the window says so, and the new one is not ticked', async () => {
+test('when the photo was replaced elsewhere, the question says so, and the new one is not ticked', async () => {
   await start();
-  const dialog = await openWindow();
-  await waitFor(() => assert.equal(box(dialog, 'Include my photo').disabled, false));
-  fireEvent.click(box(dialog, 'Include my photo'));
+  const dialog = await openQuestion();
+  await waitFor(() => assert.equal(box(dialog, 'Show my photo').disabled, false));
+  fireEvent.click(box(dialog, 'Show my photo'));
   recipes = recipes.map((r) => (r.id === 'a' ? { ...r, photo: NEW_PHOTO } : r));
   intercept = (method) => (method === 'PUT' ? json(409, { error: 'Changed' }) : undefined);
-  press(dialog, 'Make public');
+  press(dialog, 'Put in the demo');
   assert.match((await within(dialog).findByRole('alert')).textContent, /photo are not the ones you were shown/);
-  await waitFor(() => assert.equal(box(dialog, 'Include my photo').checked, false));
+  await waitFor(() => assert.equal(box(dialog, 'Show my photo').checked, false));
   intercept = () => undefined;
-  press(dialog, 'Make public');
-  await waitFor(() => assert.equal(sent('PUT /api/recipes/a/publication').length, 2));
-  assert.equal(bodyOf(sent('PUT /api/recipes/a/publication')[1]).photo, null);
+  await waitFor(() => assert.equal(within(dialog).getByRole('button', { name: 'Put in the demo' }).disabled, false));
+  press(dialog, 'Put in the demo');
+  await waitFor(() => assert.equal(puts().length, 2));
+  assert.equal(bodyOf(puts()[1]).photo, null);
 });
 
 test('after a refusal the choices stay while the recipe is read again, and only the changed notes are unticked', async () => {
   await start();
-  const dialog = await openWindow();
-  await waitFor(() => assert.equal(box(dialog, 'Include my photo').disabled, false));
-  for (const name of ['Show it in the demo', 'Give it to new accounts', 'Include my photo', 'Include my notes']) {
-    fireEvent.click(box(dialog, name));
-  }
-  const ticks = () =>
-    ['Show it in the demo', 'Give it to new accounts', 'Include my photo', 'Include my notes'].map((n) => box(dialog, n).checked);
+  await openPage();
+  fromMenu(SOUP, 'Give to new accounts');
+  const dialog = await choices();
+  await waitFor(() => assert.equal(box(dialog, 'Show my photo').disabled, false));
+  for (const name of ['Show my photo', 'Show my notes']) fireEvent.click(box(dialog, name));
+  const ticks = () => ['Show my photo', 'Show my notes'].map((n) => box(dialog, n).checked);
   recipes = recipes.map((r) => (r.id === 'a' ? { ...r, notes: 'Now something private.' } : r));
   const release = hold('GET /api/recipes/a');
-  press(dialog, 'Make public');
+  press(dialog, 'Give to new accounts');
   await within(dialog).findByRole('alert');
-  assert.deepEqual(ticks(), [false, true, true, true]);
-  press(dialog, 'Make public');
+  assert.deepEqual(ticks(), [true, true]);
+  press(dialog, 'Give to new accounts');
   assert.equal(puts().length, 1, 'not again before the new notes are shown');
   await release();
   await within(dialog).findByText('Now something private.');
-  await waitFor(() => assert.deepEqual(ticks(), [false, true, true, false]));
-  press(dialog, 'Make public');
+  await waitFor(() => assert.deepEqual(ticks(), [true, false]));
+  press(dialog, 'Give to new accounts');
   await waitFor(() => assert.equal(puts().length, 2));
+  // Still for new accounts only, as was asked for.
   assert.deepEqual(bodyOf(puts()[1]), { inDemo: false, forNewAccounts: true, notes: null, photo: PHOTO });
 });
 
-test('while the demo is being updated, the window of another recipe can be closed and does not say that it saves', async () => {
-  publications = [publication('b', 'Bread', { changed: true })];
+test('while the demo is being updated, the question of another recipe can be closed and does not say that it saves', async () => {
+  publications = [publication('b', BREAD, { changed: true })];
   await start();
+  // Asked first, as nothing new can be started during an update; then answered in the middle of one.
   await openPage();
   const release = hold('PUT /api/recipes/b/publication');
-  fireEvent.click(pageButton('Update the demo'));
+  clickOn(switchOf(SOUP));
+  const dialog = await choices();
+  // Behind the question, where only a test can press it.
+  fireEvent.click([...document.querySelectorAll('.md-notice button')].find((button) => button.textContent === 'Update all'));
   await waitFor(() => assert.equal(puts().length, 1));
-  fireEvent.click(pageButton('Recipes'));
-  const dialog = await openWindow('Cake');
   assert.doesNotMatch(dialog.textContent, /Saving/);
-  assert.equal(within(dialog).getByRole('button', { name: 'Make public' }).disabled, true);
+  assert.match(dialog.textContent, /Another update is running/);
+  assert.equal(within(dialog).getByRole('button', { name: 'Put in the demo' }).disabled, true);
   fireEvent.keyDown(document.activeElement, { key: 'Escape' });
-  assert.equal(screen.queryByRole('dialog', { name: 'Make recipe public' }), null);
+  assert.equal(screen.queryByRole('dialog'), null);
   await release();
+  assert.equal(sent('PUT /api/recipes/a/publication').length, 0);
 });
 
-test("the window's late read does not undo a favorite just given", async () => {
+test("the question's late read does not undo a favorite just given", async () => {
   await start();
-  fireEvent.click(screen.getByRole('button', { name: 'Soup' }));
+  fireEvent.click(screen.getByRole('button', { name: SOUP }));
   const old = json(200, recipes[0], { ETag: '"v1"' });
   let release;
   const gate = new Promise((resolve) => (release = resolve));
   intercept = (method, path) => (`${method} ${path}` === 'GET /api/recipes/a' ? gate.then(() => old) : undefined);
-  fireEvent.click(recipeAction('Make public'));
-  await makePublicWindow();
+  await waitFor(() => assert.equal(recipeAction('Put in the demo').disabled, false));
+  fireEvent.click(recipeAction('Put in the demo'));
+  await question();
   const isFavorite = () => recipeAction('Toggle favorite').getAttribute('aria-pressed');
   fireEvent.click(recipeAction('Toggle favorite'));
   await waitFor(() => assert.equal(sent('PUT /api/recipes/a').length, 1));
@@ -360,25 +390,12 @@ test("the window's late read does not undo a favorite just given", async () => {
   assert.equal(isFavorite(), 'true');
 });
 
-test('Remove in the window asks first too', async () => {
-  publications = [publication('b', 'Bread')];
-  await start();
-  const dialog = await openWindow('Bread');
-  assert.match(dialog.textContent, /This recipe is public\. Anyone can see it, without signing in\./);
-  press(dialog, 'Remove');
-  await settle();
-  assert.equal(sent('DELETE /api/recipes/b/publication').length, 0);
-  const question = within(dialog).getByRole('group', { name: 'Remove "Bread"? Your own recipe stays.' });
-  press(question, 'Remove');
-  await waitFor(() => assert.equal(toast(), '"Bread" is not public any more.'));
-});
-
 test('an update of the demo goes no further, and says nothing, once the owner has signed out', async () => {
-  publications = [publication('b', 'Bread', { changed: true }), publication('c', 'Cake', { changed: true })];
+  publications = [publication('b', BREAD, { changed: true }), publication('c', CAKE, { changed: true })];
   await start();
   await openPage();
   const release = hold('PUT /api/recipes/b/publication');
-  fireEvent.click(screen.getByRole('button', { name: 'Update the demo' }));
+  fireEvent.click(pageButton('Update all'));
   await waitFor(() => assert.equal(sent('PUT /api/recipes/b/publication').length, 1));
   fireEvent.click(headerButton('Sign out'));
   mayPublish = false;
@@ -388,60 +405,62 @@ test('an update of the demo goes no further, and says nothing, once the owner ha
   assert.equal(sent('PUT /api/recipes/c/publication').length, 0);
   assert.equal(document.querySelector('.manage-demo'), null);
   // "Recently Updated" is a sort order of the list.
-  assert.doesNotMatch(document.body.textContent, /Updated \d|is updated|Bread"|Manage demo/);
+  assert.doesNotMatch(document.body.textContent, /Updated\.|Updating|is updated|Bread”|Manage demo/);
 });
 
-test('Update the demo sends what is safe, and offers a look at recipes whose notes or photo changed', async () => {
+test('Update all sends what is safe, and offers a look at recipes whose notes or photo changed', async () => {
+  recipes = recipes.map((r) => (r.id === 'c' ? { ...r, photo: NEW_PHOTO } : r));
   publications = [
-    publication('a', 'Soup', { changed: true, notesChanged: true, includesNotes: true }),
-    publication('b', 'Bread', { changed: true, forNewAccounts: true }),
-    publication('c', 'Cake', { changed: true, photoChanged: true, photo: PHOTO }),
+    publication('a', SOUP, { changed: true, notesChanged: true, includesNotes: true }),
+    publication('b', BREAD, { changed: true, forNewAccounts: true }),
+    publication('c', CAKE, { changed: true, photoChanged: true, photo: PHOTO }),
   ];
   await start();
   await openPage();
-  await panelSays('You changed 3 recipes\nThe demo still shows the old versions.');
-  assert.ok(screen.getByText('Puts your new version in the demo and in new accounts.'), 'only Bread is sent');
-  clickOn(pageButton('Update the demo'));
-  await panelSays('The demo is updated\nIt now shows your new Bread.');
+  await noticeSays('You edited 3 recipes.\nThe demo shows the old versions.');
+  clickOn(pageButton('Update all'));
+  await noticeSays(`2 recipes have new notes or a new photo.\nLook at: ${CAKE}, ${SOUP}`);
+  assert.equal(toast(), 'Updated.');
   assert.deepEqual(puts().map(({ line }) => line), ['PUT /api/recipes/b/publication']);
   assert.deepEqual(bodyOf(puts()[0]), { inDemo: true, forNewAccounts: true, notes: null, photo: null });
-  await focusIsOn(() => screen.getByRole('heading', { name: 'The demo is updated' }));
-  assert.equal(screen.queryByRole('button', { name: 'Update the demo' }), null);
-  assert.ok(screen.getByText('Its photo changed too. Look at it first.'));
+  await focusIsOn(heading);
+  assert.equal(screen.queryByRole('button', { name: 'Update all' }), null);
+  assert.equal(stateOf(CAKE), 'Edited. Look at the photo before it goes in');
 
-  fireEvent.click(pageButton('Look at Soup'));
-  const dialog = await makePublicWindow();
+  fireEvent.click(pageButton(`Look at ${SOUP}`));
+  const dialog = await choices();
   await within(dialog).findByText('Aunt May is ill.');
   assert.equal(puts().length, 1);
-  // What is public now is not what is stored: ticking it is a choice for after reading it.
-  assert.equal(box(dialog, 'Include my notes').checked, false);
-  assert.match(dialog.textContent, /changed since you made them public/);
+  // What is in the demo is not what is stored: ticking it is a choice for after reading it.
+  assert.equal(box(dialog, 'Show my notes').checked, false);
+  assert.match(dialog.textContent, /Your notes changed\. Tick the box to show these\./);
 });
 
-test('Update the demo reads the list again, so notes changed since the page was opened are not sent', async () => {
-  publications = [publication('a', 'Soup', { changed: true, includesNotes: true })];
+test('Update all reads the list again, so notes changed since the page was opened are not sent', async () => {
+  publications = [publication('a', SOUP, { changed: true, includesNotes: true })];
   await start();
   await openPage();
-  publications = [publication('a', 'Soup', { changed: true, includesNotes: true, notesChanged: true })];
-  fireEvent.click(pageButton('Update the demo'));
-  assert.ok(await screen.findByRole('button', { name: 'Look at Soup' }));
+  publications = [publication('a', SOUP, { changed: true, includesNotes: true, notesChanged: true })];
+  fireEvent.click(pageButton('Update all'));
+  assert.ok(await screen.findByRole('button', { name: `Look at ${SOUP}` }));
   assert.deepEqual(puts(), []);
-  assert.equal(screen.queryByRole('dialog'), null, 'only a press opens the window');
+  assert.equal(screen.queryByRole('dialog'), null, 'only a press opens the question');
 });
 
-test('Update the demo keeps notes and a photo public that did not change', async () => {
-  publications = [publication('a', 'Soup', { changed: true, forNewAccounts: true, includesNotes: true, photo: PHOTO })];
+test('Update all keeps notes and a photo in the demo that did not change', async () => {
+  publications = [publication('a', SOUP, { changed: true, forNewAccounts: true, includesNotes: true, photo: PHOTO })];
   await start();
   await openPage();
-  clickOn(pageButton('Update the demo'));
-  await panelSays('The demo is updated\nIt now shows your new Soup.');
+  clickOn(pageButton('Update all'));
+  await waitFor(() => assert.equal(toast(), 'Updated.'));
   assert.deepEqual(puts().map(bodyOf), [
     { inDemo: true, forNewAccounts: true, notes: 'Aunt May is ill.', photo: PHOTO },
   ]);
+  assert.equal(stateOf(SOUP), 'In the demo. New accounts get it too');
 });
 
-test('while it updates, the panel says which recipe it is at; one that fails keeps its reason and the button', async () => {
-  publications = [publication('b', 'Bread', { changed: true }), publication('c', 'Cake', { changed: true })];
+test('while it updates, the notice says which recipe it is at; one that fails keeps its reason and the button', async () => {
+  publications = [publication('b', BREAD, { changed: true }), publication('c', CAKE, { changed: true })];
   await start();
   await openPage();
   let release;
@@ -450,186 +469,150 @@ test('while it updates, the panel says which recipe it is at; one that fails kee
     if (method !== 'PUT') return undefined;
     return path.includes('/b/') ? gate.then(() => json(422, { error: 'This recipe is too large.' })) : undefined;
   };
-  fireEvent.click(pageButton('Update the demo'));
-  await panelSays('Updating the demo\n1 of 2: Bread');
-  assert.equal(pageButton('Updating…').disabled, true);
+  fireEvent.click(pageButton('Update all'));
+  await noticeSays(`Updating…\n1 of 2: ${BREAD}`);
+  assert.equal(screen.queryByRole('button', { name: 'Update all' }), null);
+  assert.equal(switchOf(SOUP).disabled, true);
   await act(async () => release());
-  await panelSays('1 recipe is updated, 1 is not\nThe demo still shows the old version of this one.');
-  assert.equal(waitsFor('Bread'), 'BreadThis recipe is too large.');
-  assert.equal(waitsFor('Cake'), undefined);
-  assert.equal(pageButton('Update the demo').disabled, false);
+  await noticeSays(`1 recipe is updated, 1 is not.\nNot updated: ${BREAD}`);
+  assert.match(document.querySelector('.manage-demo [role="status"]').textContent, /1 recipe is updated, 1 is not\. Not updated: A Bread/);
+  assert.match(stateOf(BREAD), /This recipe is too large\./);
+  assert.equal(stateOf(CAKE), 'In the demo');
+  assert.equal(pageButton('Try again').disabled, false);
 });
 
 test('an update whose answer was lost counts as done when the list says so', async () => {
-  publications = [publication('b', 'Bread', { changed: true })];
+  publications = [publication('b', BREAD, { changed: true })];
   await start();
   await openPage();
   intercept = (method) => {
     if (method !== 'PUT') return undefined;
-    publications = [publication('b', 'Bread')];
+    publications = [publication('b', BREAD)];
     return json(500, { error: 'Internal server error.' });
   };
-  fireEvent.click(pageButton('Update the demo'));
-  await panelSays('The demo is updated\nIt now shows your new Bread.');
+  fireEvent.click(pageButton('Update all'));
+  await waitFor(() => assert.equal(toast(), 'Updated.'));
+  assert.equal(stateOf(BREAD), 'In the demo');
+  assert.equal(noticeText(), '');
 });
 
-test('the texts name only the places a recipe is in', () => {
-  const demo = { title: 'Soup', inDemo: true, forNewAccounts: false };
-  const given = { title: 'Cake', inDemo: false, forNewAccounts: true };
-  assert.equal(waitingText([demo]).detail, 'The demo still shows the old version.');
-  assert.equal(waitingText([given]).detail, 'New accounts still get the old version.');
-  assert.equal(waitingText([demo, given]).detail, 'The demo and new accounts still have the old versions.');
-  assert.equal(updateHint([demo, demo]), 'Puts your new versions in the demo.');
-  assert.equal(updateHint([given]), 'Puts your new version in new accounts.');
-  assert.deepEqual(updatedText([given]), {
-    heading: 'New accounts are updated',
-    detail: 'New accounts now get your new Cake.',
-  });
-});
-
-test('the line under the title counts what is really in the demo, and leaves out what is not known', async () => {
-  const counts = { builtIn: 34, builtInForNewAccounts: 7 };
-  assert.equal(demoCountsText({ ...counts, mine: null }), '34 recipes in the demo are built into the app.');
-  assert.match(demoCountsText({ ...counts, mine: [] }), /^The demo shows 34 recipes, all built into the app\. .* with 7\.$/);
+test('the texts name only the places a recipe is in', async () => {
   publications = [
-    publication('a', 'Soup', { forNewAccounts: true }),
-    publication('b', 'Bread'),
-    publication('c', 'Cake', { inDemo: false, forNewAccounts: true }),
+    publication('b', BREAD, { changed: true }),
+    publication('c', CAKE, { inDemo: false, forNewAccounts: true, changed: true }),
   ];
   await start();
   await openPage();
-  const all = DEMO_RECIPES.length;
-  assert.ok(
-    screen.getByText(`The demo shows ${all + 2} recipes: 2 of yours and ${all} built into the app. New accounts start with 9.`)
-  );
+  assert.equal(stateOf(SOUP), 'Not in the demo');
+  assert.equal(stateOf(BREAD), 'Edited. Demo shows the old version');
+  assert.equal(stateOf(CAKE), 'Edited. New accounts get the old version');
+  assert.equal(noticeText(), 'You edited 2 recipes.\nThe old versions are still in use.');
+  clickOn(pageButton(`Update ${CAKE}`));
+  await stateSays(CAKE, 'Not in the demo. New accounts get it');
+  assert.deepEqual(bodyOf(puts()[0]), { inDemo: false, forNewAccounts: true, notes: null, photo: null });
+  assert.equal(noticeText(), 'You edited 1 recipe.\nThe demo shows the old version.');
 });
 
-test('the header says that its page is open, and with nothing changed there is no button to update', async () => {
-  publications = [publication('b', 'Bread')];
+test('the line under the title counts what is really in the demo, and is left out while that is not known', async () => {
+  publications = [
+    publication('a', SOUP, { forNewAccounts: true }),
+    publication('b', BREAD),
+    publication('c', CAKE, { inDemo: false, forNewAccounts: true }),
+  ];
+  builtIns = [{ builtInId: DEMO_RECIPES[0].id, recipeId: null, hidden: true, copiedPhoto: null, keepBoth: [] }];
+  await start();
+  const release = hold('GET /api/publications');
+  fireEvent.click(headerButton('Manage demo'));
+  await screen.findByText('Loading your recipes…');
+  assert.doesNotMatch(document.querySelector('.manage-demo').textContent, /in the demo/);
+  assert.equal(screen.queryAllByRole('switch').length, 0, 'no switch says off before it is known');
+  await release();
+  await screen.findByText(`${DEMO_RECIPES.length + 1} recipes are in the demo.`);
+});
+
+test('the header says that its page is open, and with nothing edited there is no button to update', async () => {
+  publications = [publication('b', BREAD)];
   await start();
   assert.equal(headerButton('Manage demo').getAttribute('aria-current'), null);
   await openPage();
   assert.equal(headerButton('Manage demo').getAttribute('aria-current'), 'page');
-  await panelSays('The demo shows your latest recipes.');
-  assert.equal(screen.queryByRole('button', { name: 'Update the demo' }), null);
+  assert.equal(noticeText(), '');
+  assert.equal(screen.queryByRole('button', { name: 'Update all' }), null);
 });
 
 test('a list that could not be loaded says why, and Try again loads it', async () => {
-  publications = [publication('b', 'Bread')];
+  publications = [publication('b', BREAD)];
   await start();
   intercept = (method, path) => (path === '/api/publications' ? json(500, { error: 'Internal server error.' }) : undefined);
   fireEvent.click(headerButton('Manage demo'));
-  await screen.findByText(/^Your public recipes could not be loaded\. ./);
-  // Bread is public: listed here it would be said not to be.
-  assert.deepEqual(listed(OTHERS), []);
+  await screen.findByText(/^This page could not be loaded\. ./);
+  // Bread is in the demo: listed here it would be said not to be.
+  assert.deepEqual(listed(), []);
   intercept = () => undefined;
   fireEvent.click(pageButton('Try again'));
-  await waitFor(() => assert.deepEqual(listed(PUBLIC), ['Bread']));
-  assert.deepEqual(listed(OTHERS), ['Cake', 'Soup']);
+  await stateSays(BREAD, 'In the demo');
+  assert.equal(stateOf(CAKE), 'Not in the demo');
 });
 
-test('Remove asks first, a double click removes nothing unasked, and the focus goes on to the next card', async () => {
-  publications = [publication('a', 'Soup', { forNewAccounts: true }), publication('b', 'Bread'), publication('c', 'Cake')];
-  await start();
-  await openPage();
-  const deletes = () => requests.filter(({ line }) => line.startsWith('DELETE')).length;
-  const remove = (title) => {
-    clickOn(pageButton(`Remove ${title}`));
-    clickOn(pageButton('Remove'));
-  };
-  fireEvent.click(pageButton('Remove Soup'), { detail: 1 });
-  const question = screen.getByRole('group', { name: 'Remove "Soup"? Your own recipe stays.' });
-  assert.ok(document.activeElement === question);
-  assert.match(question.textContent, /Accounts that already have it keep it\./);
-  // The second click of a double click lands on what is there by now.
-  fireEvent.click(pageButton('Remove'), { detail: 2 });
-  assert.equal(deletes(), 0);
-  fireEvent.click(within(question).getByRole('button', { name: 'Cancel' }));
-  await focusIsOn(() => pageButton('Remove Soup'));
-
-  remove('Soup');
-  await waitFor(() => assert.equal(toast(), '"Soup" is not public any more.'));
-  assert.equal(deletes(), 1);
-  await focusIsOn(() => pageButton('Options for Bread'));
-  remove('Cake');
-  await focusIsOn(() => pageButton('Options for Bread'));
-  await waitFor(() => assert.deepEqual(listed(PUBLIC), ['Bread']));
-  remove('Bread');
-  await waitFor(() => assert.deepEqual(listed(PUBLIC), []));
-  await focusIsOn(() => heading(PUBLIC));
-});
-
-test('a refused removal is said, and the recipe stays in the list', async () => {
-  publications = [publication('b', 'Bread')];
+test('a refused Off is said in the row, and the switch stays on', async () => {
+  publications = [publication('b', BREAD)];
   await start();
   await openPage();
   intercept = (method) => (method === 'DELETE' ? json(500, { error: 'Internal server error.' }) : undefined);
-  fireEvent.click(pageButton('Remove Bread'));
-  fireEvent.click(pageButton('Remove'));
-  assert.match((await screen.findByRole('alert')).textContent, /"Bread": We could not remove it\. Something went wrong/);
-  assert.deepEqual(listed(PUBLIC), ['Bread']);
+  clickOn(switchOf(BREAD));
+  const problem = await screen.findByRole('alert');
+  assert.match(problem.textContent, /changed\. Something went wrong/);
+  assert.ok(rowOf(BREAD).contains(problem));
+  assert.equal(switchOf(BREAD).checked, true);
+  await focusIsOn(() => switchOf(BREAD));
 });
 
-test('a recipe made public moves to the public ones, and the focus goes with it', async () => {
+test('at the limit pressing a switch says so under the recipe, and sends nothing', async () => {
+  publications = Array.from({ length: 50 }, (_, i) => publication(`p${i}`, `Public ${i}`));
   await start();
   await openPage();
-  assert.ok(screen.getByText('These are not in the demo or given to new accounts.'));
-  clickOn(pageButton('Make Bread public'));
-  const dialog = await makePublicWindow();
-  await within(dialog).findByRole('checkbox', { name: 'Show it in the demo' });
-  press(dialog, 'Make public');
-  await waitFor(() => assert.equal(toast(), '"Bread" is public now.'));
-  assert.deepEqual([listed(PUBLIC), listed(OTHERS)], [['Bread'], ['Cake', 'Soup']]);
-  await focusIsOn(() => pageButton('Options for Bread'));
+  fireEvent.click(switchOf(BREAD));
+  await stateSays(BREAD, '50 recipes of your own is the most there can be. Turn one off first.');
+  assert.equal(switchOf(BREAD).checked, false);
+  assert.deepEqual(puts(), []);
 });
 
-test('at the limit the page says so, and no more recipes can be made public', async () => {
-  publications = Array.from({ length: 20 }, (_, i) => publication(`p${i}`, `Public ${i}`));
-  await start();
-  await openPage();
-  assert.ok(screen.getByText('20 of 20 recipes are public. Remove one before you add another.'));
-  assert.equal(pageButton('Make Bread public').disabled, true);
-});
-
-test('a search opens the sections with matches, and clearing it puts them back', async () => {
+test('a search shows the recipes with matches and how many, and clearing it puts the list back', async () => {
   recipes = [...recipes, recipe('d', 'Shakshuka of mine')];
-  publications = [publication('b', 'Bread')];
   await start();
   await openPage();
-  const open = () => [PUBLIC, OTHERS, BUILT_IN].map(isOpen);
-  fireEvent.click(heading(PUBLIC));
-  assert.deepEqual(open(), [false, true, false]);
+  const all = listed();
   search('shakshuka');
-  assert.deepEqual(open(), [false, true, true]);
-  assert.deepEqual([listed(OTHERS), listed(BUILT_IN)], [['Shakshuka of mine'], ['Smoky Tomato Shakshuka']]);
-  assert.match(heading(BUILT_IN).textContent, /1 found/);
-  search('BREAD');
-  assert.deepEqual(open(), [true, false, false]);
-  // Closed by hand in a search, it is only closed in that search.
-  fireEvent.click(heading(PUBLIC));
-  assert.deepEqual(open(), [false, false, false]);
+  assert.deepEqual(listed(), ['Shakshuka of mine', 'Smoky Tomato Shakshuka']);
+  assert.ok(screen.getByText('2 recipes'));
+  search('A BREAD');
+  assert.ok(listed().includes(BREAD));
+  assert.ok(!listed().includes(SOUP));
+  search('no such recipe');
+  assert.ok(screen.getByText('No recipes match your search.'));
   search('');
-  assert.deepEqual(open(), [false, true, false]);
-  assert.equal(listed(OTHERS).length, 3);
+  assert.deepEqual(listed(), all);
 });
 
-test('a long list shows 12, then more, and the focus goes to the first new row', async () => {
-  recipes = [...recipes, ...Array.from({ length: 40 }, (_, i) => recipe(`r${i}`, `Dish ${String(i).padStart(2, '0')}`))];
+test('a long list shows 24, then more, and the focus goes to the first new row', async () => {
+  recipes = [...recipes, ...Array.from({ length: 40 }, (_, i) => recipe(`r${i}`, `A Dish ${String(i).padStart(2, '0')}`))];
+  const total = recipes.length + DEMO_RECIPES.length;
   await start();
   await openPage();
-  assert.equal(listed(OTHERS).length, 12);
+  assert.equal(listed().length, 24);
   clickOn(pageButton(/^Show 24 more/));
-  const titles = listed(OTHERS);
-  assert.equal(titles.length, 36);
-  await focusIsOn(() => pageButton(`Make ${titles[12]} public`));
-  fireEvent.click(pageButton(/^Show 7 more/));
-  assert.equal(listed(OTHERS).length, 43);
+  const titles = listed();
+  assert.equal(titles.length, 48);
+  await focusIsOn(() => switchOf(titles[24]));
+  fireEvent.click(pageButton(/^Show 24 more/));
+  fireEvent.click(pageButton(`Show ${total - 72} more`));
+  assert.equal(listed().length, total);
   assert.equal(screen.queryByRole('button', { name: /^Show \d+ more/ }), null);
 });
 
-test('opening the page asks for the public list once, and for photos only of rows near the screen', async () => {
-  recipes = [...recipes, ...Array.from({ length: 40 }, (_, i) => recipe(`r${i}`, `Dish ${i}`, { photo: PHOTO }))];
-  publications = [publication('b', 'Bread')];
+test('opening the page asks for the list once, and for photos only of rows near the screen', async () => {
+  recipes = [...recipes, ...Array.from({ length: 40 }, (_, i) => recipe(`r${i}`, `A Dish ${i}`, { photo: PHOTO }))];
+  publications = [publication('b', BREAD)];
   await start();
   await settle();
   const near = [];
@@ -645,8 +628,8 @@ test('opening the page asks for the public list once, and for photos only of row
     await openPage();
     await settle();
     assert.deepEqual(requests.map(({ line }) => line), ['GET /api/publications']);
-    // The public card and the 12 rows shown first, of 42.
-    assert.equal(near.length, 13);
+    // The rows shown first, of 77.
+    assert.equal(near.length, 24);
     await act(async () => near.at(-1)());
     await waitFor(() => assert.equal(requests.filter(({ line }) => line.endsWith('/photo')).length, 1));
   } finally {
@@ -655,33 +638,37 @@ test('opening the page asks for the public list once, and for photos only of row
   }
 });
 
-test('after Copy the focus goes to the next recipe that can be copied', async () => {
+test('after Copy the focus is still in the row of the same recipe, which is one row', async () => {
   await start();
   await openPage();
-  fireEvent.click(heading(BUILT_IN));
-  const [first, second] = DEMO_RECIPES;
-  assert.ok(pageButton(`Copy all ${DEMO_RECIPES.length} to my recipes`));
-  clickOn(pageButton(`Copy ${first.title} to my recipes`));
-  await waitFor(() => assert.ok(!screen.queryByRole('button', { name: `Copy ${first.title} to my recipes` })));
-  await focusIsOn(() => pageButton(`Copy ${second.title} to my recipes`));
-  assert.ok(pageButton(`Copy all ${DEMO_RECIPES.length - 1} to my recipes`));
+  const first = listed().find((title) => DEMO_RECIPES.some((one) => one.title === title));
+  assert.ok(pageButton(`Copy all ${DEMO_RECIPES.length}`));
+  fromMenu(first, 'Copy to my recipes');
+  await stateSays(first, 'In the demo');
+  await waitFor(() => assert.equal(switchOf(first).disabled, false));
+  await focusIsOn(() => pageButton(`More for ${first}`));
+  assert.ok(rowOf(first).contains(document.activeElement));
+  assert.equal(listed().filter((title) => title === first).length, 1);
+  assert.ok(pageButton(`Copy all ${DEMO_RECIPES.length - 1}`));
 });
 
-test('a photo that is not the public one starts unticked, even where the list does not say that it changed', async () => {
+test('a photo that is not the one in the demo starts unticked, even where the list does not say that it changed', async () => {
   recipes = recipes.map((r) => (r.id === 'a' ? { ...r, photo: NEW_PHOTO } : r));
-  publications = [publication('a', 'Soup', { photo: PHOTO })];
+  publications = [publication('a', SOUP, { photo: PHOTO })];
   await start();
-  const dialog = await openWindow();
-  await waitFor(() => assert.equal(box(dialog, 'Include my photo').disabled, false));
-  assert.equal(box(dialog, 'Include my photo').checked, false);
-  press(dialog, 'Update');
+  await openPage();
+  fromMenu(SOUP, 'Notes and photo…');
+  const dialog = await choices();
+  await waitFor(() => assert.equal(box(dialog, 'Show my photo').disabled, false));
+  assert.equal(box(dialog, 'Show my photo').checked, false);
+  press(dialog, 'Update the demo');
   await waitFor(() => assert.equal(bodyOf(puts()[0]).photo, null));
 });
 
-/** The window's hook alone, for what only happens when the list changes under it. */
-function windowHook(publish) {
+/** The question's hook alone, for what only happens when the list changes under it. */
+function questionHook(publish) {
   const said = [];
-  const publications = { busy: false, readAgain: async () => ({ list: { publications: [], limit: 20 } }), publish };
+  const publications = { busy: false, readAgain: async () => ({ list: { publications: [], limit: 50, builtIns: [] } }) };
   const recipeContext = {
     storageMode: 'cosmos',
     notify: (text) => said.push(text),
@@ -691,35 +678,36 @@ function windowHook(publish) {
   };
   const changes = () => ({ watch: () => ({ ids: new Set(), stop: () => undefined }) });
   const hook = renderHook(
-    (props) => useMakePublicWindow({ canPublish: true, recipeContext, changes, publications, ...props }),
+    (props) => useIncludeQuestion({ canPublish: true, recipeContext, changes, publications, publish, ...props }),
     { initialProps: { recipes } }
   );
-  return { said, hook, window: () => hook.result.current };
+  return { said, hook, asked: () => hook.result.current };
 }
 
-test('a window whose recipe left the list does not open again when the recipe comes back', async () => {
-  const { hook, window } = windowHook();
-  act(() => window().open('a'));
-  assert.equal(window().recipe.id, 'a');
+test('a question whose recipe left the list does not open again when the recipe comes back', async () => {
+  const { hook, asked } = questionHook();
+  act(() => asked().ask('a', 'put'));
+  assert.equal(asked().recipe.id, 'a');
   hook.rerender({ recipes: recipes.slice(1) });
   hook.rerender({ recipes });
   await settle();
-  assert.equal(window().recipe, null);
+  assert.equal(asked().recipe, null);
   assert.equal(sent('GET /api/recipes/a').length, 1, 'nor is it read again');
 });
 
-test('a late answer for one recipe leaves the window of another one open', async () => {
+test('a late answer for one recipe leaves the question about another one open', async () => {
   let answer;
-  const { hook, said, window } = windowHook(() => new Promise((resolve) => (answer = resolve)));
-  act(() => window().open('a'));
-  act(() => void window().publish(recipes[0], {}, false));
+  const { hook, said, asked } = questionHook(() => new Promise((resolve) => (answer = resolve)));
+  act(() => asked().ask('a', 'put'));
+  await waitFor(() => assert.equal(asked().latest.status, 'ready'));
+  act(() => void asked().answer({ notes: null, photo: null }));
   hook.rerender({ recipes: recipes.slice(1) });
-  act(() => window().open('b'));
-  await act(async () => answer({ outcome: 'done', text: 'Soup is public' }));
-  assert.equal(window().recipe.id, 'b');
-  assert.deepEqual(said, ['Soup is public']);
+  act(() => asked().ask('b', 'put'));
+  await act(async () => answer({ outcome: 'done', text: 'Soup is in the demo' }));
+  assert.equal(asked().recipe.id, 'b');
+  assert.deepEqual(said, ['Soup is in the demo']);
   // So that the read does not go on after the test.
-  await waitFor(() => assert.equal(window().latest.status, 'ready'));
+  await waitFor(() => assert.equal(asked().latest.status, 'ready'));
 });
 
 test('an action started at the very moment the last one ends has its focus seen to as well', () => {
@@ -746,46 +734,8 @@ test('an action started at the very moment the last one ends has its focus seen 
   next.remove();
 });
 
-test('a failed removal is said although a search has closed the section meanwhile', async () => {
-  publications = [publication('b', 'Bread')];
-  await start();
-  await openPage();
-  let answer;
-  const gate = new Promise((resolve) => (answer = () => resolve(json(500, { error: 'Internal server error.' }))));
-  intercept = (method) => (method === 'DELETE' ? gate : undefined);
-  clickOn(pageButton('Remove Bread'));
-  clickOn(pageButton('Remove'));
-  search('shakshuka');
-  assert.equal(isOpen(PUBLIC), false);
-  await act(async () => answer());
-  const problem = await screen.findByRole('alert');
-  assert.match(problem.textContent, /"Bread": We could not remove it\./);
-  assert.equal(problem.closest('[hidden]'), null);
-  // The same element: a new one would be read out again.
-  search('');
-  assert.equal(isOpen(PUBLIC), true);
-  assert.ok(screen.getByRole('alert') === problem);
-});
-
-test('what became of a copy is said although its section was closed meanwhile', async () => {
-  await start();
-  await openPage();
-  fireEvent.click(heading(BUILT_IN));
-  const [first] = DEMO_RECIPES;
-  const release = hold('POST /api/recipes/import');
-  clickOn(pageButton(`Copy ${first.title} to my recipes`));
-  assert.ok(pageButton('Working…').disabled);
-  fireEvent.click(heading(BUILT_IN));
-  await release();
-  const status = () => heading(BUILT_IN).closest('section').querySelector('[role="status"]');
-  // Its photo cannot be read here, without a canvas.
-  await waitFor(() => assert.match(status().textContent, /copied\. 1 photo was not added/));
-  assert.equal(isOpen(BUILT_IN), false);
-  assert.equal(status().closest('[hidden]'), null);
-});
-
 test('after Try again the focus is on that button if it failed again, else on the heading', async () => {
-  publications = [publication('b', 'Bread')];
+  publications = [publication('b', BREAD)];
   await start();
   const fails = (method, path) => (path === '/api/publications' ? json(500, { error: 'Internal server error.' }) : undefined);
   intercept = fails;
@@ -798,68 +748,50 @@ test('after Try again the focus is on that button if it failed again, else on th
   await focusIsOn(() => pageButton('Try again'));
   intercept = () => undefined;
   clickOn(pageButton('Try again'));
-  await waitFor(() => assert.deepEqual(listed(PUBLIC), ['Bread']));
-  await focusIsOn(() => heading(PUBLIC));
+  await stateSays(BREAD, 'In the demo');
+  await focusIsOn(heading);
 });
 
-test('after Try again for the own recipes the focus is on their heading', async () => {
+test('after Try again for the own recipes the focus is on the heading', async () => {
   const fails = (method, path) => (path === '/api/recipes' ? json(500, { error: 'Internal server error.' }) : undefined);
   intercept = fails;
   render(h(App));
   msal.script({ loginPopup: () => tokenResult(OWNER) });
   fireEvent.click(await screen.findByRole('button', { name: /Sign In \/ Create Account/ }));
   await waitFor(() => assert.ok(headerButton('Manage demo')));
-  await openPage();
-  const retry = await screen.findByRole('button', { name: 'Try again' });
+  fireEvent.click(headerButton('Manage demo'));
+  await screen.findByText(/^This page could not be loaded\. ./);
+  assert.deepEqual(listed(), []);
   intercept = () => undefined;
-  clickOn(retry);
-  await waitFor(() => assert.deepEqual(listed(OTHERS), ['Bread', 'Cake', 'Soup']));
-  await focusIsOn(() => heading(OTHERS));
-});
-
-test('the title says options for a recipe that is public, and does not change before the window closes', async () => {
-  publications = [publication('b', 'Bread')];
-  await start();
-  await openPage();
-  clickOn(pageButton('Options for Bread'));
-  const title = () => screen.queryByRole('dialog')?.querySelector('h2').textContent;
-  assert.equal(title(), 'Public recipe options', 'also before it is read');
-  const dialog = await makePublicWindow();
-  await within(dialog).findByRole('checkbox', { name: 'Show it in the demo' });
-  const titles = new Set();
-  const seen = new MutationObserver(() => titles.add(title()));
-  seen.observe(document.body, { childList: true, subtree: true, characterData: true });
-  press(dialog, 'Remove');
-  press(within(dialog).getByRole('group', { name: /^Remove/ }), 'Remove');
-  await waitFor(() => assert.equal(title(), undefined));
-  seen.disconnect();
-  assert.deepEqual([...titles].filter(Boolean), ['Public recipe options']);
-});
-
-test('with nothing public there is no panel', async () => {
-  await start();
-  await openPage();
-  assert.equal(document.querySelectorAll('.md-panel').length, 0);
+  clickOn(pageButton('Try again'));
+  await stateSays(SOUP, 'Not in the demo');
+  await focusIsOn(heading);
 });
 
 test('one refused a moment ago, because it changed since, is offered to look at', async () => {
-  publications = [publication('b', 'Bread', { changed: true })];
+  recipes = recipes.map((r) => (r.id === 'b' ? { ...r, notes: 'Mine.' } : r));
+  publications = [publication('b', BREAD, { changed: true, includesNotes: true })];
   await start();
   await openPage();
-  intercept = (method) => (method === 'PUT' ? json(409, { error: 'Changed' }) : undefined);
-  clickOn(pageButton('Update the demo'));
-  assert.ok(await screen.findByRole('button', { name: 'Look at Bread' }));
-  assert.equal(screen.queryAllByRole('button', { name: 'Update the demo' }).length, 0);
+  intercept = (method) => {
+    if (method !== 'PUT') return undefined;
+    publications = [publication('b', BREAD, { changed: true, includesNotes: true, notesChanged: true })];
+    return json(409, { error: 'Changed' });
+  };
+  clickOn(pageButton('Update all'));
+  assert.ok(await screen.findByRole('button', { name: `Look at ${BREAD}` }));
+  assert.equal(stateOf(BREAD), 'Not changed. Its notes or photo changed a moment ago: look at them first.');
+  assert.equal(screen.queryAllByRole('button', { name: 'Update all' }).length, 0);
 });
 
 test('an update that failed after the page was left is announced', async () => {
-  publications = [publication('b', 'Bread', { changed: true })];
+  publications = [publication('b', BREAD, { changed: true })];
   await start();
   await openPage();
   let answer;
   const gate = new Promise((resolve) => (answer = () => resolve(json(422, { error: 'This recipe is too large.' }))));
   intercept = (method) => (method === 'PUT' ? gate : undefined);
-  clickOn(pageButton('Update the demo'));
+  clickOn(pageButton('Update all'));
   await waitFor(() => assert.equal(puts().length, 1));
   fireEvent.click(pageButton('Recipes'));
   await act(async () => answer());
@@ -867,7 +799,7 @@ test('an update that failed after the page was left is announced', async () => {
 });
 
 test('results are gone once the page was left', async () => {
-  publications = [publication('b', 'Bread', { changed: true }), publication('c', 'Cake')];
+  publications = [publication('b', BREAD, { changed: true }), publication('c', CAKE)];
   await start();
   await openPage();
   intercept = (method) =>
@@ -876,13 +808,12 @@ test('results are gone once the page was left', async () => {
     fireEvent.click(pageButton('Recipes'));
     await openPage();
   };
-  clickOn(pageButton('Remove Cake'));
-  clickOn(pageButton('Remove'));
+  clickOn(switchOf(CAKE));
   await screen.findByRole('alert');
   await leaveAndReturn();
   assert.equal(screen.queryAllByRole('alert').length, 0);
-  clickOn(pageButton('Update the demo'));
-  await panelSays('1 recipe is not updated\nThe demo still shows the old version of this one.');
+  clickOn(pageButton('Update all'));
+  await noticeSays(`1 recipe is not updated.\nNot updated: ${BREAD}`);
   await leaveAndReturn();
-  await panelSays('You changed 1 recipe\nThe demo still shows the old version.');
+  await noticeSays('You edited 1 recipe.\nThe demo shows the old version.');
 });

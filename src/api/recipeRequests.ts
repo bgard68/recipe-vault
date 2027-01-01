@@ -77,8 +77,8 @@ export const CONFIRM_DELETE_ALL_VALUE = 'delete-chosen-data';
  * nothing).
  *
  * The server deletes one recipe at a time, so a large account takes a while. Each attempt gets
- * the whole wake-up budget rather than the usual 30 s: an attempt cut off by the client keeps
- * deleting on the server, and the resend then reports only what was left.
+ * the whole wake-up budget rather than the usual 30 s: an attempt cut off by the client may stop or
+ * go on there; the resend deletes what is left, and reports only that.
  */
 export function deleteAllMyDataRequest(baseUrl: string, parts: readonly DataPart[]): ApiRequest {
   return {

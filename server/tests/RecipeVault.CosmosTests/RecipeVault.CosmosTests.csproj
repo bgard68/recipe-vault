@@ -34,6 +34,8 @@
     <Compile Include="../RecipeVault.UnitTests/RecipeShareStoreContract.cs" Link="RecipeShareStoreContract.cs" />
     <Compile Include="../RecipeVault.UnitTests/RecipePhotoStoreContract.cs" Link="RecipePhotoStoreContract.cs" />
     <Compile Include="../RecipeVault.UnitTests/PublicationStoreContract.cs" Link="PublicationStoreContract.cs" />
+    <Compile Include="../RecipeVault.UnitTests/BuiltInLinkStoreContract.cs" Link="BuiltInLinkStoreContract.cs" />
+    <Compile Include="../RecipeVault.UnitTests/DeletedRecipeStoreContract.cs" Link="DeletedRecipeStoreContract.cs" />
     <Compile Include="../RecipeVault.UnitTests/TestJpeg.cs" Link="TestJpeg.cs" />
     <Compile Include="../RecipeVault.UnitTests/UserDocumentStoreContract.cs" Link="UserDocumentStoreContract.cs" />
     <Compile Include="../RecipeVault.UnitTests/StoredShapeContract.cs" Link="StoredShapeContract.cs" />

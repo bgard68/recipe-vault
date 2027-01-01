@@ -1,0 +1,43 @@
+name: Setup scripts
+
+# Tests the PowerShell scripts that set up Azure, Entra and GitHub (scripts/*.ps1) against
+# stand-ins: az, gh, git and Microsoft Graph are replaced, and a call the test does not know fails
+# it. Deploys nothing, signs in to nothing and needs no secret.
+#
+# Only when one of those scripts, their test or this file can change. ci.yml and codeql.yml skip
+# the scripts, so without this nothing checks them. Not a required check: it does not run on
+# other changes, and a required check that never runs would hold them up.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/*.ps1'
+      - '.github/workflows/setup-scripts.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'scripts/*.ps1'
+      - '.github/workflows/setup-scripts.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: setup-scripts-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Test the setup scripts
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Nothing here pushes; the job token has no use after the clone.
+          persist-credentials: false
+
+      # The runner image ships PowerShell. No module is installed.
+      - name: Test provision-azure.ps1 and setup-all.ps1
+        run: pwsh -NoProfile -File scripts/test_provision_azure.ps1

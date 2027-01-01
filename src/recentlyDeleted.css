@@ -1,0 +1,118 @@
+/* The "Recently deleted" window (RecentlyDeletedDialog.tsx). Variables and shared classes: styles.css. */
+.rd-window .btn,
+.rd-window .icon-btn {
+  min-height: 44px;
+}
+
+.rd-window .icon-btn {
+  flex-shrink: 0;
+  width: 44px;
+}
+
+.rd-content {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.rd-content p {
+  margin: 0;
+}
+
+/* In view in a long list too, where the row that it is about has just gone. It sticks to the very top, above
+   the padding of .form-scroll, or the rows would show over it. */
+.rd-content .rd-status {
+  position: sticky;
+  top: -22px;
+  z-index: 1;
+  margin: -10px 0;
+  padding: 10px 0;
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* The status line stays in the page to be announced; while empty it takes no room. */
+.rd-content .rd-status:empty {
+  margin: -12px 0 0;
+  padding: 0;
+}
+
+.rd-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rd-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 0;
+  border-top: 1px solid var(--border);
+}
+
+.rd-about {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.rd-about h3 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.rd-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/* The one that runs keeps the focus, so it is not :disabled. */
+.rd-actions .btn[aria-disabled='true'] {
+  cursor: default;
+}
+
+.rd-row .form-error {
+  flex-basis: 100%;
+  overflow-wrap: anywhere;
+}
+
+/* What gets the focus must not be under the status line. */
+.rd-row button {
+  scroll-margin-top: 64px;
+}
+
+/* The question whole, since no heading here has the title, and its buttons under it. */
+.rd-window .confirm-delete-text {
+  flex-basis: 100%;
+  overflow-wrap: anywhere;
+}
+
+.rd-window .confirm-delete-text strong {
+  display: block;
+  font-weight: 600;
+}
+
+.rd-window .confirm-delete-actions {
+  flex-wrap: wrap;
+  margin-left: 0;
+}
+
+@media (max-width: 720px) {
+  .rd-content .rd-status {
+    top: -18px;
+  }
+  .rd-about,
+  .rd-actions {
+    flex-basis: 100%;
+  }
+  .rd-actions .btn {
+    flex: 1;
+  }
+}
