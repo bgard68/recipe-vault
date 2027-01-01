@@ -6,11 +6,16 @@ namespace RecipeVault.Application.Sharing;
 /// Opens a shared link, for anyone who has it: no signed-in user is needed. Every reason a link does
 /// not work gives the same null, so a caller cannot tell them apart.
 /// </summary>
-public sealed class SharedRecipeReader(IRecipeRepository recipes, IRecipeShareStore shares)
+/// <param name="recipes">The recipes.</param>
+/// <param name="shares">The links.</param>
+/// <param name="filter">Refuses made-up links without a read; null asks the store about each.</param>
+public sealed class SharedRecipeReader(IRecipeRepository recipes, IRecipeShareStore shares, ShareLinkFilter? filter = null)
 {
+    private readonly ShareLinkFilter _filter = filter ?? new ShareLinkFilter();
+
     /// <summary>
     /// The recipe behind the token, or null. Costs no read for a malformed token, one for an unknown
-    /// one and four point reads for a link that works.
+    /// one unless the filter refuses it, and four point reads for a link that works.
     /// </summary>
     public async Task<SharedRecipe?> ReadAsync(string? token, CancellationToken cancellationToken)
     {
@@ -20,8 +25,18 @@ public sealed class SharedRecipeReader(IRecipeRepository recipes, IRecipeShareSt
         }
 
         var hash = ShareToken.Hash(token!);
-        if (await shares.GetLookupAsync(hash, cancellationToken) is not { } lookup
-            || await CurrentShareAsync(lookup, hash, cancellationToken) is null
+        if (!await _filter.MayExistAsync(hash, cancellationToken))
+        {
+            return null;
+        }
+
+        if (await shares.GetLookupAsync(hash, cancellationToken) is not { } lookup)
+        {
+            _filter.Forget(hash);
+            return null;
+        }
+
+        if (await CurrentShareAsync(lookup, hash, cancellationToken) is null
             || await recipes.GetForUpdateAsync(lookup.UserId, lookup.RecipeId, cancellationToken) is not { } found)
         {
             return null;

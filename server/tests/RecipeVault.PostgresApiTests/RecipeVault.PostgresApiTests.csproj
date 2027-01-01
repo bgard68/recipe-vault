@@ -1,0 +1,67 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The whole API (the real Program, its own registrations) over HTTP on a real PostgreSQL:
+       POSTGRES_TEST_PROJECT=RecipeVault.PostgresApiTests scripts/postgres-tests.sh starts one in a throwaway
+       container and runs them. Kept out of RecipeVault.slnx, as the other PostgreSQL tests are. Without a
+       database they fail; they never skip. -->
+
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+
+    <!-- Set aside here, and only here, by the owner's decision of 2027-01-01 (docs/TESTING.md), to be looked at
+         again after the move: two tests that expect the store "local-file", which is right in
+         RecipeVault.ApiTests, where they still run. StoreNameTests has the same assertions with "postgres".
+         A filter on the command line takes this one's place, so they can come up then, and fail. -->
+    <SetAsideHealthTest>RecipeVault.ApiTests.RecipeEndpointTests.Health_reports_status_storage_auth_mode_and_whether_signed_in</SetAsideHealthTest>
+    <SetAsidePageTest>RecipeVault.ApiTests.RecipePagingEndpointTests.A_page_holds_at_most_limit_recipes_with_a_token_until_the_last</SetAsidePageTest>
+    <VSTestTestCaseFilter Condition="'$(VSTestTestCaseFilter)' == ''">FullyQualifiedName!=$(SetAsideHealthTest)&amp;FullyQualifiedName!=$(SetAsidePageTest)</VSTestTestCaseFilter>
+  </PropertyGroup>
+
+  <Target Name="SayWhatIsSetAside" BeforeTargets="VSTest">
+    <Message Importance="high" Text="Test filter: $(VSTestTestCaseFilter). Set aside in this project: $(SetAsideHealthTest) and $(SetAsidePageTest); StoreNameTests stands in for them." />
+  </Target>
+
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" Version="10.1.1">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="11.0.1" />
+    <PackageReference Include="Microsoft.Extensions.Diagnostics.Testing" Version="11.1.0" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="4.0.2">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/RecipeVault.WebApi/RecipeVault.WebApi.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Endpoint tests of the API as they are, held to the same assertions here. They reach the app only through
+         TestApi, and Linked/TestApi.cs is one whose stores are the app's own. Those that stop a fake store at
+         some point cannot be linked. Nor can StorageLimitEndpointTests:
+         it starts from one recipe of 20 MB, which a real store refuses (JourneyTests has the limit instead). -->
+    <Compile Include="../RecipeVault.ApiTests/RecipeEndpointTests.cs" Link="Linked/RecipeEndpointTests.cs" />
+    <Compile Include="../RecipeVault.ApiTests/ETagsInListTests.cs" Link="Linked/ETagsInListTests.cs" />
+    <Compile Include="../RecipeVault.ApiTests/NonFiniteNumberTests.cs" Link="Linked/NonFiniteNumberTests.cs" />
+    <Compile Include="../RecipeVault.ApiTests/RecipeLimitEndpointTests.cs" Link="Linked/RecipeLimitEndpointTests.cs" />
+    <Compile Include="../RecipeVault.ApiTests/SampleRecipeEndpointTests.cs" Link="Linked/SampleRecipeEndpointTests.cs" />
+    <Compile Include="../RecipeVault.ApiTests/DeleteAllDataEndpointTests.cs" Link="Linked/DeleteAllDataEndpointTests.cs" />
+    <Compile Include="../RecipeVault.ApiTests/InvalidTextBodyTests.cs" Link="Linked/InvalidTextBodyTests.cs" />
+    <Compile Include="../RecipeVault.ApiTests/LargeRecipeUpdateTests.cs" Link="Linked/LargeRecipeUpdateTests.cs" />
+    <Compile Include="../RecipeVault.ApiTests/BodyLimitTests.cs" Link="Linked/BodyLimitTests.cs" />
+    <Compile Include="../RecipeVault.ApiTests/RecipePagingEndpointTests.cs" Link="Linked/RecipePagingEndpointTests.cs" />
+    <Compile Include="../RecipeVault.ApiTests/FakeEntraTenant.cs" Link="Linked/FakeEntraTenant.cs" />
+    <!-- Not tests: the key store in memory that every app started here gets, because on a machine without keys the
+         first one logs a warning. It names the assembly it is compiled into, so linking it is all it takes. -->
+    <Compile Include="../RecipeVault.ApiTests/KeysInMemory.cs" Link="Linked/KeysInMemory.cs" />
+    <Compile Include="../RecipeVault.UnitTests/InMemoryRecipeRepository.cs" Link="Linked/InMemoryRecipeRepository.cs" />
+    <Compile Include="../RecipeVault.UnitTests/TestSampleRecipes.cs" Link="Linked/TestSampleRecipes.cs" />
+    <Compile Include="../RecipeVault.UnitTests/TestJpeg.cs" Link="Linked/TestJpeg.cs" />
+  </ItemGroup>
+
+</Project>

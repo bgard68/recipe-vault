@@ -52,6 +52,26 @@ param deletedRecipesEnabled bool = true
 @description('User ID of the one account that may make its recipes public, for the demo and for new accounts (docs/setup.md, Public recipes). Empty: nobody may, and nothing is public. Every deployment sets it, so pass the live value to keep it (scripts/provision-azure.ps1 does). Secure so it is not shown in deployment history; never commit it to main.bicepparam.')
 param publishingOwnerUserId string = ''
 
+// No default for either: a deployment that leaves one out has to fail, not move the live API to
+// another database or clear its connection.
+@description('Which database the API uses. Every deployment sets it, so pass the live value to keep it (scripts/provision-azure.ps1 does).')
+@allowed(['Cosmos', 'Postgres'])
+param databaseProvider string
+
+@secure()
+@description('PostgreSQL connection string, password included, in Npgsql\'s form (Host=...;Database=...;Username=...;Password=...;SSL Mode=VerifyFull;Channel Binding=Require). Empty only with Cosmos: with Postgres the deployment fails then, because the API would not start. Every deployment sets it, so pass the live value to keep it (scripts/provision-azure.ps1 does); never commit it to main.bicepparam.')
+param postgresConnectionString string
+
+@description('The public key that the API encrypts its own backups of the PostgreSQL database to: the line that RecipeVault.Restore new-key prints (docs/RESTORE.md). Not a secret. Empty: no backups are made, and /api/health says X-Backup: off. Every deployment sets it, so pass the live value to keep it (scripts/provision-azure.ps1 does).')
+param backupPublicKey string = ''
+
+// Only the API's setting. The container that this template creates stays Recipes (containerName), so a
+// deployment neither creates the one named here nor deletes the other.
+@description('Name of the Cosmos DB container that the API uses. It has to exist. Another one than Recipes only after recipes were copied back from PostgreSQL to a new container (docs/setup.md, Go back to Cosmos DB). Every deployment sets it, so pass the live value to keep it (scripts/provision-azure.ps1 does): left out, the API goes back to Recipes and its old data.')
+@minLength(1)
+@maxLength(255)
+param cosmosContainerId string = 'Recipes'
+
 @description('Put a CanNotDelete lock on the Cosmos DB account, so neither it nor its database and container can be deleted until the lock is removed. See docs/setup.md for teardown.')
 param enableCosmosDeleteLock bool = true
 
@@ -226,8 +246,8 @@ module monitoring 'modules/monitoring.bicep' = if (enableMonitoring) {
   }
 }
 
-// 5. Keyless ASP.NET Core API on App Service (System-Assigned Managed Identity — zero secrets
-// in app settings). Settings use `__` for config sections, which is how ASP.NET Core on Linux
+// 5. ASP.NET Core API on App Service. It reaches every Azure service with its System-Assigned
+// Managed Identity; the one secret in its settings is the PostgreSQL connection string. Settings use `__` for config sections, which is how ASP.NET Core on Linux
 // maps an environment variable onto a nested key (Cosmos__Endpoint -> Cosmos:Endpoint).
 // ASPNETCORE_ENVIRONMENT is deliberately NOT set: unset means Production. LocalDevAuth is
 // never enabled here.
@@ -270,6 +290,22 @@ resource webApp 'Microsoft.Web/sites@2024-04-01' = {
           value: '1'
         }
         {
+          name: 'Database__Provider'
+          value: databaseProvider
+        }
+        {
+          name: 'Postgres__ConnectionString'
+          value: databaseProvider == 'Postgres' && empty(trim(postgresConnectionString))
+            ? fail('databaseProvider is Postgres, but postgresConnectionString is empty.')
+            : postgresConnectionString
+        }
+        {
+          name: 'Backup__PublicKey'
+          value: backupPublicKey
+        }
+        {
+          // The Cosmos settings stay whichever database is used, so that going back takes one
+          // setting. The API goes by Database__Provider, not by these.
           name: 'Cosmos__Endpoint'
           value: cosmosAccount.properties.documentEndpoint
         }
@@ -279,7 +315,10 @@ resource webApp 'Microsoft.Web/sites@2024-04-01' = {
         }
         {
           name: 'Cosmos__ContainerId'
-          value: containerName
+          // The characters that Cosmos DB refuses in a container's name.
+          value: contains(cosmosContainerId, '/') || contains(cosmosContainerId, '\\') || contains(cosmosContainerId, '#') || contains(cosmosContainerId, '?')
+            ? fail('cosmosContainerId is not the name of a Cosmos DB container.')
+            : cosmosContainerId
         }
         {
           name: 'Entra__Authority'

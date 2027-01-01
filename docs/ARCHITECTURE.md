@@ -2,8 +2,9 @@
 
 [Back to the main README](../README.md)
 
-RecipeVault is a single-page web app and an API, on Azure free tiers, with no stored secret
-anywhere. This page covers how the parts fit, why each was chosen, and how the app stays
+RecipeVault is a single-page web app and an API, on Azure free tiers. The live app keeps its data in Cosmos DB, without
+a database password. A move to [PostgreSQL](DATABASE.md#postgresql) is built and tested but not live; it brings one stored
+password. This page covers how the parts fit, why each was chosen, and how the app stays
 correct when requests repeat, race, time out or are cancelled, and when an account is
 compromised.
 
@@ -30,7 +31,7 @@ flowchart LR
 
 ## Why this stack
 
-The goal was a personal app that costs nothing to run and holds no secret that could leak. Each
+The goal was a personal app that costs nothing to run and holds as few secrets as possible. Each
 choice below is marked with where its reason is recorded.
 
 - **Cosmos DB for NoSQL.** It has a permanent free tier (1,000 RU/s and 25 GB), and its keys can
@@ -44,6 +45,10 @@ choice below is marked with where its reason is recorded.
     construction, and an import or restore can be one transactional batch, which only works
     inside a partition. (This reasoning follows from the design; it was not written down at the
     time.)
+- **PostgreSQL on Neon (built, not live).** The owner decided on the move on 2027-01-01, so that the tests run on the real database
+  engine and not on an emulator with faults of its own. Neon's free plan needs no card and stops at its limits instead of
+  billing. The price: a stored password, a company outside Azure, 6 hours of history instead of 7 days, and hard
+  [monthly limits](DATABASE.md#limits-for-neons-free-plan). The Cosmos DB code stays, so that the app can go back.
 - **ASP.NET Core on App Service F1.** The API began as Azure Functions. It moved to an ASP.NET
   Core app on F1 to match the owner's other APIs, in Clean Architecture like the owner's other
   repositories, and because only the Functions host needed a storage account (commits `9292473`,
@@ -76,7 +81,7 @@ Clean Architecture, enforced by tests (`LayerDependencyTests`, `ApplicationPortA
 | --- | --- | --- |
 | `RecipeVault.Domain` | `Recipe`, its input, rules and limits; links; timestamps; the meal plan and shopping list with their rules | nothing |
 | `RecipeVault.Application` | `RecipeService`, the per-user cap, idempotency, the meal plan and shopping list service, sharing, the store interfaces | Domain |
-| `RecipeVault.Infrastructure` | Cosmos DB store, local JSON file store, sample recipes, batch limit | Application |
+| `RecipeVault.Infrastructure` | Cosmos DB store, PostgreSQL store and its backups, local JSON file store, sample recipes, batch limit | Application |
 | `RecipeVault.WebApi` | Endpoints, sign-in, rate limiting, CORS, error handling, telemetry | Application, Infrastructure |
 
 The web project never touches the Cosmos DB SDK, and Infrastructure never touches ASP.NET Core.
@@ -90,9 +95,14 @@ the one way for an endpoint to take a recipe away: it runs `RecipeDeletionServic
 per-user cap, the version checks or the Idempotency-Key protocol. A create and an import run through one flow in both
 `RecipeService` and `IdempotentRecipeService` (`RecipeAddition`), so the two cannot drift apart.
 
-**Choosing the store:** if `Cosmos:Endpoint` is set, the API uses Cosmos DB through
-`DefaultAzureCredential`; otherwise the local JSON file. Both pass the same contract tests. See
-[DATABASE.md](DATABASE.md).
+**Choosing the store:** `Database:Provider` names it: `Cosmos` (through `DefaultAzureCredential`), `Postgres` or `LocalFile`. A
+name that is none of these, or a store without its settings, stops the API at start-up; it never goes on with another one
+(`DatabaseSelection.cs`). Without the setting it is Cosmos DB if `Cosmos:Endpoint` is set, and otherwise the local JSON file;
+on App Service it is a stop if a PostgreSQL connection is set too. See [DATABASE.md](DATABASE.md) and
+[setup.md](setup.md#choose-the-database).
+
+Two tools in `server/tools` are never deployed: `RecipeVault.DataCopy` copies the data from one database to the other, and
+`RecipeVault.Restore` opens the app's own backups.
 
 **Changing a stored field or a limit:** older documents, open browser tabs and an API rollback all mix old
 and new code and data. Follow [Changing stored data](DATABASE.md#changing-stored-data).
@@ -587,8 +597,14 @@ look like a recovery, except while its first attempts run: the header is then `p
   `failed`, and it asks every 60 seconds until the store answers again. So a later outage shows within
   about 6.5 minutes. Health requests never read the store, however many there are. A long outage logs
   one error and, when the store answers, one information line.
+  **On PostgreSQL** nothing asks a store that answers, because that would keep the database awake. A request that
+  fails because of the database starts the four attempts instead (`StoreFailureWatch.cs`), so an outage shows only once somebody
+  was affected. After `failed` the waits double, from 60 seconds to at most 30 minutes. The first request that the database answers brings
+  the next try forward, to within about 10 seconds (`StoreAnswerSignal.cs`); only while nobody uses the app can a repaired database take
+  the whole wait to show as `ok`.
 - `X-Build`: the commit SHA the API was built from, or `unknown` when the build was not given one
   (`BuildInfo.cs`).
+- `X-Backup`, on PostgreSQL: how the app's [own backups](DATABASE.md#backups) are doing.
 
 **Request bodies.** A create, update, import, samples restore, meal plan or shopping list save, or
 opening of a shared link must be sent as JSON
@@ -615,7 +631,8 @@ the top, or deleted), a walk can repeat or miss a recipe for each change: a clie
 de-duplicate by id, and a recipe edited during a walk may be missing until the next full load.
 Over a list that does not change, every recipe comes exactly once. Cosmos DB's token measures
 under 200 characters on the emulator, about 250 wrapped (`CosmosRecipePagesTests`); a store token
-too long to hand out would be a 503, never a list cut short.
+too long to hand out would be a 503, never a list cut short. PostgreSQL goes on after the last recipe seen, so there only
+a recipe that is edited during the walk moves.
 
 **Deleting data.** `DELETE /api/me/data?parts=...` with the header `X-Confirm-Delete-All:
 delete-chosen-data` deletes the signed-in user's data named in `parts`:
@@ -718,6 +735,9 @@ then not save it twice.
 Edits and deletes need no key: repeating them is already safe, guarded by `If-Match`.
 
 ## Concurrency and race conditions
+
+This section is written for Cosmos DB. PostgreSQL gives the same answers with transactions and row locks:
+[how, and in which order](DATABASE.md#transactions-and-locks).
 
 **Two edits to one recipe.** Every recipe has an ETag (Cosmos DB's `_etag`). Edits and deletes
 send it as `If-Match`, and Cosmos DB refuses the write if the recipe changed since. The API
@@ -854,7 +874,8 @@ call to the database, or one page of a longer read, not for the whole request: r
 off while each page comes in time, and a request that makes several calls can take longer than 20 seconds. A
 write that ran into the limit may still be stored. Sending it again is safe, as after a lost answer. The log
 names only the type of the fault: a missing credential is an error, because it may last until somebody mends
-the managed identity, and the rest are warnings.
+the managed identity, and the rest are warnings. PostgreSQL has the same limit (`PostgresCallLimit.cs`) and the same answers; a
+refused password is logged as the error that a missing credential is.
 
 Rate limits are per client address: 120 requests a minute, and 10 imports or restores a minute.
 They protect F1's daily CPU quota. The address limit runs before sign-in, so a flood is refused
@@ -930,9 +951,29 @@ app gets there (`DailyByteBudget.cs`):
 - When a budget runs out the API logs one line with the budget's name, never whose it is. While the whole
   app's limit for lists and shared links is spent, `/api/health` also says `"limited"`, so that the uptime
   monitor alerts. Anyone can read that, but it tells nothing about a user.
+- On PostgreSQL there is a second count, of what is read from the database
+  ([limits](DATABASE.md#limits-for-neons-free-plan)).
 - They hold on App Service only, unless `DailyBytes:Enabled` says otherwise. The other settings are in
   the `DailyBytes` section of `appsettings.json`; a value that is not positive, or a cut below its
   refusal, stops the API at startup.
+
+### Daily limits for reading PostgreSQL
+
+On PostgreSQL the API also counts the bytes that arrive from the database, for everybody together (`DatabaseTraffic.cs`) and for each
+signed-in user, or each address that opens shared links (`CallerTraffic.cs`). One caller is refused first, with a 429: a user's reads, and later the
+saves too. So one user's reads and saves do not end the photos and lists of the others, which stop with a 503 only at the limits for everybody. Opening shared links
+has a part of its own. What a request reads is known only when it is over, so until its answer starts, the most that it can read
+(`DatabaseCost.cs`) is kept free for it. When there is no room for the next request of the same user, or of all visitors together, it waits its turn for up to
+20 seconds and then gets a 429 with `Retry-After: 2` (`CallerTurns.cs`). Deleting recipes, **Delete My Data** and turning off links or
+publications are neither refused nor kept waiting (`NeverRefused.cs`). The numbers, and what can still go wrong:
+[DATABASE.md](DATABASE.md#limits-for-neons-free-plan).
+
+**Mark files.** To read less, each process keeps the public recipes and the list of shared links in memory, for up to 12 and 24 hours. A change made
+by another process, such as the old version beside the new one during a deploy, must still be seen. So whoever changes a public recipe or
+makes a link writes the time into a small file on the disk that all instances share (`public-recipes.changed` and `share-links.changed` in
+`/home/data/recipevault`, `FileChangeMark.cs`), and the others read it before they rely on what they have. When the file cannot be used,
+the database is asked more often. One gap is left: a process that can still read an old file, which the other can neither write nor remove, does not learn of
+the change until its 12 or 24 hours are over.
 
 ### The client address
 
@@ -968,9 +1009,12 @@ the second means something reached the app around the front end and could forge 
   the link can read that one recipe ([Sharing](#sharing-a-recipe-by-link)). The site's owner can also make
   copies of their own recipes [public](#public-recipes). A user id in the form of a lookup's partition
   (`share:...`), or that names the public recipes' partition, is refused at sign-in.
-- **No secrets:** Cosmos DB keys are disabled; the API uses its managed identity; deploys use
-  GitHub OIDC; the one deploy token lives in a secret on the `production` environment, which
-  only `main` can use. See the [README](../README.md#zero-plaintext-secrets-checklist).
+- **Secrets:** with Cosmos DB, which the live app uses, the API has none: the account's keys are disabled and the API uses its
+  managed identity. Deploys use GitHub OIDC; the one deploy token lives in a secret on the `production` environment, which
+  only `main` can use. **With PostgreSQL there is one more:** the connection string with the database password, in the API's app
+  settings. Neon's free plan can limit no addresses, so that password is all that keeps others out. No secret is in the
+  repository. See the [README](../README.md#secrets-checklist) and
+  [what to do when the password leaks](#when-the-database-password-leaks).
 - **Input:** sizes, counts, ranges and link schemes are checked at the API boundary; request
   values are sanitised before logging; the web app has no HTML-injection sinks (enforced by a
   test) and a strict Content-Security-Policy.
@@ -980,8 +1024,8 @@ the second means something reached the app around the front end and could forge 
   from the web app's HTTPS page (`SecurityHeaders.cs`).
 - **The local sign-in bypass** needs the Development environment, an explicit setting and no
   Azure host, all three.
-- **No local file in Azure:** on App Service (`WEBSITE_SITE_NAME` set) without
-  `Cosmos:Endpoint`, the API refuses to start rather than keep recipes on the instance's disk.
+- **No local file in Azure:** on App Service (`WEBSITE_SITE_NAME` set) without a configured
+  database, the API refuses to start rather than keep recipes on the instance's disk.
   The same `AppServiceHost` check decides both this and the bypass.
 - **Compression and BREACH:** responses are compressed over HTTPS too. BREACH needs a request
   that carries the victim's credentials automatically (cookies) and a secret in the response;
@@ -1029,6 +1073,10 @@ removed there too or there were more than it keeps.
    - Delete the restored account once the copy is done.
 
    The delete lock stops the live database itself being deleted.
+
+   This step is for Cosmos DB. On PostgreSQL, restore the app's
+   [own backup](RESTORE.md#restore-the-postgresql-database-from-the-apps-own-backup) into a new, empty database, and copy back
+   only that user's rows (`partition` is the user's ID). There is no tool for copying one user's rows.
 4. **Contain abuse while it happens.** Per-address and per-user rate limits, the 1,000-recipe cap and the
    20 MB size limit bound what one client can do; the 1.8 MB batch limit bounds one import.
 
@@ -1036,25 +1084,45 @@ removed there too or there were more than it keeps.
 a new key when it sees one it does not know. **Cosmos DB keys** do not exist, so there is nothing
 to rotate.
 
+## When the database password leaks
+
+*For PostgreSQL, which is not live. Not rehearsed.* Whoever has the connection string can read, change and delete every user's
+data, from anywhere. They cannot change or drop the table, but they can change the password of the app's role. Act at the
+first suspicion:
+
+1. **Set a new password** for the role, as the database's set-up user: `ALTER ROLE recipevault_app LOGIN PASSWORD '...'`. Use a
+   long random one. Keep it out of the repository, logs, chats and your SQL tool's history. The old one stops working for new
+   connections, and the API answers 503 until step 2 if it has to connect again.
+2. **Put the new connection string** into `Postgres__ConnectionString` on the API web app, in the Azure portal. Saving restarts the
+   API.
+3. **Restart the compute in Neon's console.** A new password does not end sessions that are already open; this does.
+4. **Check** that `/api/health` says `X-Store-Check: ok` (up to 77 seconds after the restart), then sign in and open a recipe.
+5. **Find out how it leaked,** and what was done with it. Users' recipes and IDs must be taken as read. If data was changed, see
+   [RESTORE.md](RESTORE.md#restore-the-postgresql-database-from-the-apps-own-backup). People with the Owner or Contributor
+   role in Azure, and the GitHub deploy identity, can read the setting, so check those too.
+
+If the password of the **set-up user** or the Neon account itself leaked, change that first: they can do everything.
+
 ## Deployment
 
 | Change | Runs |
 | --- | --- |
-| API code (`server/`, not tests or docs) | CI once, CodeQL and secret scan; CI's Deploy API job runs after its checks pass |
+| API code (`server/`, not tests, tools or docs) | CI once, CodeQL and secret scan; CI's Deploy API job runs after its checks pass |
 | Web code (`src/`, `public/`, the HTML pages, build files) | CI once, CodeQL and secret scan; CI's Deploy web job runs after its checks pass (and after Deploy API, if the API changed too), then smoke-checks the live site |
-| Tests, `e2e/`, `ci.yml` | CI, CodeQL and secret scan (`ci.yml` also runs actionlint); nothing deploys |
+| Tests, `e2e/`, `server/tools/`, `ci.yml`, `backup-alert.yml` | CI, CodeQL and secret scan (the two workflows also run actionlint); nothing deploys |
 | Docs, `LICENSE`, `.gitignore` | Secret scan only |
 | Bicep templates, `infra/bicepconfig.json` | Bicep lint and secret scan (lint fails on any warning, or if a pinned Cosmos DB value changed: no default expiry, partition key `/userId`, 1,000 RU/s cap) |
 | `infra/cosmos-indexing-policy.json` | CI, Bicep lint and secret scan; nothing deploys |
-| PowerShell scripts, local-only config, `dependabot.yml` | Secret scan only (nothing builds or tests them) |
+| PowerShell scripts | Setup script tests (`setup-scripts.yml`) and secret scan |
+| Local-only config, `dependabot.yml` | Secret scan only |
 | `scripts/*.sh`, `scripts/*.py` | CI and secret scan (CodeQL does not scan them) |
 | `deploy-api.yml` / `deploy-web.yml` | CI, CodeQL, actionlint and secret scan; that deploy runs after CI's checks |
 | Another workflow | CodeQL, actionlint and secret scan (`bicep-lint.yml` also runs itself) |
 
 CI is the only workflow that deploys, so a push runs the checks once, never once per deploy.
 When a push changes both parts, the web app deploys only after the API deploy succeeds, so the site
-never goes live ahead of the API it needs. When only the web app changed, it still waits for the
-Cosmos DB jobs to finish, but deploys even if one failed.
+never goes live ahead of the API it needs. When only the web app changed, it still waits for the PostgreSQL and
+Cosmos DB jobs to finish or be skipped, but deploys even if one failed.
 `scripts/deploy-targets.py` decides which part a push deploys, counting changes from the last
 successful CI push run on `main`. Right before deploying, each deploy fails if a newer commit has
 already passed CI on `main` (`scripts/deploy-guard.py`), so re-running an older run cannot put

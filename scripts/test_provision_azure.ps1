@@ -41,6 +41,8 @@ $DeployQuestion = 'deploy infra/main\.bicep'
 $Report = 'report@example.com'
 $HashA = 'a1' * 32
 $HashB = 'b2' * 32
+$DatabasePassword = 'made-up;"pass\word'
+$Connection = 'Host=db.example;Username=u;Password="made-up;""pass\word";SSL Mode=VerifyFull;Channel Binding=Require'
 $Kelvin = [string][char]0x212A # .NET takes it for a k when it ignores case
 
 if (-not ('RecipeVaultTest.TestHost' -as [type])) {
@@ -153,6 +155,10 @@ $StandIns = {
                 $S.DeployedOwner = [string]$env:RV_PUBLISHING_OWNER_USER_ID
                 $S.Deployed = @{ Email = $env:RV_SHARING_REPORT_EMAIL; Enabled = $env:RV_SHARING_ENABLED; Blocked = $env:RV_SHARING_BLOCKED_LINKS }
                 $S.Deployed.DeletedRecipes = $env:RV_DELETED_RECIPES_ENABLED
+                $S.Deployed.Provider = $env:RV_DATABASE_PROVIDER
+                $S.Deployed.Connection = [string]$env:RV_POSTGRES_CONNECTION_STRING
+                $S.Deployed.BackupKey = [string]$env:RV_BACKUP_PUBLIC_KEY
+                $S.Deployed.Container = [string]$env:RV_COSMOS_CONTAINER_ID
                 if ($S.DeployFails) { Set-ExitCode 1; Write-Error "InvalidTemplate near '$($S.DeployedOwner)' '$(Get-Quote)'"; return }
                 if ($a -like '*--what-if*') { return "what-if: owner -> $($S.DeployedOwner)" }
                 $S.Site = $true
@@ -307,6 +313,9 @@ function Test-Case {
     foreach ($key in $State.Keys) { $S[$key] = $State[$key] }
     [IO.File]::WriteAllText((Join-Path $Root '.env'), $EnvText)
     $env:RV_PUBLISHING_OWNER_USER_ID = 'left-over'
+    $env:RV_POSTGRES_CONNECTION_STRING = 'left-over'
+    $env:RV_BACKUP_PUBLIC_KEY = 'left-over'
+    $env:RV_COSMOS_CONTAINER_ID = 'left-over'
 
     $testHost = [RecipeVaultTest.TestHost]::new()
     if ($YesTo) { $testHost.Screen.YesTo = $YesTo }
@@ -349,6 +358,11 @@ function Test-Case {
         if ($secret -ne 'made-up-deployment-key') { Check "not an argument: $secret" (-not $nativeCalls.Contains($secret, 'OrdinalIgnoreCase')) $nativeCalls }
     }
     if (-not $Arguments['PublishingOwnerOnly'] -and $null -ne $S.DeployedOwner) { Check 'variable cleared' (-not $env:RV_PUBLISHING_OWNER_USER_ID) }
+    if ($null -ne $S.Deployed) { Check 'connection variable cleared' (-not $env:RV_POSTGRES_CONNECTION_STRING) }
+    foreach ($secret in $Connection, $DatabasePassword, 'pass\word', 'pass\\word') {
+        Check 'no part of the connection shown' (-not $text.Contains($secret, 'OrdinalIgnoreCase')) $text
+        Check 'no part of the connection in an argument' (-not $nativeCalls.Contains($secret, 'OrdinalIgnoreCase')) $nativeCalls
+    }
     # Whatever was blocked or paused a moment before has to be in what is deployed.
     $deployments = @($S.Calls | Where-Object { $_ -like 'az deployment group create*' })
     if ($deployments) {
@@ -561,6 +575,98 @@ function Invoke-AllCase {
         Test-Case "recently deleted switched off during -Confirm, was [$($was.Values)]" ($state + @{ MeanwhileAt = $DeployQuestion }) @{ Confirm = $true } @() '' $DeletedOff -YesTo '.'
     }
 
+    # ------------------------------------------------------- the database that the API uses
+    $postgres = @{ Database__Provider = 'Postgres'; Postgres__ConnectionString = $Connection }
+    $OnCosmos = { Check 'stays on Cosmos, no connection' ($S.Deployed.Provider -ceq 'Cosmos' -and $S.Deployed.Connection -ceq '') "$($S.Deployed.Provider)" }
+    $OnPostgres = {
+        Check 'stays on Postgres' ($S.Deployed.Provider -ceq 'Postgres') "$($S.Deployed.Provider)"
+        Check 'connection passed on unchanged' ($S.Deployed.Connection -ceq $Connection)
+    }
+    Test-Case 'database, new site' @{ Group = $false; Site = $false } @{} @() '' $OnCosmos
+    Test-Case 'database, live site from before the setting' @{ Settings = (New-LiveSetting '') } @{} @() '' $OnCosmos
+    Test-Case 'database Cosmos, empty connection' @{ Settings = (New-LiveSetting '' @{ Database__Provider = 'Cosmos'; Postgres__ConnectionString = '' }) } @{} @() '' $OnCosmos
+    Test-Case 'database Cosmos again, connection kept' @{ Settings = (New-LiveSetting '' @{ Database__Provider = 'Cosmos'; Postgres__ConnectionString = $Connection }) } @{} @() '' {
+        Check 'Cosmos, with the connection' ($S.Deployed.Provider -ceq 'Cosmos' -and $S.Deployed.Connection -ceq $Connection) "$($S.Deployed.Provider)"
+    }
+    Test-Case 'database Postgres' @{ Settings = (New-LiveSetting '' $postgres) } @{} @() '' $OnPostgres
+    Test-Case 'database Postgres, names with a colon, other case' @{ Settings = (New-LiveSetting '' @{ 'database:provider' = ' postgres '; 'Postgres:connectionString' = $Connection }) } @{} @() '' $OnPostgres
+    Test-Case 'database Postgres -WhatIf' @{ Settings = (New-LiveSetting '' $postgres) } @{ WhatIf = $true } @() '' { . $NoChange; . $OnPostgres }
+    Test-Case 'all: database Postgres' @{ Settings = (New-LiveSetting '' $postgres) } @{ TenantId = $Tenant } @() '' $OnPostgres 'setup-all.ps1'
+    foreach ($nothing in $null, '', '  ') {
+        Test-Case "database Postgres, connection [$nothing]" @{ Settings = (New-LiveSetting '' @{ Database__Provider = 'Postgres'; Postgres__ConnectionString = $nothing }) } @{} @() 'gave no Postgres__ConnectionString' $NoChange
+    }
+    Test-Case 'database Postgres, connection not there' @{ Settings = (New-LiveSetting '' @{ Database__Provider = 'Postgres' }) } @{} @() 'gave no Postgres__ConnectionString' $NoChange
+    Test-Case 'database connection without a provider' @{ Settings = (New-LiveSetting '' @{ Postgres__ConnectionString = $Connection }) } @{} @() 'the database it uses is not known' $NoChange
+    foreach ($other in 'LocalFile', 'PostgreSQL', '1', $Connection) {
+        Test-Case "database unknown [$($other.Length)]" @{ Settings = (New-LiveSetting '' @{ Database__Provider = $other; Postgres__ConnectionString = $Connection }) } @{} @() 'neither Cosmos nor Postgres' $NoChange
+    }
+    foreach ($twice in @{ 'Database:Provider' = 'Cosmos' }, @{ 'Postgres:ConnectionString' = 'x' }) {
+        Test-Case "database setting twice [$($twice.Keys)]" @{ Settings = (New-LiveSetting '' ($postgres + $twice)) } @{} @() 'twice, with its name written in two ways' $NoChange
+    }
+    Test-Case 'database switched during -Confirm' @{ Settings = (New-LiveSetting ''); Meanwhile = $postgres; MeanwhileAt = $DeployQuestion } @{ Confirm = $true } @() '' $OnPostgres -YesTo '.'
+    Test-Case 'database connection lost during -Confirm' @{ Settings = (New-LiveSetting '' $postgres); Meanwhile = @{ Postgres__ConnectionString = '' }; MeanwhileAt = $DeployQuestion } @{ Confirm = $true } @() 'gave no Postgres__ConnectionString' $NoChange -YesTo '.'
+    Test-Case 'database, deployment fails and quotes the connection' @{ Settings = (New-LiveSetting '' $postgres); DeployFails = $true } @{} @() '<hidden setting>'
+    Test-Case 'database, failed read quotes the connection' @{ Settings = (New-LiveSetting '' $postgres); LiveFails = $true } @{} @() 'message is left out' $NoChange
+    Test-Case 'database, only set fails and quotes the connection' @{ Settings = (New-LiveSetting '' $postgres); SetFails = $true } $only $yes '<hidden setting>'
+
+    # ------------------------------------------------- the public key for the API's own backups
+    $backupKey = 'MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA+made/up=='
+    $KeyKept = {
+        Check 'key passed on unchanged' ($S.Deployed.BackupKey -ceq $backupKey) "$($S.Deployed.BackupKey)"
+        Check 'does not say that there are none' ($text -notlike '*NO backups*') $text
+    }
+    $NoKey = { Check 'no key' ($S.Deployed.BackupKey -ceq '') "$($S.Deployed.BackupKey)" }
+    $NoBackups = { . $NoKey; Check 'says so' ($text -like '*NO backups*Backup__PublicKey is not set*') $text }
+    Test-Case 'backup key' @{ Settings = (New-LiveSetting '' ($postgres + @{ Backup__PublicKey = $backupKey })) } @{} @() '' { . $KeyKept; . $OnPostgres }
+    Test-Case 'backup key, name with a colon, other case' @{ Settings = (New-LiveSetting '' ($postgres + @{ 'backup:publickey' = " $backupKey " })) } @{} @() '' $KeyKept
+    Test-Case 'backup key kept with Cosmos' @{ Settings = (New-LiveSetting '' @{ Backup__PublicKey = $backupKey }) } @{} @() '' { . $KeyKept; . $OnCosmos }
+    Test-Case 'backup key -WhatIf' @{ Settings = (New-LiveSetting '' ($postgres + @{ Backup__PublicKey = $backupKey })) } @{ WhatIf = $true } @() '' { . $NoChange; . $KeyKept }
+    Test-Case 'all: backup key' @{ Settings = (New-LiveSetting '' ($postgres + @{ Backup__PublicKey = $backupKey })) } @{ TenantId = $Tenant } @() '' $KeyKept 'setup-all.ps1'
+    Test-Case 'backup key absent' @{ Settings = (New-LiveSetting '' $postgres) } @{} @() '' $NoBackups
+    foreach ($nothing in $null, '', '  ') {
+        Test-Case "backup key [$nothing]" @{ Settings = (New-LiveSetting '' ($postgres + @{ Backup__PublicKey = $nothing })) } @{} @() '' $NoBackups
+    }
+    Test-Case 'backup key absent with Cosmos' @{ Settings = (New-LiveSetting '') } @{} @() '' { . $NoKey; Check 'says nothing of it' ($text -notlike '*backup*') $text }
+    Test-Case 'backup key, new site' @{ Group = $false; Site = $false } @{} @() '' $NoKey
+    Test-Case 'backup key twice' @{ Settings = (New-LiveSetting '' ($postgres + @{ Backup__PublicKey = $backupKey; 'Backup:PublicKey' = 'x' })) } @{} @() 'twice, with its name written in two ways' $NoChange
+    Test-Case 'backup key set during -Confirm' @{ Settings = (New-LiveSetting '' $postgres); Meanwhile = @{ Backup__PublicKey = $backupKey }; MeanwhileAt = $DeployQuestion } @{ Confirm = $true } @() '' $KeyKept -YesTo '.'
+
+    # ------------------------------------------------- the Cosmos DB container that the API uses
+    $container = 'Recipes-back_2'
+    $ContainerKept = {
+        Check 'container passed on unchanged' ($S.Deployed.Container -ceq $container) "$($S.Deployed.Container)"
+        Check 'says so' ($text -clike "*container stays $container (Cosmos__ContainerId)*") $text
+    }
+    $DefaultContainer = {
+        Check 'Recipes' ($S.Deployed.Container -ceq 'Recipes') "$($S.Deployed.Container)"
+        Check 'says nothing of it' ($text -notlike '*Cosmos__ContainerId*') $text
+    }
+    Test-Case 'container, new site' @{ Group = $false; Site = $false } @{} @() '' $DefaultContainer
+    Test-Case 'container absent' @{ Settings = (New-LiveSetting '') } @{} @() '' $DefaultContainer
+    foreach ($usual in $null, '', '  ', 'Recipes', ' Recipes ') {
+        Test-Case "container [$usual]" @{ Settings = (New-LiveSetting '' @{ Cosmos__ContainerId = $usual }) } @{} @() '' $DefaultContainer
+    }
+    Test-Case 'container kept' @{ Settings = (New-LiveSetting '' @{ Cosmos__ContainerId = $container }) } @{} @() '' { . $ContainerKept; . $OnCosmos }
+    Test-Case 'container kept with Postgres' @{ Settings = (New-LiveSetting '' ($postgres + @{ Cosmos__ContainerId = $container })) } @{} @() '' { . $ContainerKept; . $OnPostgres }
+    Test-Case 'container kept, name with a colon, other case' @{ Settings = (New-LiveSetting '' @{ 'cosmos:containerid' = " $container " }) } @{} @() '' $ContainerKept
+    # Cosmos DB takes these for two containers.
+    Test-Case 'container that differs from Recipes in case only' @{ Settings = (New-LiveSetting '' @{ Cosmos__ContainerId = 'recipes' }) } @{} @() '' {
+        Check 'case kept' ($S.Deployed.Container -ceq 'recipes') "$($S.Deployed.Container)"
+    }
+    Test-Case 'container with the longest name' @{ Settings = (New-LiveSetting '' @{ Cosmos__ContainerId = 'a' * 255 }) } @{} @() '' {
+        Check 'kept' ($S.Deployed.Container -ceq 'a' * 255) "$($S.Deployed.Container)"
+    }
+    Test-Case 'container kept -WhatIf' @{ Settings = (New-LiveSetting '' @{ Cosmos__ContainerId = $container }) } @{ WhatIf = $true } @() '' { . $NoChange; . $ContainerKept }
+    Test-Case 'all: container kept' @{ Settings = (New-LiveSetting '' @{ Cosmos__ContainerId = $container }) } @{ TenantId = $Tenant } @() '' $ContainerKept 'setup-all.ps1'
+    foreach ($hostile in '../Recipes', 'a/b', 'a\b', 'a#b', 'a?b', "a`nb", 'a b', "a'; `$(calc)", "[concat('a')]", '-a', "${Kelvin}a", ('a' * 256)) {
+        Test-Case "container hostile [$hostile]" @{ Settings = (New-LiveSetting '' @{ Cosmos__ContainerId = $hostile }) } @{} @() 'not a plain container name' {
+            . $NoChange
+            Check 'not quoted' (-not $text.Contains($hostile)) $text
+        }
+    }
+    Test-Case 'container twice' @{ Settings = (New-LiveSetting '' @{ Cosmos__ContainerId = $container; 'Cosmos:ContainerId' = 'Recipes' }) } @{} @() 'twice, with its name written in two ways' $NoChange
+    Test-Case 'container changed during -Confirm' @{ Settings = (New-LiveSetting '' @{ Cosmos__ContainerId = 'Recipes' }); Meanwhile = @{ Cosmos__ContainerId = $container }; MeanwhileAt = $DeployQuestion } @{ Confirm = $true } @() '' $ContainerKept -YesTo '.'
+
     # ---------------------------------------------- Azure's errors, which here quote every setting
     foreach ($mode in @{ Name = 'full'; Arguments = $set }, @{ Name = 'only'; Arguments = $only }) {
         $state = New-LiveSetting '' $sharing
@@ -642,6 +748,23 @@ function Test-NativeCall {
     }
 }
 
+function Test-HiddenConnection {
+    <# The password by itself is hidden too, in every form it can be pasted in and as JSON writes it. #>
+    $CaseName = 'hidden connection'
+    if ($CaseName -notlike $Filter) { return }
+    $script:Cases++
+    . (Join-Path $Root 'scripts/live-settings.ps1')
+    $plain = 'made-up\word'
+    foreach ($form in "Host=h;Password=$plain;Port=1", "password = $plain", "Host=h;PWD='$plain'", "Host=h;Password=`"$plain`"", "postgresql://u:$plain@h/d") {
+        $hidden = @(Get-HiddenConnectionPart $form)
+        foreach ($quoted in $form, $plain, $plain.Replace('\', '\\')) {
+            $shown = Hide-Text "error near <$quoted>" $hidden
+            Check "hidden in [$form]" ($shown -ceq 'error near <<hidden setting>>') $shown
+        }
+    }
+    Check 'nothing to hide without one' (@(Get-HiddenConnectionPart '').Count -eq 0)
+}
+
 function Test-Source {
     <# Every setup script parses, and none uses the form of ForEach-Object that obeys -WhatIf and -Confirm. #>
     $CaseName = 'source'
@@ -684,6 +807,7 @@ try {
     if ($real.Count -eq 0) {
         Test-Source
         Test-NativeCall
+        Test-HiddenConnection
         Invoke-AllCase
     }
 } finally {

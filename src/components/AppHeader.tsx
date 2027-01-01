@@ -23,6 +23,7 @@ import { ViewNav } from './ViewNav';
 
 const STORAGE_LABELS: Record<StorageMode, string> = {
   cosmos: 'Saved to your account',
+  postgres: 'Saved to your account',
   // Only on a developer's own computer.
   'local-file': 'Local API',
   'browser-local': 'Saved in this browser',

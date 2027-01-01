@@ -1,0 +1,20 @@
+# gitleaks (.github/workflows/secret-scan.yml). Every rule that gitleaks brings stays on; this file only adds one.
+title = "RecipeVault"
+
+[extend]
+useDefault = true
+
+# The address form that Neon shows. The rules that gitleaks brings find a password in "Password=..." but not
+# in front of the @ of an address.
+[[rules]]
+id = "postgres-url-password"
+description = "Password in a postgresql:// address"
+regex = '''(?i)postgres(?:ql)?://[^\s:/@"<>`]*:([^\s@"<>`]{8,})@'''
+keywords = ["postgres://", "postgresql://"]
+
+# Only a name in braces that stands for the value, as in C# $"postgresql://u:{Password}@host". A password in
+# braces that holds anything but letters is still found.
+[[rules.allowlists]]
+description = "A variable's name in braces"
+regexTarget = "secret"
+regexes = ['''^\{[A-Za-z]+\}$''']

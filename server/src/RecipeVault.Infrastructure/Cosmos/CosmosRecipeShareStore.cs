@@ -1,6 +1,4 @@
 using System.Net;
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using Microsoft.Azure.Cosmos;
 using RecipeVault.Application.Sharing;
@@ -23,10 +21,10 @@ public sealed class CosmosRecipeShareStore(Container container, TimeProvider? cl
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
 
     /// <summary>Start of the id of every share document; no recipe id can start with it.</summary>
-    public const string RecordIdPrefix = "share-";
+    public const string RecordIdPrefix = ShareIds.RecordIdPrefix;
 
     /// <summary>The one id used in every lookup partition. Not hex, so never a share record's id.</summary>
-    public const string LookupId = RecordIdPrefix + "lookup";
+    public const string LookupId = ShareIds.LookupId;
 
     public Task<VersionedRecipeShare?> GetAsync(string userId, string recipeId, CancellationToken cancellationToken) =>
         CosmosStoreFailures.GuardAsync(async token =>
@@ -155,12 +153,7 @@ public sealed class CosmosRecipeShareStore(Container container, TimeProvider? cl
             EnsureDoneOrGone(response);
         }, _clock, cancellationToken);
 
-    /// <summary>
-    /// The share record's id: a hash of the recipe id, because the recipe id comes from the request's
-    /// path and may hold characters, or a length, that a document id cannot.
-    /// </summary>
-    internal static string RecordId(string recipeId) =>
-        RecordIdPrefix + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(recipeId)));
+    internal static string RecordId(string recipeId) => ShareIds.RecordId(recipeId);
 
     private static void EnsureDoneOrGone(ResponseMessage response)
     {
@@ -171,34 +164,4 @@ public sealed class CosmosRecipeShareStore(Container container, TimeProvider? cl
     }
 
     private static MemoryStream Serialize<T>(T document) => new(JsonSerializer.SerializeToUtf8Bytes(document, RecipeJson.Options));
-}
-
-/// <summary>The owner's share record as stored, in the owner's partition.</summary>
-internal sealed record ShareDocument(
-    string Id,
-    string UserId,
-    string DocType,
-    string RecipeId,
-    string TokenHash,
-    string RecipeCreatedAt) : IStoredBlank
-{
-    public const string ShareDocType = "share";
-
-    /// <summary>Matches no link and no recipe, so a record without its field opens nothing.</summary>
-    public static object Blank => new ShareDocument(Id: "", UserId: "", DocType: "", RecipeId: "", TokenHash: "", RecipeCreatedAt: "");
-}
-
-/// <summary>
-/// A lookup as stored. <see cref="UserId"/> is the container's partition key, so here it holds the
-/// lookup's partition and the user is in <see cref="OwnerId"/>. <see cref="Ttl"/> only while pending.
-/// </summary>
-internal sealed record LookupDocument(string Id, string UserId, string DocType, string OwnerId, string RecipeId, int? Ttl) : IStoredBlank
-{
-    public const string LookupDocType = "share-lookup";
-
-    /// <summary>Names no user and no recipe, so a lookup without its field opens nothing.</summary>
-    public static object Blank => new LookupDocument(Id: "", UserId: "", DocType: "", OwnerId: "", RecipeId: "", Ttl: null);
-
-    public static LookupDocument From(ShareLookup lookup, int? ttl) =>
-        new(CosmosRecipeShareStore.LookupId, lookup.Partition, LookupDocType, lookup.UserId, lookup.RecipeId, ttl);
 }

@@ -40,7 +40,7 @@ internal static class AccountEndpoints
         // Sign-in is required by the fallback policy (AuthorizationSetup). One call can issue a
         // delete per recipe the user has, as many store writes as an import or more, so it shares
         // the import budget, per address and per user.
-        app.MapDelete("/api/me/data", DeleteAllDataAsync).RequireRateLimiting(RateLimitingSetup.ImportPolicy);
+        app.MapDelete("/api/me/data", DeleteAllDataAsync).WithMetadata(new NeverRefused()).RequireRateLimiting(RateLimitingSetup.ImportPolicy);
         return app;
     }
 

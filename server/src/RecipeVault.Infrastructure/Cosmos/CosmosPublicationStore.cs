@@ -1,7 +1,4 @@
-using System.Globalization;
 using System.Net;
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using Microsoft.Azure.Cosmos;
 using RecipeVault.Application.Publishing;
@@ -24,7 +21,7 @@ public sealed class CosmosPublicationStore(Container container, TimeProvider? cl
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
 
     /// <summary>Start of the id of both documents; no recipe id can start with it.</summary>
-    public const string RecordIdPrefix = "publication-";
+    public const string RecordIdPrefix = PublicationIds.RecordIdPrefix;
 
     /// <summary>
     /// The time limit (<see cref="CosmosCallLimit"/>) is for each page, not for the whole list. Translated
@@ -128,16 +125,9 @@ public sealed class CosmosPublicationStore(Container container, TimeProvider? cl
             return new PublicPhoto(document.Hash, document.Data);
         }, _clock, cancellationToken);
 
-    /// <summary>
-    /// The document's id: a hash, because the recipe id comes from the request's path and may hold
-    /// characters, or a length, that an id cannot. The length in front keeps the two parts apart.
-    /// </summary>
-    internal static string RecordId(string ownerId, string recipeId) =>
-        RecordIdPrefix + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
-            string.Create(CultureInfo.InvariantCulture, $"{ownerId.Length}:{ownerId}{recipeId}"))));
+    internal static string RecordId(string ownerId, string recipeId) => PublicationIds.RecordId(ownerId, recipeId);
 
-    /// <summary>The id of the picture of the publication with this id.</summary>
-    internal static string PhotoId(string recordId) => recordId + "-photo";
+    internal static string PhotoId(string recordId) => PublicationIds.PhotoId(recordId);
 
     /// <summary>
     /// Both changes in one batch, the publication's first. True when done; false when the publication
@@ -182,55 +172,10 @@ public sealed class CosmosPublicationStore(Container container, TimeProvider? cl
             : throw new InvalidDataException("Cosmos DB returned a publication without an ETag."));
 }
 
-/// <summary>
-/// A publication as stored. <see cref="UserId"/> is the container's partition key, so here it holds
-/// <see cref="Publication.Partition"/> and the user is in <see cref="OwnerId"/>.
-/// </summary>
-internal sealed record PublicationDocument(
-    string Id,
-    string UserId,
-    string DocType,
-    string OwnerId,
-    string RecipeId,
-    string PublicId,
-    bool InDemo,
-    bool ForNewAccounts,
-    bool IncludesNotes,
-    string PublishedAt,
-    PublicRecipeContent Content,
-    bool? AppPhoto) : IStoredBlank
-{
-    public const string PublicationDocType = "publication";
-
-    private static readonly PublicRecipeContent BlankContent = (PublicRecipeContent)StoredDefaults.Of(typeof(PublicRecipeContent))!;
-
-    /// <summary>Belongs to nobody, so one without its owner is never shown.</summary>
-    public static object Blank => new PublicationDocument(
-        Id: "", UserId: "", DocType: "", OwnerId: "", RecipeId: "", PublicId: "",
-        InDemo: false, ForNewAccounts: false, IncludesNotes: false, PublishedAt: "", BlankContent, AppPhoto: null);
-
-    public static PublicationDocument From(string id, Publication publication) => new(
-        id,
-        Publication.Partition,
-        PublicationDocType,
-        publication.OwnerId,
-        publication.RecipeId,
-        publication.PublicId,
-        publication.InDemo,
-        publication.ForNewAccounts,
-        publication.IncludesNotes,
-        publication.PublishedAt,
-        publication.Content,
-        publication.AppPhoto ? true : null);
-
-    public Publication ToPublication() =>
-        new(OwnerId, RecipeId, PublicId, InDemo, ForNewAccounts, IncludesNotes, PublishedAt, Content) { AppPhoto = AppPhoto == true };
-}
-
 /// <summary>The picture of a publication as stored. <see cref="Data"/> is base64 in the JSON.</summary>
 internal sealed record PublicPhotoDocument(string Id, string UserId, string DocType, string Hash, byte[] Data) : IStoredBlank
 {
-    public const string PhotoDocType = "publication-photo";
+    public const string PhotoDocType = PublicationIds.PhotoDocType;
 
     /// <summary>The hash is no picture's, so a document without its fields is never shown.</summary>
     public static object Blank => new PublicPhotoDocument(Id: "", UserId: "", DocType: "", Hash: "", Data: []);

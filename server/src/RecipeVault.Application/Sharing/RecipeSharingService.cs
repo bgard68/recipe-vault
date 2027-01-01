@@ -51,7 +51,10 @@ public sealed class ShareLinkResult
 /// that fails earlier leaves the old link working.
 /// </para>
 /// </summary>
-public sealed class RecipeSharingService(IRecipeRepository recipes, IRecipeShareStore shares)
+/// <param name="recipes">The recipes.</param>
+/// <param name="shares">The links.</param>
+/// <param name="filter">Told of every new link, or it would refuse it as made up.</param>
+public sealed class RecipeSharingService(IRecipeRepository recipes, IRecipeShareStore shares, ShareLinkFilter? filter = null)
 {
     public const string ConflictMessage =
         "Sharing for this recipe was changed at the same time by another request. Please try again.";
@@ -96,9 +99,14 @@ public sealed class RecipeSharingService(IRecipeRepository recipes, IRecipeShare
             return after is null ? ShareLinkResult.NotFound : ShareLinkResult.Conflict;
         }
 
-        return await shares.ConfirmLookupAsync(lookup, cancellationToken)
-            ? ShareLinkResult.Created(token)
-            : ShareLinkResult.Conflict;
+        if (!await shares.ConfirmLookupAsync(lookup, cancellationToken))
+        {
+            return ShareLinkResult.Conflict;
+        }
+
+        // Before anybody gets the link, so that nobody can open it before this is known.
+        filter?.LinkMade();
+        return ShareLinkResult.Created(token);
     }
 
     /// <summary>

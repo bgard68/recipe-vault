@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Copies all data between Azure Cosmos DB and PostgreSQL, either way, and compares the two. Run by hand on
+       the owner's PC. Kept out of RecipeVault.slnx, and no part of what the API's deployment publishes. -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>RecipeVault.DataCopy</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <IsPublishable>false</IsPublishable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/RecipeVault.Infrastructure/RecipeVault.Infrastructure.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The app's own way to write a document, to connect and to read a failure, which are internal there.
+         Compiled in, as the test projects do with what they share, so the two cannot drift apart. If
+         Infrastructure ever shows its internals to this project, these lines have to go in the same change. -->
+    <Compile Include="../../src/RecipeVault.Infrastructure/Postgres/Document.cs" Link="FromTheApp/Document.cs" />
+    <Compile Include="../../src/RecipeVault.Infrastructure/Postgres/DocumentReader.cs" Link="FromTheApp/DocumentReader.cs" />
+    <Compile Include="../../src/RecipeVault.Infrastructure/Postgres/DocumentSql.cs" Link="FromTheApp/DocumentSql.cs" />
+    <Compile Include="../../src/RecipeVault.Infrastructure/Postgres/DocumentWriter.cs" Link="FromTheApp/DocumentWriter.cs" />
+    <Compile Include="../../src/RecipeVault.Infrastructure/Postgres/PostgresConnections.cs" Link="FromTheApp/PostgresConnections.cs" />
+    <Compile Include="../../src/RecipeVault.Infrastructure/Postgres/PostgresFailures.cs" Link="FromTheApp/PostgresFailures.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="RecipeVault.DataCopyTests" />
+  </ItemGroup>
+
+</Project>

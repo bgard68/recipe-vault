@@ -1,4 +1,6 @@
 using RecipeVault.Application.Recipes;
+using RecipeVault.Infrastructure;
+using RecipeVault.WebApi.Http;
 
 namespace RecipeVault.WebApi.Hosting;
 
@@ -59,22 +61,68 @@ internal sealed record StoreCheckSchedule(
     /// and a half minutes.
     /// </summary>
     public TimeSpan RecheckInterval { get; init; } = TimeSpan.FromMinutes(5);
+
+    /// <summary>
+    /// For PostgreSQL, whose every connection keeps the database awake for minutes, and the hours it is awake
+    /// are limited: as <see cref="Default"/>, but the slow attempts get rarer, down to two an hour. An outage
+    /// that lasts, such as a wrong password, would otherwise use up the month's hours by asking about it.
+    /// </summary>
+    public static StoreCheckSchedule Postgres { get; } = Default with
+    {
+        LongestSlowRetryInterval = TimeSpan.FromMinutes(30),
+        LogsWholeErrors = false,
+    };
+
+    /// <summary>
+    /// False for PostgreSQL: the texts of its driver, and of a failed look-up of the host, name the server, which
+    /// is half of what somebody needs to get in. Then only types and codes are logged.
+    /// </summary>
+    public bool LogsWholeErrors { get; init; } = true;
+
+    /// <summary>When set, each slow attempt waits twice as long as the one before, up to this.</summary>
+    public TimeSpan? LongestSlowRetryInterval { get; init; }
+
+    /// <summary>What the log says about the slow attempts: the seconds between two, or from how many to how many.</summary>
+    public object SlowRetrySeconds =>
+        LongestSlowRetryInterval is { } longest ? $"{SlowRetryInterval.TotalSeconds:0} to {longest.TotalSeconds:0}" : SlowRetryInterval.TotalSeconds;
+
+    /// <param name="number">Which of the slow attempts the wait is for, from 0.</param>
+    public TimeSpan SlowRetryDelay(int number)
+    {
+        if (LongestSlowRetryInterval is not { } longest)
+        {
+            return SlowRetryInterval;
+        }
+
+        // As a number first: a TimeSpan cannot hold what doubling for a long outage comes to.
+        var seconds = SlowRetryInterval.TotalSeconds * Math.Pow(2, number);
+        return seconds < longest.TotalSeconds ? TimeSpan.FromSeconds(seconds) : longest;
+    }
 }
 
 /// <summary>
 /// Asks the store for one answer in the background when the process starts (<see cref="StoreProbe"/>),
 /// so a deployment that cannot reach its database is visible at <c>/api/health</c> before a user
 /// finds out. It never delays or fails start-up: the API keeps running whatever this finds. It
-/// stops at the first answer; from then on <see cref="StoreOutageWatch"/> looks for a later outage.
+/// stops at the first answer; from then on <see cref="StoreOutageWatch"/>, or <see cref="StoreFailureWatch"/>
+/// for PostgreSQL, looks for a later outage.
 /// </summary>
+/// <param name="probe">The question.</param>
+/// <param name="result">Where the answer goes.</param>
+/// <param name="schedule">When to ask.</param>
+/// <param name="logger">The log.</param>
+/// <param name="answers">Only used when the slow attempts get rarer, to ask sooner once the store answers others.</param>
 internal sealed class StartupStoreCheck(
     StoreProbe probe,
     StoreCheckResult result,
     StoreCheckSchedule schedule,
-    ILogger<StartupStoreCheck> logger) : BackgroundService
+    ILogger<StartupStoreCheck> logger,
+    StoreAnswerSignal? answers = null) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        StoreAnswerSignal.AttemptsFromHere();
+        var slowAttempt = 0;
         var quickAttempts = schedule.RetryDelays.Count + 1;
         for (var attempt = 1; ; attempt++)
         {
@@ -87,13 +135,24 @@ internal sealed class StartupStoreCheck(
 
             if (attempt == quickAttempts)
             {
-                // Safe to log whole: the probe sends no user content the store could quote.
                 result.Set(StoreCheckResult.Failed);
-                logger.LogError(
-                    error,
-                    "Start-up store check failed: the recipe store did not answer in {Attempts} attempts; asking again every {IntervalSeconds} s until it does",
-                    quickAttempts,
-                    schedule.SlowRetryInterval.TotalSeconds);
+                if (schedule.LogsWholeErrors && !DatabaseError.IsIn(error))
+                {
+                    // No user content is in it, because the probe sends none that the store could quote.
+                    logger.LogError(
+                        error,
+                        "Start-up store check failed: the recipe store did not answer in {Attempts} attempts; asking again every {IntervalSeconds} s until it does",
+                        quickAttempts,
+                        schedule.SlowRetrySeconds);
+                }
+                else
+                {
+                    logger.LogError(
+                        "Start-up store check failed: the recipe store did not answer in {Attempts} attempts ({Error}); asking again every {IntervalSeconds} s until it does",
+                        quickAttempts,
+                        DatabaseError.Describe(error),
+                        schedule.SlowRetrySeconds);
+                }
             }
             else
             {
@@ -109,9 +168,18 @@ internal sealed class StartupStoreCheck(
                     error.InnerException?.GetType().Name);
             }
 
-            await Task.Delay(
-                attempt < quickAttempts ? schedule.RetryDelays[attempt - 1] : schedule.SlowRetryInterval,
-                stoppingToken);
+            if (attempt < quickAttempts)
+            {
+                await Task.Delay(schedule.RetryDelays[attempt - 1], stoppingToken);
+            }
+            else if (answers is null || schedule.LongestSlowRetryInterval is null)
+            {
+                await Task.Delay(schedule.SlowRetryDelay(slowAttempt++), stoppingToken);
+            }
+            else if (!await answers.WaitAsync(schedule.SlowRetryDelay(slowAttempt), stoppingToken))
+            {
+                slowAttempt++;
+            }
         }
     }
 }
@@ -122,7 +190,14 @@ internal static class StoreCheckSetup
         services
             .AddSingleton<StoreProbe>()
             .AddSingleton<StoreCheckResult>()
-            .AddSingleton(StoreCheckSchedule.Default)
+            .AddSingleton<StoreFailureSignal>()
+            .AddSingleton<StoreAnswerSignal>()
+            .AddSingleton(sp => IsPostgres(sp) ? StoreCheckSchedule.Postgres : StoreCheckSchedule.Default)
             .AddHostedService<StartupStoreCheck>()
-            .AddHostedService<StoreOutageWatch>();
+            .AddSingleton<IHostedService>(sp => IsPostgres(sp)
+                ? ActivatorUtilities.CreateInstance<StoreFailureWatch>(sp)
+                : ActivatorUtilities.CreateInstance<StoreOutageWatch>(sp));
+
+    private static bool IsPostgres(IServiceProvider services) =>
+        services.GetRequiredService<DatabaseChoice>().Provider == DatabaseProvider.Postgres;
 }

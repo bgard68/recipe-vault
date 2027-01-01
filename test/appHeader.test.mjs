@@ -126,6 +126,7 @@ test('the header and the footer say in plain words where recipes are saved', () 
     return [document.querySelector('.storage-badge').textContent, document.querySelector('.app-footer p').textContent];
   };
   assert.deepEqual(where('cosmos'), ['Saved to your account', 'RecipeVault · Recipes are saved to your account']);
+  assert.deepEqual(where('postgres'), ['Saved to your account', 'RecipeVault · Recipes are saved to your account']);
   assert.deepEqual(where('browser-local'), [
     'Saved in this browser',
     'RecipeVault · Recipes are saved only in this browser',

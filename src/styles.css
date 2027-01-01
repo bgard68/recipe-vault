@@ -169,7 +169,8 @@ button {
   margin-top: 2px;
 }
 
-.storage-badge.mode-cosmos {
+.storage-badge.mode-cosmos,
+.storage-badge.mode-postgres {
   color: var(--sage);
 }
 

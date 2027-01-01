@@ -1,16 +1,18 @@
 using Microsoft.AspNetCore.Diagnostics;
 using RecipeVault.Application.Recipes;
+using RecipeVault.WebApi.Hosting;
 
 namespace RecipeVault.WebApi.Http;
 
 /// <summary>
 /// Turns any unhandled exception into a generic JSON 500. The exception (with its stack) is logged
-/// here, which reaches Application Insights when it is configured; the client gets a fixed body
+/// here, which reaches Application Insights when it is configured; of a database driver's only the
+/// type, code and stack are (<see cref="DatabaseError"/>). The client gets a fixed body
 /// with no message, stack or URL. Expected failures (bad input, missing auth, not found) are 4xx
 /// results returned by the endpoints themselves and never get here. Two exceptions are not
 /// errors: a throttled or unavailable recipe store (<see cref="StoreFailure"/>) is a 429 with
 /// Retry-After or a 503 (with Retry-After only where <see cref="RetryAfterWhenUnavailable"/> says so),
-/// logged as a warning (as an error when the app got no credential for the
+/// logged as a warning (as an error when the app could not sign in to the
 /// store); a request the client abandoned is answered by the framework before this handler (499,
 /// Debug log, no body).
 /// </summary>
@@ -35,6 +37,9 @@ internal static class GlobalExceptionHandler
         // middleware answers an OperationCanceledException or IOException on an aborted request
         // itself, with 499, no body and a Debug log (pinned by StoreFailureTests).
 
+        // A failure of the database shows at /api/health, if it goes on (StoreFailureWatch).
+        context.RequestServices.GetRequiredService<StoreFailureSignal>().Notice(exception);
+
         // Throttled or unavailable store: the store's state, not a bug, so a warning and the real
         // status. The exception itself is not logged: its text can quote request content. A
         // continuation token too long to hand out adds its sizes (ints only, never the token).
@@ -58,7 +63,7 @@ internal static class GlobalExceptionHandler
                 // An error, not a warning: a broken identity setup lasts until someone mends it.
                 // The type only, because the exception's text can name the identity and its endpoints.
                 logger.LogError(
-                    "Recipe store returned {StatusCode} in {Method} {Path} (trace {TraceId}): the app got no credential for the store ({Cause}); if this goes on, check its managed identity",
+                    "Recipe store returned {StatusCode} in {Method} {Path} (trace {TraceId}): the store refused the app's sign-in ({Cause}); if this goes on, check Postgres:ConnectionString (role and password) or, with Cosmos DB, the managed identity",
                     failure.StatusCode,
                     LogSafe.Text(context.Request.Method),
                     LogSafe.Text(context.Request.Path.Value),
@@ -93,12 +98,26 @@ internal static class GlobalExceptionHandler
             return;
         }
 
-        logger.LogError(
-            exception,
-            "Unhandled error in {Method} {Path} (trace {TraceId})",
-            LogSafe.Text(context.Request.Method),
-            LogSafe.Text(context.Request.Path.Value),
-            context.TraceIdentifier);
+        if (exception is not null && DatabaseError.IsIn(exception))
+        {
+            // Without the exception itself, whose text can quote a recipe or name the server.
+            logger.LogError(
+                "Unhandled database error in {Method} {Path} (trace {TraceId}): {Error}\n{Stack}",
+                LogSafe.Text(context.Request.Method),
+                LogSafe.Text(context.Request.Path.Value),
+                context.TraceIdentifier,
+                DatabaseError.Describe(exception),
+                DatabaseError.StackOf(exception));
+        }
+        else
+        {
+            logger.LogError(
+                exception,
+                "Unhandled error in {Method} {Path} (trace {TraceId})",
+                LogSafe.Text(context.Request.Method),
+                LogSafe.Text(context.Request.Path.Value),
+                context.TraceIdentifier);
+        }
 
         context.Response.StatusCode = StatusCodes.Status500InternalServerError;
         context.Response.Headers.CacheControl = "no-store";

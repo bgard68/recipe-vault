@@ -5,7 +5,7 @@ name: Deploy API
 #
 # No trigger of its own: ci.yml calls this as its deploy-api job, only on main, only after its
 # checks passed for the same commit, and only when the push changed what ships in the API
-# (server/** except the tests and docs, or this file - see scripts/deploy-targets.py). A manual
+# (server/** except the tests, tools and docs, or this file - see scripts/deploy-targets.py). A manual
 # deploy is Actions > CI > Run workflow with deploy = api (or both), which runs the checks first.
 # Right before it deploys, the job fails if a newer commit has already passed CI on main (a
 # re-run of an older run), so older code never replaces newer code (scripts/deploy-guard.py), or

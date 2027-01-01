@@ -99,6 +99,7 @@ test('text with no background of its own has enough contrast on the surfaces it 
       ...textOf('.btn-danger-outline', PAGE, SURFACE, 'var(--danger-soft)'),
       ...textOf('.step-row.is-checked', PAGE, MUTED),
       ...textOf('.storage-badge.mode-cosmos', PAGE),
+      ...textOf('.storage-badge.mode-postgres', PAGE),
     ],
     TEXT
   );

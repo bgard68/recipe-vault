@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Options;
 using RecipeVault.Application.Publishing;
 using RecipeVault.Application.Recipes;
+using RecipeVault.Infrastructure.Postgres.Backup;
 using RecipeVault.WebApi.Auth;
 using RecipeVault.WebApi.Hosting;
 
@@ -22,6 +23,9 @@ internal static class HealthAndAuthEndpoints
     /// <summary>On <c>/api/health</c>: the commit SHA of the running build, or <c>unknown</c> (<see cref="BuildInfo"/>).</summary>
     public const string BuildHeader = "X-Build";
 
+    /// <summary>On <c>/api/health</c>: how the app's own backups are doing (<see cref="BackupReport.ToHeader"/>).</summary>
+    public const string BackupHeader = "X-Backup";
+
     public static IEndpointRouteBuilder MapHealthAndAuthEndpoints(this IEndpointRouteBuilder app)
     {
         // Always 200 with the storage while the API is up: the web app takes any other status for
@@ -29,15 +33,18 @@ internal static class HealthAndAuthEndpoints
         // the API alone. "ok" is what uptime monitors look for, so it goes while the store check
         // fails, whether the store stopped answering or was never reached since start-up, and while
         // the whole app's daily limit for lists and shared links is spent, which stops them for everyone.
-        app.MapMethods("/api/health", [HttpMethods.Get, HttpMethods.Head], (HttpContext context, RecipeService recipes, StoreCheckResult storeCheck, DailyByteBudget budget) =>
+        // So does the limit for what is read from the database (nothing counts as read unless it is PostgreSQL).
+        app.MapMethods("/api/health", [HttpMethods.Get, HttpMethods.Head], (HttpContext context, RecipeService recipes, StoreCheckResult storeCheck, DailyByteBudget budget, DatabaseTraffic traffic, BackupStatus backups, BackupHousekeeping backupHousekeeping, TimeProvider clock) =>
         {
             // Read once, so that the header and the body of one response cannot disagree.
             var storeState = storeCheck.Value;
             context.Response.Headers[StoreCheckHeader] = storeState;
             context.Response.Headers[BuildHeader] = BuildInfo.Commit;
+            context.Response.Headers[BackupHeader] = backups.Current.ToHeader(clock.GetUtcNow());
+            backupHousekeeping.AfterRequest();
 
             // No meter on the request means the budgets are off, so nothing is refused.
-            var limited = context.Features.Get<ResponseByteMeter>() is not null && budget.ListsAndSharedSpentByApp;
+            var limited = (context.Features.Get<ResponseByteMeter>() is not null && budget.ListsAndSharedSpentByApp) || traffic.ListsRefused;
             return Results.Json(new
             {
                 status = storeState == StoreCheckResult.Failed ? "unavailable" : limited ? "limited" : "ok",

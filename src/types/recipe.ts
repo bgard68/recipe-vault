@@ -72,7 +72,8 @@ export interface RecipeInput {
   sourceUrl?: string;
 }
 
-export type StorageMode = 'cosmos' | 'local-file' | 'browser-local';
+/** The API's own names for its store (StorageBackends), and 'browser-local', which has no API behind it. */
+export type StorageMode = 'cosmos' | 'postgres' | 'local-file' | 'browser-local';
 
 export type AuthProviderKind = 'entra-external-id' | 'local-preview';
 

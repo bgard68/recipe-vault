@@ -37,7 +37,8 @@ internal sealed class TestApi : IDisposable
         IReadOnlyDictionary<string, string>? hostSettings,
         FakeEntraTenant? tenant,
         Action<IServiceCollection>? services,
-        StoreSetup store = StoreSetup.InMemory)
+        StoreSetup store = StoreSetup.InMemory,
+        bool onKestrel = false)
     {
         var configuration = new Dictionary<string, string?>
         {
@@ -120,6 +121,11 @@ internal sealed class TestApi : IDisposable
                 services?.Invoke(s);
             });
         });
+        if (onKestrel)
+        {
+            _factory.UseKestrel(0);
+        }
+
         Client = _factory.CreateClient();
     }
 
@@ -182,14 +188,18 @@ internal sealed class TestApi : IDisposable
             null,
             StoreSetup.RealLocalFile);
 
-    /// <summary>As <see cref="LocalDev"/>, with <paramref name="services"/> applied after the test doubles.</summary>
-    public static TestApi LocalDevWith(Action<IServiceCollection> services) =>
+    /// <summary>
+    /// As <see cref="LocalDev"/>, with <paramref name="services"/> applied after the test doubles;
+    /// <paramref name="onKestrel"/>: on the real server and a port of its own, not in memory.
+    /// </summary>
+    public static TestApi LocalDevWith(Action<IServiceCollection> services, bool onKestrel = false) =>
         new(
             Environments.Development,
             new Dictionary<string, string?> { ["LocalDevAuth:Enabled"] = "true" },
             null,
             null,
-            services);
+            services,
+            onKestrel: onKestrel);
 
     public static TestApi Create(string environment, params (string Key, string? Value)[] settings) =>
         new(environment, settings.ToDictionary(s => s.Key, s => s.Value), null, null, null);

@@ -1,8 +1,8 @@
 namespace RecipeVault.Infrastructure.StoredForm;
 
 /// <summary>
-/// A stored type that belongs to one store and brings its own blank, so that
-/// <see cref="StoredDefaults"/> need not know the stores, which depend on it.
+/// A stored type that brings its own blank: a document the stores keep beside the recipes, or one that
+/// belongs to one store, which <see cref="StoredDefaults"/> must not know, because the stores depend on it.
 /// </summary>
 internal interface IStoredBlank
 {

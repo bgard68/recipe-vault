@@ -1,0 +1,128 @@
+name: Backup alert
+
+# Fails, and so mails the owner, when the app's own backups of its PostgreSQL database fail or are too
+# old. Once a day, and not in keep-warm.yml, which would mail every 15 minutes. It reads the X-Backup
+# header of /api/health (BackupReport.ToHeader in server/src/RecipeVault.Infrastructure/Postgres/Backup):
+#   ok, over-limit            fine, unless the newest backup is 28 days old or more: an app that nobody
+#                             uses makes none, but at 27 days it makes one in any case
+#   smaller                   the newest holds less than half of an older one, so recipes may be lost:
+#                             alert on Mondays, when started by hand, and every day once the newest full
+#                             copy has fewer than 7 days left; else a warning. It lasts until that copy
+#                             is deleted, also after a large delete on purpose
+#   failed                    alert; the API's log says with what
+#   off, or no header         fine with Cosmos DB, which Azure backs up; alert when the body says that
+#                             the database is PostgreSQL
+#   pending                   the app has just started, or nobody has used it since and there is no
+#                             backup yet; asked again a few times, then fine
+#   anything else             alert, because then nobody knows
+# No usable answer is an alert too: this cannot say that the backups are fine.
+#
+# GitHub emails a failed scheduled run to whoever last changed the cron line, can run it hours late,
+# and turns the schedule off after 60 days without repository activity (docs/setup.md, "The workflows").
+# It signs in to nothing and deploys nothing. scripts/test_backup_alert.py tests the step below, in
+# CI's api job; it reads this file, so CI does not skip a change to it.
+on:
+  schedule:                    # once a day, 17:41 UTC
+    - cron: '41 17 * * 1'      # Mondays; the same text is in MONDAYS below
+    - cron: '41 17 * * 0,2-6'  # the other days
+  workflow_dispatch:
+
+concurrency:
+  group: backup-alert
+  cancel-in-progress: true
+
+permissions: {}              # no repo access needed - this only makes an HTTP call
+
+jobs:
+  backups:
+    name: Backups of the live app
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # The answer comes from outside: it is matched strictly, and nothing of it is printed but the
+      # numbers, after they have matched.
+      - name: Read X-Backup
+        env:
+          API_URL: ${{ vars.VITE_API_BASE_URL }}
+          WAIT_SECONDS: 30
+          # Backup:MaxAgeDays (30) less the two days that are left for more tries.
+          MAX_AGE_HOURS: 672
+          # With fewer days than this left for the newest full copy, "smaller" is an alert every day.
+          DAILY_BELOW_DAYS: 7
+          # Which schedule started this, not today's date: a Monday run can start late, on Tuesday.
+          EVENT: ${{ github.event_name }}
+          SCHEDULE: ${{ github.event.schedule }}
+          MONDAYS: '41 17 * * 1'
+        run: |
+          if [ -z "$API_URL" ]; then
+            echo "::warning::VITE_API_BASE_URL is not set - nothing to ask."
+            exit 0
+          fi
+          body="$(mktemp)"
+          headers="$(mktemp)"
+          number='(0|-?[1-9][0-9]{0,5})'
+          times="; age-hours=$number; checked-hours-ago=$number"
+
+          # 4 tries: a cold start can take one, and the first answer after a start is always "pending".
+          state="no answer"
+          for i in 1 2 3 4; do
+            [ "$i" -eq 1 ] || sleep "$WAIT_SECONDS"
+            : > "$body"
+            : > "$headers"
+            code=$(curl -s -o "$body" -D "$headers" -w '%{http_code}' --max-time 60 --max-filesize 65536 "${API_URL%/}/api/health") || code="no answer"
+            if [ "$code" != "200" ]; then
+              state="no answer"
+              echo "Attempt $i/4: no usable answer."
+              continue
+            fi
+            # One line for each X-Backup header. Two are not one that can be read.
+            value=$(tr -d '\r' < "$headers" | sed -nE 's/^X-Backup:[[:space:]]*//Ip')
+            age=
+            left=
+            if [ -z "$value" ]; then
+              state="missing"
+            elif [[ "$value" =~ ^(ok|over-limit|failed)$times$ ]]; then
+              state="${BASH_REMATCH[1]}"
+              age="${BASH_REMATCH[2]}"
+            elif [[ "$value" =~ ^smaller$times\;\ full-copy-days-left=(0|[1-9][0-9]{0,2})$ ]]; then
+              state="smaller"
+              age="${BASH_REMATCH[1]}"
+              left="${BASH_REMATCH[3]}"
+            elif [[ "$value" =~ ^(off|pending|failed)$ ]]; then
+              state="${BASH_REMATCH[1]}"
+            else
+              state="unreadable"
+            fi
+            [ "$state" = "pending" ] || break
+            echo "Attempt $i/4: pending."
+          done
+
+          alert() {
+            echo "::error::$1 See docs/RESTORE.md, \"When the backup alert comes\"."
+            exit 1
+          }
+          case "$state" in
+            "no answer") alert "The API gave no usable answer, so nothing is known about its backups." ;;
+            unreadable) alert "The API's X-Backup header is not one that this workflow knows." ;;
+            failed) alert "The last backup failed. The newest good one is ${age:-of unknown age, or there is none}${age:+ hours old}." ;;
+            missing | off)
+              if grep -Eq '"storage"[[:space:]]*:[[:space:]]*"postgres"' "$body"; then
+                alert "The app uses PostgreSQL and makes no backups (X-Backup: $state)."
+              fi
+              echo "No backups of its own (X-Backup: $state), and the database is not PostgreSQL. Nothing to check."
+              ;;
+            pending) echo "::warning::There is no backup yet, and nobody has used the app since it started." ;;
+            *)
+              if [ "$state" = "smaller" ]; then
+                smaller="The newest backup holds less than half of an older one. If you did not delete a lot yourself, recipes may be lost: do not wait. Whole days left until the newest full backup is deleted: $left."
+                if [ "$EVENT" = "workflow_dispatch" ] || [ "$SCHEDULE" = "$MONDAYS" ] || [ "$left" -lt "$DAILY_BELOW_DAYS" ]; then
+                  alert "$smaller"
+                fi
+                echo "::warning::$smaller"
+              elif [ "$state" = "over-limit" ]; then
+                echo "::warning::The backups take more room than they should (X-Backup: over-limit)."
+              fi
+              [ "$age" -lt "$MAX_AGE_HOURS" ] || alert "The newest backup is $age hours old."
+              echo "The newest backup is $age hours old."
+              ;;
+          esac

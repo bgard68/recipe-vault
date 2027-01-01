@@ -1,3 +1,4 @@
+using RecipeVault.Application.Freshness;
 using RecipeVault.Domain.Photos;
 
 namespace RecipeVault.Application.Publishing;
@@ -38,7 +39,7 @@ public sealed class PublicPhotoCache(IPublicationStore store, PublicRecipeCache 
             if (!_photos.TryGetValue(hash, out load))
             {
                 // On another thread, so that nothing of it runs while the lock is held.
-                load = Task.Run(() => LoadAsync(publication, hash), CancellationToken.None);
+                load = Detached.Run(() => LoadAsync(publication, hash));
                 _photos[hash] = load;
             }
         }

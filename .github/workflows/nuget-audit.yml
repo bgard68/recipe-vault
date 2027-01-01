@@ -39,7 +39,7 @@ jobs:
         with:
           global-json-file: server/global.json
 
-      # Every project file in git, not the solution: the Cosmos DB tests are not in it, and a new
+      # Every project file in git, not the solution: the tools and the database tests are not in it, and a new
       # project is covered without a change here. NuGetAudit is off for the restore only, because
       # it would stop at the first project with an advisory; the list is the check.
       - name: List the vulnerable packages of every project

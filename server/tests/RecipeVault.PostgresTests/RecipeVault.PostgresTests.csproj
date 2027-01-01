@@ -1,0 +1,48 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Integration tests against a real PostgreSQL in a throwaway container: scripts/postgres-tests.sh starts
+       one and runs them. Kept out of RecipeVault.slnx, as the Cosmos DB tests are, so the unit tests need no
+       Docker. Without a database they fail; they never skip. -->
+
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" Version="10.1.1">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="11.0.1" />
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" Version="11.1.0" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="4.0.2">
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/RecipeVault.Domain/RecipeVault.Domain.csproj" />
+    <ProjectReference Include="../../src/RecipeVault.Application/RecipeVault.Application.csproj" />
+    <ProjectReference Include="../../src/RecipeVault.Infrastructure/RecipeVault.Infrastructure.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The contracts every other store passes too, so all are held to the same assertions. -->
+    <Compile Include="../RecipeVault.UnitTests/RecipeRepositoryContract.cs" Link="Contracts/RecipeRepositoryContract.cs" />
+    <Compile Include="../RecipeVault.UnitTests/PagingAndErasureContract.cs" Link="Contracts/PagingAndErasureContract.cs" />
+    <Compile Include="../RecipeVault.UnitTests/RecipePhotoStoreContract.cs" Link="Contracts/RecipePhotoStoreContract.cs" />
+    <Compile Include="../RecipeVault.UnitTests/UserDocumentStoreContract.cs" Link="Contracts/UserDocumentStoreContract.cs" />
+    <Compile Include="../RecipeVault.UnitTests/StoredShapeContract.cs" Link="Contracts/StoredShapeContract.cs" />
+    <Compile Include="../RecipeVault.UnitTests/RecipeShareStoreContract.cs" Link="Contracts/RecipeShareStoreContract.cs" />
+    <Compile Include="../RecipeVault.UnitTests/PublicationStoreContract.cs" Link="Contracts/PublicationStoreContract.cs" />
+    <Compile Include="../RecipeVault.UnitTests/BuiltInLinkStoreContract.cs" Link="Contracts/BuiltInLinkStoreContract.cs" />
+    <Compile Include="../RecipeVault.UnitTests/DeletedRecipeStoreContract.cs" Link="Contracts/DeletedRecipeStoreContract.cs" />
+    <Compile Include="../RecipeVault.UnitTests/TestJpeg.cs" Link="Contracts/TestJpeg.cs" />
+    <!-- Documents another version of the app wrote, by hand. -->
+    <Compile Include="../RecipeVault.UnitTests/StoredDocumentFixtures.cs" Link="Contracts/StoredDocumentFixtures.cs" />
+    <Compile Include="../RecipeVault.UnitTests/CosmosDocuments.cs" Link="Contracts/CosmosDocuments.cs" />
+  </ItemGroup>
+
+</Project>

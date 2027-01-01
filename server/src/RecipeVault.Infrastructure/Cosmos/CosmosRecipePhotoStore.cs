@@ -1,6 +1,4 @@
 using System.Net;
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using Microsoft.Azure.Cosmos;
 using RecipeVault.Application.Photos;
@@ -23,7 +21,7 @@ public sealed class CosmosRecipePhotoStore(Container container, TimeProvider? cl
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
 
     /// <summary>Start of the id of every picture's document; no recipe id can start with it.</summary>
-    public const string RecordIdPrefix = "photo-";
+    public const string RecordIdPrefix = RecipePhotoIds.RecordIdPrefix;
 
     public Task<StoredRecipePhoto?> GetAsync(string userId, string recipeId, CancellationToken cancellationToken) =>
         CosmosStoreFailures.GuardAsync(async token =>
@@ -103,12 +101,7 @@ public sealed class CosmosRecipePhotoStore(Container container, TimeProvider? cl
             }
         }, _clock, cancellationToken);
 
-    /// <summary>
-    /// The picture's document id: a hash of the recipe id, because the recipe id comes from the
-    /// request's path and may hold characters, or a length, that a document id cannot.
-    /// </summary>
-    internal static string RecordId(string recipeId) =>
-        RecordIdPrefix + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(recipeId)));
+    internal static string RecordId(string recipeId) => RecipePhotoIds.RecordId(recipeId);
 
     /// <summary>
     /// The recipe's replace and <paramref name="changePhoto"/> in one batch. The recipe is read again for
@@ -175,7 +168,7 @@ internal sealed record PhotoDocument(
     string Hash,
     byte[] Data) : IStoredBlank
 {
-    public const string PhotoDocType = "photo";
+    public const string PhotoDocType = RecipePhotoIds.PhotoDocType;
 
     /// <summary>The hash matches no recipe's, so a document without its fields is never shown.</summary>
     public static object Blank => new PhotoDocument(Id: "", UserId: "", DocType: "", RecipeId: "", Hash: "", Data: []);

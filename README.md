@@ -1,9 +1,12 @@
 # RecipeVault
 
 A personal recipe book: React on Azure Static Web Apps, an ASP.NET Core API on App Service and
-Azure Cosmos DB, all on free tiers, with a **zero-secret, keyless architecture** — no passwords,
-API keys, connection strings or tokens stored in plaintext in docs, `.env`, `appsettings*.json`,
-Bicep templates or app settings.
+Azure Cosmos DB, all on free tiers. The live app reaches its database **without a password or key**, and no
+password, API key, connection string or token is stored in docs, `.env`, `appsettings*.json` or
+Bicep templates.
+
+A move from Cosmos DB to **PostgreSQL** (on Neon) is built and tested, but **not live**. It brings one stored secret: the
+database password, in the API's app settings ([docs/DATABASE.md](docs/DATABASE.md#postgresql)).
 
 **[Try it live](https://yellow-flower-0913ee710.4.azurestaticapps.net/?demo)**: the demo needs no account and
 keeps its recipes only in your browser.
@@ -62,11 +65,11 @@ keeps its recipes only in your browser.
 | --- | --- |
 | Web app | React 19, TypeScript 6, Vite 8, MSAL 5 (`@azure/msal-browser`) |
 | API | ASP.NET Core on .NET 11, Clean Architecture |
-| Database | Azure Cosmos DB for NoSQL (free tier), Cosmos DB .NET SDK |
+| Database | Azure Cosmos DB for NoSQL (free tier), Cosmos DB .NET SDK; PostgreSQL 18 with Npgsql, built but not live |
 | Sign-in | Microsoft Entra External ID |
 | Hosting | Azure Static Web Apps Free, Azure App Service F1 |
 | Infrastructure | Bicep, PowerShell setup scripts |
-| Tests | xUnit, Node test runner, Playwright, Cosmos DB emulator |
+| Tests | xUnit, Node test runner, Playwright, PostgreSQL in Docker; Cosmos DB emulator (set aside) |
 | CI/CD | GitHub Actions with OIDC, CodeQL, gitleaks, Dependabot |
 
 ## Architecture
@@ -82,9 +85,11 @@ flowchart LR
 Why each part was chosen, and how the app handles idempotency, races, cancellation and a
 compromised account: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-## Zero-secret security architecture
+## Security: as few secrets as possible
 
-| Layer | Service | How secrets are eliminated |
+This is the live app, on Cosmos DB.
+
+| Layer | Service | How secrets are avoided |
 | --- | --- | --- |
 | **User login and token rotation** | **Microsoft Entra External ID** (50,000 MAU/month free) | Handles sign-up, email passcode/password/social login, MFA, and auto-rotated RS256 signing keys. No password is stored in the app or the database. |
 | **Browser token handling** | **MSAL (`@azure/msal-browser`)** | `cacheLocation: 'sessionStorage'`: tokens stay in **that tab's `sessionStorage`**, as plain text, until sign-out or until the tab is closed, never in `localStorage` or a cookie. The CSP allows only the app's own scripts. Why, and what removes them: [ARCHITECTURE.md](docs/ARCHITECTURE.md#why-this-stack). |
@@ -103,7 +108,7 @@ compromised account: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 > roughly **\$3-4/month** (*approximate, from memory: check current Azure pricing*). Set a
 > **\$1.00 budget alert** in Azure Cost Management. Details: [docs/setup.md](docs/setup.md#cost).
 
-### Zero plaintext secrets checklist
+### Secrets checklist
 
 - **`.env.example` / `.env`**: only **public** OAuth identifiers and public URLs
   (`VITE_ENTRA_CLIENT_ID`, `VITE_ENTRA_AUTHORITY`, `VITE_ENTRA_KNOWN_AUTHORITY`,
@@ -112,11 +117,14 @@ compromised account: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 - **`server/src/RecipeVault.WebApi/appsettings*.json`**: **no keys or connection strings**
   (`Cosmos:Endpoint` is a public URL; local Cosmos DB access uses your `az login` identity through
   `DefaultAzureCredential`). `appsettings.Development.json` is git-ignored.
-- **`infra/main.bicep`**: **no `listKeys()` calls** and **no passwords, keys or tokens as parameters**;
-  enforces `disableLocalAuth: true` on Cosmos DB and Application Insights. Three parameters are marked
+- **`infra/main.bicep`**: **no `listKeys()` calls**;
+  enforces `disableLocalAuth: true` on Cosmos DB and Application Insights. Five parameters are marked
   `@secure()`, to keep their values out of the deployment history: the email address for alerts, the
-  one for reports of shared recipes, and the hashes of blocked links. Their values are passed in at
+  one for reports of shared recipes, the hashes of blocked links, the user ID of who may make recipes public, and
+  the PostgreSQL connection string, which is the only one that holds a password. Their values are passed in at
   deploy time and never written to a file in the repository.
+- **The API's app settings**: no secret with Cosmos DB. With PostgreSQL, `Postgres__ConnectionString` holds the database
+  password, and whoever may manage the web app can read it.
 - **Browser storage**: a signed-in user's own tokens are in that tab's `sessionStorage` until sign-out
   or until the tab is closed. They are **never** in `localStorage` or a cookie.
 - **The repository**: gitleaks scans every push to `main` and every pull request to it.
@@ -150,7 +158,8 @@ second terminal, `npm run dev`; the Vite dev server sends `/api` to the local AP
 The local sign-in bypass works only when `LocalDevAuth:Enabled` is `true` (as in the example
 file) **and** the environment is `Development` **and** the API is not on an Azure host
 (`WEBSITE_SITE_NAME` unset). For the same reason the local JSON file store is refused on an
-Azure host: there the API will not start without `Cosmos:Endpoint`.
+Azure host: there the API will not start without a configured database
+([how it is chosen](docs/setup.md#choose-the-database)).
 
 ## Repository layout
 
@@ -163,24 +172,31 @@ recipe-vault/
 │   ├── src/
 │   │   ├── RecipeVault.Domain          Recipe, rules and limits
 │   │   ├── RecipeVault.Application     Service, idempotency, store interfaces
-│   │   ├── RecipeVault.Infrastructure  Cosmos DB and local file stores, samples
+│   │   ├── RecipeVault.Infrastructure  Cosmos DB, PostgreSQL and local file stores, samples
 │   │   └── RecipeVault.WebApi          Endpoints, sign-in, rate limiting
-│   └── tests/
-│       ├── RecipeVault.UnitTests
-│       ├── RecipeVault.ApiTests
-│       └── RecipeVault.CosmosTests     Needs the Cosmos DB emulator
+│   ├── tests/
+│   │   ├── RecipeVault.UnitTests
+│   │   ├── RecipeVault.ApiTests
+│   │   ├── RecipeVault.PostgresTests     Needs PostgreSQL: scripts/postgres-tests.sh starts one
+│   │   ├── RecipeVault.PostgresApiTests  The same
+│   │   ├── RecipeVault.DataCopyTests     The same
+│   │   └── RecipeVault.CosmosTests       Needs the Cosmos DB emulator; set aside
+│   └── tools/                   Never deployed
+│       ├── RecipeVault.DataCopy        Copies the data from one database to the other
+│       └── RecipeVault.Restore         Opens the app's backups of PostgreSQL
 ├── test/                    Web tests (Node test runner)
 ├── e2e/                     Playwright end-to-end tests
 ├── infra/                   Bicep: Azure resources and the External ID tenant
-├── scripts/                 Setup and provisioning scripts, the Cosmos DB test batch runner
+├── scripts/                 Setup and provisioning scripts, the PostgreSQL and Cosmos DB test runners
 ├── docs/                    Documentation
-└── .github/workflows/       CI, deploys, CodeQL, secret scan, dependency review, NuGet audit, actionlint, Bicep lint, soak, keep-warm
+└── .github/workflows/       CI, deploys, CodeQL, secret scan, dependency review, NuGet audit, actionlint, Bicep lint, soak, keep-warm, backup alert
 ```
 
 ## Testing
 
-Twelve suites: API unit tests, API tests over HTTP, Cosmos DB emulator tests, web tests,
-Playwright end-to-end tests, six for the CI scripts and one for the setup scripts. Architecture tests enforce the server's layers, the web app's layers, no silent
+Eighteen suites: API unit tests, API tests over HTTP, three on a real PostgreSQL, one for the restore tool, Cosmos DB
+emulator tests, web tests, Playwright end-to-end tests, eight for the CI scripts and one for the setup scripts. The Cosmos DB
+tests and two of the CI script suites are set aside for now. Architecture tests enforce the server's layers, the web app's layers, no silent
 `catch`, and no HTML-injection sinks. Counts, commands and CI gates:
 [docs/TESTING.md](docs/TESTING.md).
 
@@ -209,10 +225,10 @@ The web deploy then smoke-checks the live site.
 | Doc | Covers |
 | --- | --- |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Parts, why this stack, layers, API, idempotency, concurrency, cancellation, security, compromised accounts |
-| [docs/DATABASE.md](docs/DATABASE.md) | Cosmos DB container, documents and fields, limits, indexing, local file store, recovery |
+| [docs/DATABASE.md](docs/DATABASE.md) | Cosmos DB container, documents and fields, PostgreSQL, limits, indexing, local file store, recovery |
 | [docs/TESTING.md](docs/TESTING.md) | Every suite, counts, how to run them, CI gates, what is not covered |
-| [docs/setup.md](docs/setup.md) | Azure and Entra setup, workflows, Cosmos DB emulator tests, cost, tear-down |
-| [docs/RESTORE.md](docs/RESTORE.md) | Backup policy, point-in-time restore, pointing the API back, restore cost, per-user restore from an export |
+| [docs/setup.md](docs/setup.md) | Azure and Entra setup, choosing the database, workflows, Cosmos DB emulator tests, cost, tear-down |
+| [docs/RESTORE.md](docs/RESTORE.md) | Backup policy, point-in-time restore, pointing the API back, restore cost, per-user restore from an export, the app's own backups of PostgreSQL |
 | [docs/LESSONS-LEARNED.md](docs/LESSONS-LEARNED.md) | What went wrong, how it was found and fixed, and what prevents it now |
 | [SECURITY.md](SECURITY.md) | Reporting a vulnerability |
 
@@ -226,7 +242,9 @@ The web deploy then smoke-checks the live site.
   when it sees an unknown `kid`.
 - **No Cosmos DB keys exist** to leak or rotate, because `disableLocalAuth` is on, and there is no
   storage account.
-- **Data:** continuous backup restores to any point in the last 7 days; a delete lock protects
+- **The PostgreSQL password,** once the app uses it, is the one that can leak:
+  [what to do then](docs/ARCHITECTURE.md#when-the-database-password-leaks).
+- **Data:** on Cosmos DB, continuous backup restores to any point in the last 7 days; a delete lock protects
   the database. Runbook: [docs/RESTORE.md](docs/RESTORE.md).
 
 ## Lessons learned

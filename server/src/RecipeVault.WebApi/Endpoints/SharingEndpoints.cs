@@ -53,11 +53,11 @@ internal static class SharingEndpoints
         // Sign-in is required by the fallback policy (AuthorizationSetup).
         app.MapGet("/api/recipes/{id}/share", GetAsync);
         app.MapPost("/api/recipes/{id}/share", TurnOnAsync).AddEndpointFilter(RefuseOtherContentAsync).WithMetadata(new UncompressedResponse());
-        app.MapDelete("/api/recipes/{id}/share", TurnOffAsync);
+        app.MapDelete("/api/recipes/{id}/share", TurnOffAsync).WithMetadata(new NeverRefused());
 
         // Several store writes per link the user has, so it shares the import budget, as
         // DELETE /api/me/data does. Like turning one link off, it works while sharing is off.
-        app.MapDelete("/api/shares", TurnOffAllAsync).RequireRateLimiting(RateLimitingSetup.ImportPolicy);
+        app.MapDelete("/api/shares", TurnOffAllAsync).WithMetadata(new NeverRefused()).RequireRateLimiting(RateLimitingSetup.ImportPolicy);
 
         // Shows a user's data without a sign-in, to whoever has the link. Only the public recipes
         // (PublicRecipeEndpoints) do so too, and to anyone.

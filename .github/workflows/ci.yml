@@ -17,7 +17,7 @@ name: CI
 #   - "What changed" is measured from the commit of the last successful push run of this
 #     workflow on main, not from the previous commit. So a push whose run failed or was
 #     superseded while queued (see concurrency below) is still deployed by the next green run.
-#   - Pull requests run every check and never deploy.
+#   - Pull requests run every check that the change can affect and never deploy.
 #   - A manual deploy is Actions > CI > Run workflow, choosing `deploy`: it runs every check
 #     first, then deploys what was chosen, from main only.
 #
@@ -37,13 +37,15 @@ name: CI
 #     when a newer push arrives is cancelled. Start it again once that run has finished.
 on:
   # Not for changes that nothing here builds, tests or deploys: docs, the licence, .gitignore,
-  # the Bicep templates and their linter config (bicep-lint.yml checks those), the PowerShell
-  # setup scripts (setup-scripts.yml tests those), local-only config, and the workflows that are
-  # not part of this pipeline (CodeQL scans those). The .sh script, the .py rules and their tests,
-  # infra/cosmos-indexing-policy.json, the two deploy workflows and this file are not skipped:
-  # the cosmos and changes jobs run the scripts, the unit and emulator tests read the indexing
-  # policy, and this file calls the deploy workflows. A push that touches any other file still
-  # runs every check.
+  # .gitleaks.toml (secret-scan.yml uses it on every change), the Bicep templates and their linter
+  # config (bicep-lint.yml checks those), the PowerShell setup scripts (setup-scripts.yml tests
+  # those), local-only config, and the workflows that are not part of this pipeline (CodeQL scans
+  # those). The .sh scripts, the .py rules and their tests,
+  # infra/cosmos-indexing-policy.json, the two deploy workflows, backup-alert.yml and this file are
+  # not skipped: the api job tests the shell in backup-alert.yml, the postgres, cosmos and changes
+  # jobs run the scripts, the unit and emulator tests read the
+  # indexing policy, and this file calls the deploy workflows. A push that touches any other file
+  # still runs every check, except that the postgres job sits out a change to web files only.
   push:
     branches: [main]
     paths-ignore:
@@ -51,6 +53,7 @@ on:
       - 'docs/**'
       - 'LICENSE'
       - '.gitignore'
+      - '.gitleaks.toml'
       - 'infra/**.bicep'
       - 'infra/**.bicepparam'
       - 'infra/bicepconfig.json'
@@ -65,6 +68,7 @@ on:
       - '.github/workflows/dependency-review.yml'
       - '.github/workflows/keep-warm.yml'
       - '.github/workflows/nuget-audit.yml'
+      - '.github/workflows/postgres-soak.yml'
       - '.github/workflows/secret-scan.yml'
       - '.github/workflows/setup-scripts.yml'
   pull_request:
@@ -74,6 +78,7 @@ on:
       - 'docs/**'
       - 'LICENSE'
       - '.gitignore'
+      - '.gitleaks.toml'
       - 'infra/**.bicep'
       - 'infra/**.bicepparam'
       - 'infra/bicepconfig.json'
@@ -88,6 +93,7 @@ on:
       - '.github/workflows/dependency-review.yml'
       - '.github/workflows/keep-warm.yml'
       - '.github/workflows/nuget-audit.yml'
+      - '.github/workflows/postgres-soak.yml'
       - '.github/workflows/secret-scan.yml'
       - '.github/workflows/setup-scripts.yml'
   # Manual run: every check, then (from main) the chosen deploy. 'none' only runs the checks.
@@ -247,6 +253,105 @@ jobs:
       # workflow does not run on a push or pull request.
       - name: Test the NuGet audit's rule
         run: python3 -I scripts/test_nuget_vulnerabilities.py
+
+      # The shell in the daily backup-alert.yml, tested here for the same reason.
+      - name: Test the backup alert
+        run: python3 -I scripts/test_backup_alert.py
+
+      # Here and not with the docs, which skip this pipeline: it is a change of the code that makes a quote wrong.
+      - name: Test that the restore guide quotes the code
+        run: python3 -I scripts/test_restore_guide.py
+
+  # The PostgreSQL stores, the whole API on them, the copy tool and the restore tool. Everything but the
+  # restore tool's own tests runs against a real PostgreSQL 18, which scripts/postgres-tests.sh starts in a
+  # container of its own for each project (image pinned by digest there) and removes again. Its password is
+  # made for that one container, which listens on 127.0.0.1 only. No secret is stored, and nothing here
+  # reaches the live database.
+  #
+  # Gates the API deploy: deploy-api needs it. The name is meant for the "Protect main" ruleset, so do not
+  # rename it. It is skipped when a change touches web files only (the changes job decides), and GitHub
+  # counts a skipped required check as passed. So it runs unless that job said "false": if that job fails,
+  # it says nothing, and this runs.
+  postgres:
+    name: API PostgreSQL tests
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.postgres != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # No later step pushes with the job token; keep it out of .git/config.
+          persist-credentials: false
+
+      # The SDK version comes from server/global.json, so CI and local builds cannot drift.
+      - name: Setup .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: server/global.json
+
+      # Not in the solution, so that its tests need no Docker; the api job does not build these. The two
+      # tools (server/tools) are built with their tests. postgres-soak.yml has the same steps.
+      - name: Build (warnings as errors)
+        id: build
+        run: |
+          for project in server/tests/RecipeVault.PostgresTests server/tests/RecipeVault.PostgresApiTests \
+            server/tests/RecipeVault.DataCopyTests server/tools/RecipeVault.Restore/Tests; do
+            dotnet build "$project" -c Release -warnaserror
+          done
+
+      # Each of these runs also when one before it failed, so that one failure never hides another.
+      - name: Test the stores and the backups
+        run: bash scripts/postgres-tests.sh
+        env:
+          POSTGRES_TEST_PROJECT: RecipeVault.PostgresTests
+          POSTGRES_TEST_LOG_DIR: ${{ github.workspace }}/postgres-test-logs/PostgresTests
+
+      - name: Test the whole API on PostgreSQL
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: bash scripts/postgres-tests.sh
+        env:
+          POSTGRES_TEST_PROJECT: RecipeVault.PostgresApiTests
+          POSTGRES_TEST_LOG_DIR: ${{ github.workspace }}/postgres-test-logs/PostgresApiTests
+
+      - name: Test the copy tool
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: bash scripts/postgres-tests.sh
+        env:
+          POSTGRES_TEST_PROJECT: RecipeVault.DataCopyTests
+          POSTGRES_TEST_LOG_DIR: ${{ github.workspace }}/postgres-test-logs/DataCopyTests
+
+      # Needs no database. That a backup comes back whole is tested with the stores.
+      - name: Test the restore tool
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: >-
+          dotnet test server/tools/RecipeVault.Restore/Tests -c Release --no-build
+          --logger "console;verbosity=normal" --logger "trx;LogFileName=run-1.trx"
+          --results-directory "$GITHUB_WORKSPACE/postgres-test-logs/RestoreTests"
+
+      # Anybody can download an artifact of a public repository. PostgreSQL writes a statement that fails
+      # into its log, and the tests set their role's password with one. Those passwords are long hex numbers,
+      # made for this run and gone with it, but the logs are not kept if one is in there. Only the files'
+      # names are shown. grep ends with 1 when it finds nothing; anything else stops the upload.
+      - name: Check that the logs hold no password
+        id: logs
+        if: ${{ always() && steps.build.outcome == 'success' }}
+        run: |
+          found=0
+          grep -rlaiE 'password.{1,12}[0-9a-f]{32}' postgres-test-logs || found=$?
+          test "$found" -eq 1 || { echo "::error::A password may be in the files above (or grep failed), so the logs are not uploaded"; exit 1; }
+
+      # Each test in order with its result and time, a .trx, and the server's own log, kept for every run,
+      # passed or failed, so a failure can always be traced afterwards.
+      - name: Upload PostgreSQL test logs
+        if: ${{ always() && steps.logs.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: postgres-test-logs
+          path: postgres-test-logs/
+          retention-days: 90
+          if-no-files-found: warn
 
   # Set aside by the owner on 2027-01-01, because the app is moving to PostgreSQL. Nothing of it is removed:
   # the repository variable RUN_COSMOS_TESTS with the value `true` makes these tests run and gate the API
@@ -426,6 +531,7 @@ jobs:
     outputs:
       api: ${{ steps.decide.outputs.api }}
       web: ${{ steps.decide.outputs.web }}
+      postgres: ${{ steps.postgres.outputs.run }}
     steps:
       - name: Checkout (full history, to diff against an earlier commit)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -475,6 +581,7 @@ jobs:
             # base (first run, or history rewritten) deploys both parts: safe, only slower.
             # cat-file's own "not a valid object" message is noise next to the notice below.
             if printf '%s' "$base" | grep -Eqx '[0-9a-f]{40}' && git cat-file -e "${base}^{commit}" 2>/dev/null; then
+              echo "base=$base" >> "$GITHUB_OUTPUT"
               echo "Files changed since ${base}, the last successful push run on main:"
               git diff --name-only --no-renames "$base" "$GITHUB_SHA"
               result="$(git diff --name-only -z --no-renames "$base" "$GITHUB_SHA" | python3 -I scripts/deploy-targets.py)"
@@ -490,14 +597,43 @@ jobs:
           echo "Deploy the API: $api. Deploy the web app: $web."
           { echo "api=$api"; echo "web=$web"; } >> "$GITHUB_OUTPUT"
 
+      # The postgres job runs unless every changed file is one of the web app's or a doc. A list of what
+      # does not matter, so that a new kind of file runs the tests rather than skips them. On a push,
+      # "changed" is counted from the same commit as for the deploys, so a push that deploys the API always
+      # runs them: nothing that deploys the API (scripts/deploy-targets.py) is in this list. A manual run and
+      # a push without an earlier run to compare with run them too.
+      - name: Decide whether the PostgreSQL tests run
+        id: postgres
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ steps.decide.outputs.base }}
+          NOT_NEEDED_FOR: '^(src|public|test|e2e|docs)/|^[^/]+\.html$|^(package|package-lock|tsconfig|staticwebapp\.config)\.json$|^(vite\.config\.ts|playwright\.config\.ts|eslint\.config\.js)$|^\.github/workflows/deploy-web\.yml$|\.md$'
+        run: |
+          set -euo pipefail
+          # A pull request is checked out as its merge with main, whose first parent is main.
+          if [ "$EVENT" = "pull_request" ]; then BASE="$(git rev-parse "${GITHUB_SHA}^1")"; fi
+          run=true
+          if [ -n "$BASE" ]; then
+            changed="$RUNNER_TEMP/changed-files"
+            git diff --name-only --no-renames "$BASE" "$GITHUB_SHA" > "$changed"
+            # 0: another file is among them. 1: none is. Anything else: grep failed, and the tests run.
+            other=0
+            grep -Evq "$NOT_NEEDED_FOR" "$changed" || other=$?
+            if [ "$other" -eq 1 ] && [ -s "$changed" ]; then run=false; fi
+          fi
+          echo "Run the PostgreSQL tests: $run."
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
   # Each deploy runs only after the checks it depends on passed for this same commit. The
   # deploy workflows hold the steps; they have no trigger of their own (workflow_call only).
   # The production environment (set in each deploy workflow) allows only main.
   deploy-api:
     name: Deploy API
-    needs: [changes, frontend, api, e2e, cosmos]
+    needs: [changes, frontend, api, e2e, postgres, cosmos]
     # While the Cosmos DB tests are set aside, their job is skipped, and a skipped job would skip this one
     # too. So each required result is spelled out, as for deploy-web; a skip counts only while they are.
+    # A skip of the PostgreSQL tests never counts here: they are skipped only when the API did not change,
+    # and then this job has nothing to deploy.
     if: >-
       ${{ !cancelled()
       && needs.changes.outputs.api == 'true'
@@ -505,6 +641,7 @@ jobs:
       && needs.frontend.result == 'success'
       && needs.api.result == 'success'
       && needs.e2e.result == 'success'
+      && needs.postgres.result == 'success'
       && (needs.cosmos.result == 'success'
       || (needs.cosmos.result == 'skipped' && vars.RUN_COSMOS_TESTS != 'true')) }}
     # id-token: the deploy signs in to Azure with OIDC (no stored credential). actions:read:
@@ -526,7 +663,7 @@ jobs:
     # After the API: when both changed, the site goes live only once the API it was built against
     # is live and healthy, and not at all if that deploy failed or was skipped by a failed check.
     # When the API did not change, deploy-api is skipped and the site deploys without it, even if
-    # cosmos failed: the website does not use the API's data-access code.
+    # postgres or cosmos failed: the website does not use the API's data-access code.
     # A skipped or failed `needs` job skips this one unless `if` has a status function, hence
     # !cancelled(). That also turns off the implied "every needed job succeeded", so each
     # required result is spelled out.

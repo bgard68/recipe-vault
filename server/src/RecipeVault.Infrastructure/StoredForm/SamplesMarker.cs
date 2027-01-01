@@ -1,8 +1,8 @@
-namespace RecipeVault.Infrastructure.Cosmos;
+namespace RecipeVault.Infrastructure.StoredForm;
 
 /// <summary>
 /// The "samples added" marker: one document per user, in the user's own partition so it commits
-/// in the same transactional batch as the samples. It has a <c>docType</c> (recipes do not), which
+/// together with the samples. It has a <c>docType</c> (recipes do not), which
 /// is how the list query leaves it out. Its fixed id cannot collide with a recipe, whose ids are
 /// server-generated GUIDs or "seed-..." sample ids; the repository still treats the id as
 /// reserved, so no recipe route can read, change or delete the marker.
