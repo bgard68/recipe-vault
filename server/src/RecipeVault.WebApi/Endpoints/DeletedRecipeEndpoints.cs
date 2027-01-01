@@ -49,10 +49,10 @@ internal static class DeletedRecipeEndpoints
 
         // It can write a picture, so it shares the budget for saving those.
         app.MapPost(Route + "/{id}/restore", RestoreAsync).RequireJsonBody().RequireRateLimiting(RateLimitingSetup.PhotoPolicy);
-        app.MapDelete(Route + "/{id}", DeleteForeverAsync);
+        app.MapDelete(Route + "/{id}", DeleteForeverAsync).WithMetadata(new NeverRefused());
 
         // Several store writes per recipe kept, so it shares the import budget, as DELETE /api/me/data does.
-        app.MapDelete(Route, EmptyAsync).RequireRateLimiting(RateLimitingSetup.ImportPolicy);
+        app.MapDelete(Route, EmptyAsync).WithMetadata(new NeverRefused()).RequireRateLimiting(RateLimitingSetup.ImportPolicy);
         return app;
     }
 

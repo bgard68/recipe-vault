@@ -1,0 +1,88 @@
+name: PostgreSQL soak
+
+# Runs the PostgreSQL tests (the same steps as CI's postgres job) 20 times at once, each on its own
+# runner with its own servers, to show that they pass every time. The plan for the move to PostgreSQL
+# asks for 20 passes out of 20 here before the move; one failed run fails the workflow.
+# Manual only: Actions > PostgreSQL soak > Run workflow, or `gh workflow run postgres-soak.yml`.
+# Nothing is tried again. Every run keeps its logs as an artifact, passed or failed. It deploys nothing,
+# and needs no secret.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  soak:
+    name: PostgreSQL tests, run ${{ matrix.run }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      # Every run finishes, so a failure in one never hides the result of another.
+      fail-fast: false
+      matrix:
+        run: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: server/global.json
+
+      - name: Build (warnings as errors)
+        id: build
+        run: |
+          for project in server/tests/RecipeVault.PostgresTests server/tests/RecipeVault.PostgresApiTests \
+            server/tests/RecipeVault.DataCopyTests server/tools/RecipeVault.Restore/Tests; do
+            dotnet build "$project" -c Release -warnaserror
+          done
+
+      # Each of these runs also when one before it failed, as in ci.yml.
+      - name: Test the stores and the backups
+        run: bash scripts/postgres-tests.sh
+        env:
+          POSTGRES_TEST_PROJECT: RecipeVault.PostgresTests
+          POSTGRES_TEST_LOG_DIR: ${{ github.workspace }}/postgres-test-logs/PostgresTests
+
+      - name: Test the whole API on PostgreSQL
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: bash scripts/postgres-tests.sh
+        env:
+          POSTGRES_TEST_PROJECT: RecipeVault.PostgresApiTests
+          POSTGRES_TEST_LOG_DIR: ${{ github.workspace }}/postgres-test-logs/PostgresApiTests
+
+      - name: Test the copy tool
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: bash scripts/postgres-tests.sh
+        env:
+          POSTGRES_TEST_PROJECT: RecipeVault.DataCopyTests
+          POSTGRES_TEST_LOG_DIR: ${{ github.workspace }}/postgres-test-logs/DataCopyTests
+
+      - name: Test the restore tool
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: >-
+          dotnet test server/tools/RecipeVault.Restore/Tests -c Release --no-build
+          --logger "console;verbosity=normal" --logger "trx;LogFileName=run-1.trx"
+          --results-directory "$GITHUB_WORKSPACE/postgres-test-logs/RestoreTests"
+
+      # Anybody can download the artifacts, so logs that may hold a password are not uploaded; see ci.yml.
+      - name: Check that the logs hold no password
+        id: logs
+        if: ${{ always() && steps.build.outcome == 'success' }}
+        run: |
+          found=0
+          grep -rlaiE 'password.{1,12}[0-9a-f]{32}' postgres-test-logs || found=$?
+          test "$found" -eq 1 || { echo "::error::A password may be in the files above (or grep failed), so the logs are not uploaded"; exit 1; }
+
+      - name: Upload PostgreSQL test logs
+        if: ${{ always() && steps.logs.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: postgres-soak-logs-run-${{ matrix.run }}
+          path: postgres-test-logs/
+          retention-days: 90
+          if-no-files-found: warn

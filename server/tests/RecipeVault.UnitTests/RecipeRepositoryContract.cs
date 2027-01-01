@@ -131,6 +131,32 @@ public abstract class RecipeRepositoryContract
     }
 
     [Fact]
+    public async Task The_version_alone_is_the_one_a_read_gives_and_null_where_that_finds_nothing()
+    {
+        var user = NewUser("version-alone");
+        var created = await Store.UpsertAsync(Make(user, "r-1", "One"), None);
+        await AssertSameAsync(user, "r-1", created.Version);
+        var replaced = await Store.ReplaceAsync(Make(user, "r-1", "Two"), created.Version, None);
+        await AssertSameAsync(user, "r-1", replaced.Version);
+
+        await AssertSameAsync(NewUser("intruder"), "r-1", null);
+        await AssertSameAsync(user, "never-saved", null);
+        foreach (var reserved in await AddNonRecipeRecordsAsync(user))
+        {
+            await AssertSameAsync(user, reserved, null);
+        }
+
+        Assert.True(await Store.DeleteAsync(user, "r-1", None));
+        await AssertSameAsync(user, "r-1", null);
+
+        async Task AssertSameAsync(string userId, string id, string? expected)
+        {
+            Assert.Equal(expected, (await Store.GetForUpdateAsync(userId, id, None))?.Version);
+            Assert.Equal(expected, await Store.GetVersionAsync(userId, id, None));
+        }
+    }
+
+    [Fact]
     public async Task A_replace_with_a_stale_version_is_a_conflict_and_keeps_the_newer_change()
     {
         var user = NewUser("stale-replace");

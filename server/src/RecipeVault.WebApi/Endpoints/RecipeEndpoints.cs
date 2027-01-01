@@ -47,7 +47,7 @@ internal static class RecipeEndpoints
         recipes.MapGet("/{id}", GetAsync);
         recipes.MapPost("/", CreateAsync).RequireJsonBody();
         recipes.MapPut("/{id}", UpdateAsync).RequireJsonBody().RequireRateLimiting(RateLimitingSetup.UpdatePolicy);
-        recipes.MapDelete("/{id}", DeleteAsync);
+        recipes.MapDelete("/{id}", DeleteAsync).WithMetadata(new NeverRefused());
         recipes.MapPost("/import", ImportAsync).RequireJsonBody().RequireRateLimiting(RateLimitingSetup.ImportPolicy);
 
         // A restore writes a batch of recipes like an import does, so it shares the import budget.

@@ -208,16 +208,17 @@ public sealed class RecipeService(
         CancellationToken cancellationToken)
     {
         // Read first, so a version the store could never hold (a weak tag) is refused here and
-        // never sent to the store, and a refusal can name the current version.
-        var current = await repository.GetForUpdateAsync(userId, id, cancellationToken);
+        // never sent to the store, and a refusal can name the current version. Only the version: a
+        // refused delete costs its caller nothing, so it must not read a large recipe each time.
+        var current = await repository.GetVersionAsync(userId, id, cancellationToken);
         if (current is null)
         {
             return RecipeResult<bool>.NotFound();
         }
 
-        if (!string.Equals(current.Version, expectedVersion, StringComparison.Ordinal))
+        if (!string.Equals(current, expectedVersion, StringComparison.Ordinal))
         {
-            return RecipeResult<bool>.PreconditionFailed(current.Version, PreconditionFailedMessage);
+            return RecipeResult<bool>.PreconditionFailed(current, PreconditionFailedMessage);
         }
 
         return await repository.DeleteIfMatchAsync(userId, id, expectedVersion, cancellationToken) switch
@@ -234,10 +235,10 @@ public sealed class RecipeService(
     /// </summary>
     private async Task<RecipeResult<T>> PreconditionFailedAsync<T>(string userId, string id, CancellationToken cancellationToken)
     {
-        var latest = await repository.GetForUpdateAsync(userId, id, cancellationToken);
+        var latest = await repository.GetVersionAsync(userId, id, cancellationToken);
         return latest is null
             ? RecipeResult<T>.NotFound()
-            : RecipeResult<T>.PreconditionFailed(latest.Version, PreconditionFailedMessage);
+            : RecipeResult<T>.PreconditionFailed(latest, PreconditionFailedMessage);
     }
 
     /// <summary>

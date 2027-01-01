@@ -9,7 +9,7 @@ namespace RecipeVault.Infrastructure.StoredForm;
 /// What a stored document reads as where it lacks a field, because the version that wrote it did not
 /// have the field yet: one blank of each stored type. A field added to one of these types does not
 /// compile until its default is given here. Null in a blank means the field may be missing.
-/// A type that only one store knows has its blank with it (<see cref="IStoredBlank"/>).
+/// The documents around these have their blank with them (<see cref="IStoredBlank"/>).
 /// </summary>
 internal static class StoredDefaults
 {

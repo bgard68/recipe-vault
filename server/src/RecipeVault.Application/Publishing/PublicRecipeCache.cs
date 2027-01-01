@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using RecipeVault.Application.Freshness;
 using RecipeVault.Application.Recipes;
 
 namespace RecipeVault.Application.Publishing;
@@ -57,12 +58,18 @@ public sealed class PublicRecipeSnapshot
 /// by the owner while publishing was off, does not come back.
 /// <para>
 /// Every change drops the snapshot (<see cref="ChangeAsync"/>), and it is read again after
-/// <see cref="Lifetime"/> anyway. Requests share one load. A load that was running when something
-/// changed may have read the old state, so its result is not kept and no later request joins it.
+/// <see cref="Lifetime"/> anyway, unless <paramref name="upkeep"/> says that it may stay. Requests share
+/// one load. A load that was running when something changed may have read the old state, so its result is
+/// not kept and no later request joins it.
 /// </para>
 /// </summary>
+/// <param name="store">The publications.</param>
+/// <param name="owner">Whose publications count.</param>
+/// <param name="clock">The time.</param>
+/// <param name="links">The owner's links to the app's recipes.</param>
+/// <param name="upkeep">For a database that should sleep while nobody uses it; null reads again every time.</param>
 public sealed class PublicRecipeCache(
-    IPublicationStore store, PublishingOwner owner, TimeProvider clock, IBuiltInLinkStore links)
+    IPublicationStore store, PublishingOwner owner, TimeProvider clock, IBuiltInLinkStore links, PublicRecipeUpkeep? upkeep = null)
 {
     public static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(10);
 
@@ -89,7 +96,7 @@ public sealed class PublicRecipeCache(
         lock (_gate)
         {
             var now = clock.GetUtcNow();
-            if (_loaded is { } loaded && loaded.OwnerId == ownerId && now - loaded.At < Lifetime)
+            if (_loaded is { } loaded && loaded.OwnerId == ownerId && now - loaded.CheckedAt < Lifetime)
             {
                 return loaded.Snapshot;
             }
@@ -104,7 +111,8 @@ public sealed class PublicRecipeCache(
 
                 // On another thread, so that nothing of it runs while the lock is held.
                 var number = ++_last;
-                _loading = new Loading(ownerId, Task.Run(() => LoadAsync(ownerId, number), CancellationToken.None));
+                var old = _loaded?.OwnerId == ownerId ? _loaded : null;
+                _loading = new Loading(ownerId, Detached.Run(() => LoadAsync(ownerId, number, old)));
             }
 
             load = _loading.Task;
@@ -120,6 +128,8 @@ public sealed class PublicRecipeCache(
     /// </summary>
     internal async Task<T> ChangeAsync<T>(Func<Task<T>> change)
     {
+        // Before and not after: a process that ends in the middle must have told the others.
+        upkeep?.BeforeChange();
         try
         {
             return await change();
@@ -154,11 +164,19 @@ public sealed class PublicRecipeCache(
         }
     }
 
-    private async Task<PublicRecipeSnapshot> LoadAsync(string ownerId, long number)
+    /// <param name="ownerId">Whose publications.</param>
+    /// <param name="number">This load's number.</param>
+    /// <param name="old">What was in memory until now, if it was of the same owner.</param>
+    private async Task<PublicRecipeSnapshot> LoadAsync(string ownerId, long number, Loaded? old)
     {
         try
         {
             var startedAt = clock.GetUtcNow();
+            if (old is not null && upkeep?.MayKeep(old.ReadAt, startedAt) == true)
+            {
+                Keep(old with { CheckedAt = startedAt }, number);
+                return old.Snapshot;
+            }
 
             // The links first: turning a recipe on saves the publication and then clears "hidden", so this
             // order can only miss it for a moment. Without the links a hidden recipe would show, so a load
@@ -167,16 +185,7 @@ public sealed class PublicRecipeCache(
             var stored = await store.ListAsync(CancellationToken.None);
             var snapshot = new PublicRecipeSnapshot(
                 stored.Select(s => s.Publication).Where(p => p.OwnerId == ownerId), linked?.OwnerId == ownerId ? linked : null);
-            lock (_gate)
-            {
-                if (number == _last)
-                {
-                    _loaded = new Loaded(ownerId, snapshot, startedAt);
-                    _loading = null;
-                    _failed = null;
-                }
-            }
-
+            Keep(new Loaded(ownerId, snapshot, ReadAt: startedAt, CheckedAt: startedAt), number);
             return snapshot;
         }
         catch (Exception error)
@@ -194,7 +203,22 @@ public sealed class PublicRecipeCache(
         }
     }
 
-    private sealed record Loaded(string OwnerId, PublicRecipeSnapshot Snapshot, DateTimeOffset At);
+    /// <summary>Only of the last load: nothing was changed since it began.</summary>
+    private void Keep(Loaded loaded, long number)
+    {
+        lock (_gate)
+        {
+            if (number == _last)
+            {
+                _loaded = loaded;
+                _loading = null;
+                _failed = null;
+            }
+        }
+    }
+
+    /// <summary><paramref name="CheckedAt"/> is when it was last known to be right, <paramref name="ReadAt"/> when the store was asked.</summary>
+    private sealed record Loaded(string OwnerId, PublicRecipeSnapshot Snapshot, DateTimeOffset ReadAt, DateTimeOffset CheckedAt);
 
     private sealed record Loading(string OwnerId, Task<PublicRecipeSnapshot> Task);
 

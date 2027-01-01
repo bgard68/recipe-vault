@@ -125,4 +125,6 @@ jobs:
         env:
           RV_ENTRA_AUTHORITY: https://placeholder.invalid/00000000-0000-0000-0000-000000000000/v2.0
           RV_ENTRA_CLIENT_ID: 00000000-0000-0000-0000-000000000000
+          # Required on purpose: no default, so that a deployment cannot move the API by leaving it out.
+          RV_DATABASE_PROVIDER: Cosmos
         run: az bicep build-params --file infra/main.bicepparam --stdout > /dev/null

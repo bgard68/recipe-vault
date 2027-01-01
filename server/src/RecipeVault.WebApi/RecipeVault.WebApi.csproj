@@ -26,6 +26,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="RecipeVault.ApiTests" />
+    <InternalsVisibleTo Include="RecipeVault.PostgresApiTests" />
   </ItemGroup>
 
   <ItemGroup>

@@ -176,7 +176,7 @@ public sealed class DeletedRecipeService(
         string userId, string id, string? expectedVersion, CancellationToken cancellationToken)
     {
         // Read first, as RecipeService.DeleteIfMatchAsync does: a version the store could never hold (a
-        // weak tag) is refused here and never sent to the store.
+        // weak tag) is refused here and never sent to the store. Only the version, as there.
         if (expectedVersion is not null
             && await RefusalAsync(userId, id, expectedVersion, cancellationToken) is { } refusal)
         {
@@ -197,23 +197,23 @@ public sealed class DeletedRecipeService(
     private async Task<RecipeResult<RecipeDeleted>?> RefusalAsync(
         string userId, string id, string expectedVersion, CancellationToken cancellationToken)
     {
-        var current = await recipes.GetForUpdateAsync(userId, id, cancellationToken);
+        var current = await recipes.GetVersionAsync(userId, id, cancellationToken);
         if (current is null)
         {
             return RecipeResult<RecipeDeleted>.NotFound();
         }
 
-        return string.Equals(current.Version, expectedVersion, StringComparison.Ordinal) ? null : PreconditionFailed(current);
+        return string.Equals(current, expectedVersion, StringComparison.Ordinal) ? null : PreconditionFailed(current);
     }
 
     /// <summary>The store refused the version: read once more for the one to report. Gone meanwhile is "not found".</summary>
     private async Task<RecipeResult<RecipeDeleted>> ChangedAsync(string userId, string id, CancellationToken cancellationToken) =>
-        await recipes.GetForUpdateAsync(userId, id, cancellationToken) is { } latest
+        await recipes.GetVersionAsync(userId, id, cancellationToken) is { } latest
             ? PreconditionFailed(latest)
             : RecipeResult<RecipeDeleted>.NotFound();
 
-    private static RecipeResult<RecipeDeleted> PreconditionFailed(VersionedRecipe current) =>
-        RecipeResult<RecipeDeleted>.PreconditionFailed(current.Version, RecipeService.PreconditionFailedMessage);
+    private static RecipeResult<RecipeDeleted> PreconditionFailed(string current) =>
+        RecipeResult<RecipeDeleted>.PreconditionFailed(current, RecipeService.PreconditionFailedMessage);
 
     /// <summary>
     /// Ends what belonged to the recipe: its links, a picture left behind, its public copy. Each looks at

@@ -13,11 +13,12 @@ Everything goes into **one resource group**, the External ID tenant's resource i
 5. [Shared links: settings and takedown](#shared-links-settings-and-takedown)
 6. [Public recipes](#public-recipes)
 7. [Delete a user's sign-in account](#delete-a-users-sign-in-account)
-8. [Troubleshooting](#troubleshooting)
-9. [Manual steps (what the scripts do)](#manual-steps-what-the-scripts-do)
-10. [Run the Cosmos DB tests](#run-the-cosmos-db-tests)
-11. [Cost](#cost)
-12. [Tear down](#tear-down)
+8. [Choose the database](#choose-the-database)
+9. [Troubleshooting](#troubleshooting)
+10. [Manual steps (what the scripts do)](#manual-steps-what-the-scripts-do)
+11. [Run the Cosmos DB tests](#run-the-cosmos-db-tests)
+12. [Cost](#cost)
+13. [Tear down](#tear-down)
 
 ## Prerequisites
 
@@ -119,16 +120,17 @@ run time.
 | Tenant id, client id, authority, API scope | No: public identifiers, visible in the browser | The git-ignored `.env` (the script refuses to write it unless git ignores it), GitHub repository variables, and the API's app settings |
 | API web app name and URL | No | GitHub repository variables |
 | Azure client, tenant and subscription ids for deploys | No: identifiers, but kept as secrets because the workflows read them from there | Secrets on the `production` environment |
-| Static Web Apps deployment token | **Yes**: the only real secret | A `production` environment secret, passed from `az` to `gh` in memory (with `--body`) and never written to disk or printed. It is briefly visible in this machine's process list while `gh` runs |
+| PostgreSQL connection string (only if the API has one; the live app does not) | **Yes**: it holds the password | The API's app settings, where [you enter it](#choose-the-database), and an environment variable during a deployment; never a file, never printed |
+| Static Web Apps deployment token | **Yes** | A `production` environment secret, passed from `az` to `gh` in memory (with `--body`) and never written to disk or printed. It is briefly visible in this machine's process list while `gh` runs |
 | Alert email address | Personal | An environment variable for the deployment only; never a file |
 | Report address for shared recipes (optional) | Personal, but shown to anyone who opens a shared link | The API's app settings, and an environment variable during a deployment; never a file |
 | User ID of the account that may make recipes public (optional) | Personal | The API's app settings, and an environment variable during a deployment. Shown once in the terminal for you to compare; never a file |
 | That account's email address | Personal | Nowhere: the script asks for it, and sends it only to Microsoft Graph, to find the account |
 | Tenant admin password | **Yes** | Nowhere: you type it into Microsoft's sign-in page |
 
-There is no client secret, certificate, Cosmos DB key or connection string to store: sign-in uses
+There is no client secret, certificate or Cosmos DB key to store: sign-in uses
 PKCE, the API reaches Cosmos DB with its managed identity, and deploys sign in to Azure with
-GitHub OIDC. Never paste a real tenant id, client id, domain or email into an issue, a commit or
+GitHub OIDC. PostgreSQL on Neon is the exception: it needs a stored password. Never paste a real tenant id, client id, domain or email into an issue, a commit or
 these docs.
 
 ## First-time tenant admin
@@ -193,6 +195,8 @@ The web app's `linuxFxVersion` setting names the .NET version App Service starts
 ### Undo a bad deploy
 
 **Never take the API back to a version from before Recently deleted, once that feature has been switched on.** An older API does not know the copies it keeps of deleted recipes, so **Delete My Data** there would leave them stored for up to 30 days, although the user asked for everything to be erased. Do this instead: [switch Recently deleted off](#recently-deleted-first-release-and-off-switch), leave the version live, and correct the fault with a new push.
+
+**After a move to PostgreSQL, never take the API back to a version from before the setting `Database__Provider` either.** It does not know PostgreSQL and would quietly go on with the old data in Cosmos DB ([the move](#move-to-postgresql-the-safe-order)).
 
 *Not rehearsed on the live app: worked out from the workflows. Step 1, without the push, was tried in a copy of the repository.*
 
@@ -387,6 +391,130 @@ Signed-in users find the address in `Sharing__ReportEmail` in their account wind
 
 *From Microsoft's documentation, not tried here: [customer accounts](https://learn.microsoft.com/en-us/entra/external-id/customers/how-to-manage-customer-accounts), [deleted users](https://learn.microsoft.com/en-us/entra/fundamentals/users-restore).*
 
+## Choose the database
+
+**The live app uses Cosmos DB, and so does a new installation.** PostgreSQL is built and tested but not live, and no
+step below has been done on the live app.
+
+| App setting on the API | What it does |
+| --- | --- |
+| `Database__Provider` | `Cosmos` or `Postgres`. Any other value, or one whose own settings are missing, stops the API at start-up; it never goes on with the other database. `LocalFile` is for your own computer only |
+| `Postgres__ConnectionString` | A **secret**: `Host=...;Database=...;Username=recipevault_app;Password=...;SSL Mode=VerifyFull;Channel Binding=Require`. On Azure the API does not start with weaker TLS settings. The `postgresql://...` form that Neon shows is not accepted |
+| `Backup__PublicKey` | Turns the app's own backups on ([how](RESTORE.md#set-it-up-once)). Not a secret |
+| `DatabaseUsage__CallerReadMegabytes` | Only with PostgreSQL, and only if you want another value than 30: how many megabytes one user, or one address that opens shared links, may cause to be read from the database in a day (UTC). After that this one caller can load nothing more until midnight UTC; everybody else goes on. Saving goes on until the next limit, and deleting recipes always. The API counts in memory, so a restart sets the count back to zero. 34 or more stops the API at start-up, unless `DatabaseUsage__CallerSaveMegabytes` is raised too. Provisioning does not know this setting and removes it |
+| `DatabaseUsage__CallerSaveMegabytes` | The same for saving, and 55 if you do not set it: once this much was read for one user in a day, loading and saving together, that user cannot save either until midnight UTC, nor remove a photo. Deleting recipes, **Delete My Data** and turning off links still work. It has to be at least 22 above the setting before it and at least 22 below [`RefusePhotosMegabytes`](DATABASE.md#limits-for-neons-free-plan) (80), or the API does not start. Provisioning removes it too |
+| `DatabaseUsage__SharedMegabytes` | The same for opening shared links, for all visitors together, and 40 if you do not set it: once this much was read for them in a day, nobody can open a shared link until midnight UTC. Signed-in users go on, because this part does not count for their photos and lists. It has to be at least 2 above `DatabaseUsage__CallerReadMegabytes` and not above [`DailyReadMegabytes`](DATABASE.md#limits-for-neons-free-plan) (120), and 31 days of it together with `RefuseListsMegabytes` (100) have to fit in `MonthlyReadMegabytes` (5,000), or the API does not start. Provisioning removes it too |
+
+Without `Database__Provider` the API uses Cosmos DB when `Cosmos__Endpoint` is set, as it did before the setting existed, and
+logs a warning. On Azure it does not start, though, if a PostgreSQL connection is set as well, because it does not
+guess which one holds the recipes.
+
+Enter the connection string in the Azure portal (**Settings > Environment variables > App settings**), never in a command, a
+file in the repository, a log or a chat. Anyone with the Owner or Contributor role in Azure can read it there, and so can
+the GitHub deploy identity.
+
+### Move to PostgreSQL: the safe order
+
+*Not rehearsed on the live app.* Each step keeps the app working on Cosmos DB until step 7. Changing a setting restarts the
+API.
+
+1. **Deploy the new API, then the web app.** One push does both in that order. The new API goes on with Cosmos DB, and the web
+   app then knows PostgreSQL's name.
+2. **Provision again with the new template:** `./scripts/provision-azure.ps1`, with the options you used before. It writes
+   `Database__Provider=Cosmos`. Check that in the portal. A connection string set before this stops the API, and an older
+   copy of the template or the script would remove the new settings.
+3. **Set up an empty database.** As the user that owns it, run `schema.sql`, then `app-role.sql`
+   (`server/src/RecipeVault.Infrastructure/Postgres/Sql`), and give the role a long random password of letters and digits:
+   `ALTER ROLE recipevault_app LOGIN PASSWORD '...'`. Your SQL tool may keep what you typed in its history: clear that.
+   [Where to run them, and the three warnings that are expected](RESTORE.md#3-make-an-empty-database).
+4. **Set `Postgres__ConnectionString`,** with the database's direct address, not the pooled one (`-pooler` in the host
+   name). Nothing else changes yet, because the provider is still `Cosmos`. Set `Backup__PublicKey` too. Check that `/api/health`
+   still says `X-Store-Check: ok`.
+5. **Publish the new [privacy page and terms](#7-set-the-privacy-and-terms-links), and see them live, before you copy any data.** Publish on the day of the move, or the day before. The owner
+   approved the wording on 2027-01-01. It is kept outside the repository until just before the move. If anything in it has to change, show the
+   owner again first.
+   - Fill in three dates: `[MOVE-DATE]` is the day on which the data is copied (step 6), `[MOVE-DATE-PLUS-30]` is 30 days later, and
+     `[EFFECTIVE-DATE]`, on both pages, is the day on which you publish them. `test/legalPages.test.mjs` fails while one is left.
+   - Check once more that monitoring is off, and what the page says about Neon and about Microsoft's 7 days.
+   - If the data is then copied on another day, correct the first two dates and publish again before you copy.
+6. **Stop saves, then copy the data.** What is saved during the copy is missing afterwards, and the app has no switch for
+   this. *Not rehearsed:*
+   - Tell the users first that nothing can be saved for a short time. "Delete my data" and "Stop sharing" have to wait too; if a
+     shared link must go at once, [turn sharing off](#shared-links-settings-and-takedown).
+   - Make the API's Cosmos DB role read-only: give its managed identity the Built-in Data Reader role
+     (`00000000-0000-0000-0000-000000000001`) and take the Built-in Data Contributor role (`...0002`) away. Do not provision
+     until the move is over: the template gives the second one back.
+   - **Prove it:** save a recipe with a test account. It has to be refused; until it is, saves still get through. Then wait
+     2 minutes for late ones.
+
+   The tool runs on your PC, asks for the connection string, and needs
+   [read access to Cosmos DB](RESTORE.md#give-yourself-access-to-the-data):
+   ```powershell
+   $env:RECIPEVAULT_COPY_COSMOS_ENDPOINT = "<Cosmos DB endpoint>"
+   dotnet run --project server/tools/RecipeVault.DataCopy -- plan --from cosmos --to postgres
+   dotnet run --project server/tools/RecipeVault.DataCopy -- copy --from cosmos --to postgres
+   dotnet run --project server/tools/RecipeVault.DataCopy -- compare --from cosmos --to postgres
+   ```
+   Go on only after `No differences.` Any difference stops the move: give the API its Cosmos DB role back, and it goes on as before. The target has to be empty; a copy that was stopped goes on with `--resume`.
+
+   **If the move is called off here,** correct the privacy page and the terms the same day, because they say that the data is at Neon. The owner sees the
+   wording first, as in step 5. Also delete what was copied to Neon: delete the new database in Neon's console, and look twice at its name.
+7. **Set `Database__Provider` to `Postgres`,** and when that is applied, restart the API once (**Overview > Restart**). `/api/health` has to say `X-Store-Check: ok` and `"storage":"postgres"`. Sign in
+   and look at a few recipes before you let anybody save.
+8. **Check the backups.** After the first save, `X-Backup` on `/api/health` has to start with `ok`, not `off`, `pending` or `failed`. Then run
+   **Actions > Backup alert > Run workflow** once: it has to pass and say how old the newest backup is. From then on
+   it [mails you](RESTORE.md#when-the-backup-alert-comes) when backups fail.
+9. **Put a reminder in your calendar for 30 days after the move: delete the old Cosmos DB database.** The privacy page names that day, and what
+   users delete after the move is still in there. *Not rehearsed:*
+   - It needs the owner's own yes on that day. A yes to the move does not cover it. After it there is no way back to the old data, except
+     Microsoft's restore for about 7 days.
+   - The lock `cosmos-cannot-delete` has to be taken off first. Delete the database `RecipeVaultDb`, and look twice that the API
+     says `"storage":"postgres"`. Provisioning again makes a new, empty one and sets the lock again.
+   - Then take the sentences about the old database off the privacy page, with a new effective date. The one about Microsoft's 7 days stays
+     until those are over.
+   - If the owner says no or wants to wait, correct the date on the page before it is reached.
+
+From then on, **restart the API after every change you make directly in the database, and after a restore.** Otherwise it can go on
+with old public recipes for up to 12 hours and with an old list of shared links for up to 24
+([more](RESTORE.md#after-every-change-you-make-outside-the-app)).
+
+Also, **do not take the API back to a version from before `Database__Provider`.** It does not know the setting, and
+would quietly use the old data in Cosmos DB.
+
+Provisioning again keeps all three settings, and `Cosmos__ContainerId`. `provision-azure.ps1` reads them from the live API and sends them back; if it is
+not clear which database the API uses, it stops before deploying.
+
+### Go back to Cosmos DB
+
+The Cosmos DB code, template and settings all stay. *Not rehearsed on the live app.*
+
+- **Nothing was saved on PostgreSQL yet:** set `Database__Provider` to `Cosmos`, and give the API's Cosmos DB role its write
+  access back if you took it away.
+- **Something was saved:** the data has to be copied back first, again while nobody can save. The tool never writes over data, so it needs a
+  **new, empty container** with partition key `/userId`, default TTL `-1` and the same indexing policy
+  (`infra/cosmos-indexing-policy.json`). Run the three commands above with `--from postgres --to cosmos --cosmos-container <name>`,
+  then set `Cosmos__ContainerId` to that name and `Database__Provider` to `Cosmos`. Pages that are open have to be loaded
+  again before they can save. Provisioning again keeps that name: `provision-azure.ps1` reads it from the live API, and stops if it is
+  more than letters, digits, `-` and `_`. It neither creates the new container nor deletes the old one, `Recipes`. If you deploy
+  `infra/main.bicepparam` yourself, set `RV_COSMOS_CONTAINER_ID` to the name first: not set, the API goes back to the old data in `Recipes`.
+
+Afterwards, in both cases:
+
+1. **Restart the API** once (**Overview > Restart**). `/api/health` has to say `"storage":"cosmos"` and `X-Store-Check: ok`.
+2. **The old backups of PostgreSQL** stay on the API's disk, in `/home/recipevault-backups`. No new ones are made, and `X-Backup` says `off`. The
+   app goes on deleting those that reach 30 days, at the first request of a day to `/api/health`. But **the newest one stays for ever**, with
+   what users delete from now on still in it, so delete it yourself.
+   - *To check:* 30 days after the move, open the folder ([how](RESTORE.md#1-get-the-backup)). One `.rvbackup` file may be left, no more. On a day when the app deleted some, its log says
+     `files in the backup folder were too old and are deleted`. `Old backups could not be looked for` means that it could not.
+   - *To delete:* when you are sure that you will not go back to PostgreSQL, and 30 days after the move at the latest, delete the whole folder `recipevault-backups` in the same file manager. Nothing else is in
+     it, and the app does not miss it. *Unverified, as all of Kudu here.*
+   - Delete the copies on your PC too.
+3. **Delete the PostgreSQL database** in Neon's console when you need nothing from it any more. Nothing deletes what is in there by itself.
+4. **Correct the privacy page and the terms the same day:** where the database is, and which backups there are. The owner sees the wording first, as in
+   [step 5 of the move](#move-to-postgresql-the-safe-order).
+
+If the password may have leaked, see [When the database password leaks](ARCHITECTURE.md#when-the-database-password-leaks).
+
 ## Troubleshooting
 
 ### The sign-in window never appears
@@ -411,9 +539,12 @@ The deployment fails with this when the subscription's App Service **F1** limit 
 - Use a region where your subscription has F1 quota, for the **whole** resource group. A resource group's region cannot be changed, so this means a new resource group in that region (`-ResourceGroup <name> -Location <region>`), with everything in it. Do not split the app across two groups.
 - Or ask for quota in the current region at https://aka.ms/azure-quota.
 
-### The API log says "the app got no credential for the store"
+### The API log says "the store refused the app's sign-in"
 
-The API could not get a token for the database from its managed identity, and answers 503. If that goes on, check that the web app's system-assigned managed identity is still on. Turning it off and on again makes a new identity, which needs its own Cosmos DB role: run provisioning again. *Not rehearsed.*
+The API could not sign in to its database, and answers 503. What to check if that goes on, by `Database__Provider` (*not rehearsed*):
+
+- **`Cosmos`:** that the web app's system-assigned managed identity is still on. Turning it off and on again makes a new identity, which needs its own Cosmos DB role: run provisioning again.
+- **`Postgres`:** the role and password in `Postgres__ConnectionString`. The password may have been changed in the database and not here, or the role may not be allowed to sign in yet (`ALTER ROLE recipevault_app LOGIN PASSWORD '...'`).
 
 ## Manual steps (what the scripts do)
 
@@ -444,7 +575,7 @@ The script signs in with the Microsoft Graph PowerShell module because the Azure
 
 ### 3. Deploy the infrastructure
 
-No secret parameters are needed. `infra/main.bicep` deploys Cosmos DB (free tier, keys disabled, continuous backup, delete lock), the API on App Service F1 with a managed identity, the Static Web App (Free), the GitHub deploy identity, and (only with `enableMonitoring`, off by default) Application Insights with a health check and alerts.
+No secret parameters are needed with Cosmos DB; with PostgreSQL, one is: the connection string. `infra/main.bicep` deploys Cosmos DB (free tier, keys disabled, continuous backup, delete lock), the API on App Service F1 with a managed identity, the Static Web App (Free), the GitHub deploy identity, and (only with `enableMonitoring`, off by default) Application Insights with a health check and alerts.
 
 It also turns off the API web app's session affinity (`clientAffinityEnabled: false`), which App Service has on by default. Affinity adds two `ARRAffinity` cookies to the API's responses; the API runs on one instance and keeps no session, so it needs neither. To check, `curl -sSI https://<api-host>/api/health` should show a `200` and no `Set-Cookie` line.
 
@@ -458,6 +589,10 @@ az group create --name rg-recipevaultapp --location centralus
 
 $env:RV_ENTRA_AUTHORITY = "https://<sub-domain>.ciamlogin.com/<tenant-id>/v2.0"
 $env:RV_ENTRA_CLIENT_ID = "<client-id>"
+$env:RV_DATABASE_PROVIDER = "Cosmos" # required: what the API uses now, Cosmos or Postgres
+# With Postgres, also set RV_POSTGRES_CONNECTION_STRING to what the API has now, without typing it here: $env:RV_POSTGRES_CONNECTION_STRING = Read-Host -MaskInput
+# Optional: $env:RV_BACKUP_PUBLIC_KEY = "<public key>" (the app's backups of PostgreSQL; not set, they stop)
+# Optional: $env:RV_COSMOS_CONTAINER_ID = "<container>" (the Cosmos DB container the API uses; not set, it is Recipes, also if it is another one now)
 # Optional: $env:RV_ENTRA_API_AUDIENCE = "<api-audience>" (defaults to the client ID)
 # Optional: $env:RV_GITHUB_REPOSITORY = "<owner>@<owner-id>/<repo>@<repo-id>" (creates the GitHub deploy identity)
 # Optional: $env:RV_ALERT_EMAIL = "<address>" (who the alerts email; never put it in main.bicepparam)
@@ -491,7 +626,7 @@ Leave `repositoryUrl` empty: the workflows deploy the site with its deployment t
 - `AZURE_STATIC_WEB_APPS_API_TOKEN`
 - `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` for an identity with a GitHub federated credential and deploy rights on the web app
 
-Both deploy jobs run under `environment: production`, so they read these without any workflow change. A new deploy secret must also be declared in the deploy workflow that uses it (under `workflow_call`) and passed by name in `ci.yml`. The Static Web Apps deployment token is the one real secret; the script passes it from `az` straight into `gh secret set` and never writes it to disk or prints it. The ids are identifiers, stored as secrets only because the workflows read them from there.
+Both deploy jobs run under `environment: production`, so they read these without any workflow change. A new deploy secret must also be declared in the deploy workflow that uses it (under `workflow_call`) and passed by name in `ci.yml`. The Static Web Apps deployment token is the one real secret on GitHub; the script passes it from `az` straight into `gh secret set` and never writes it to disk or prints it. The ids are identifiers, stored as secrets only because the workflows read them from there.
 
 **Why the Static Web Apps token is still a stored secret.** The deploy action (`Azure/static-web-apps-deploy`) has no input for an Azure sign-in token, so it cannot use the OIDC deploy identity that the API deploy signs in as. Its only token-free mode, `github_id_token`, works only for a Static Web App linked to the GitHub repository with the "GitHub" deployment authorization policy, which needs a GitHub token on the Azure side (see the `repositoryUrl` note above); the input is not in the pinned version of the action either. Checked 2026-12-21 against the action's `action.yml`: https://github.com/Azure/static-web-apps-deploy/blob/v1/action.yml.
 
@@ -543,6 +678,10 @@ And protect `main` with a ruleset (Settings > Rules > Rulesets), as this reposit
   `API Cosmos DB tests (emulator, blocking)` and `Secret scan (gitleaks)` to pass;
 - require CodeQL results with no high or critical security alert and no error.
 
+**To add, once it has run on GitHub for the first time:** the required check `API PostgreSQL tests`. Until then a failure of
+it stops the API deploy but not a merge. It is skipped for a change to web files only, and GitHub counts a skipped
+check as passed.
+
 The repository admin role is allowed to bypass it, so the owner can still push straight to
 `main`; everyone else, Dependabot included, goes through a pull request whose checks pass. A
 pull request that changes only docs runs none of those checks (CI's path filter skips it), so
@@ -575,13 +714,18 @@ The request needs no sign-in and sends nothing about any user. Keep the account'
 
 **What it costs:** nothing in money, and about 6 of F1's 60 CPU minutes a day. That was worked out from Azure's `CpuTime` metric on 22 December 2026 (about 1.3 seconds every 5 minutes with the app loaded and otherwise idle), not measured over a whole day.
 
-**What it sees:** the API being down, a database that does not answer, and the whole app's [daily limit](ARCHITECTURE.md#daily-byte-budgets) for recipe lists being spent (`"status"` is then `"limited"` until midnight UTC, and recipes do not load for anyone). When the database stops answering while the API runs, `"status"` changes from `"ok"` to `"unavailable"` within about 6.5 minutes. When the API starts and cannot reach it, that takes up to 77 seconds; until then `"status"` is `"ok"`, so a restart during an outage can look healthy for one check. Either way it changes back by itself once the database answers ([how](ARCHITECTURE.md#api)). The `X-Store-Check` header, which the deploy and `keep-warm.yml` read, tells `pending` from `ok`.
+**What it sees:** the API being down, a database that does not answer, and the whole app's [daily limit](ARCHITECTURE.md#daily-byte-budgets) for recipe lists being spent (`"status"` is then `"limited"` until midnight UTC, and recipes do not load for anyone). When the database stops answering while the API runs, `"status"` changes from `"ok"` to `"unavailable"`: with Cosmos DB, which the API asks every 5 minutes, within about 6.5 minutes; with PostgreSQL only after somebody was affected, see below. When the API starts and cannot reach it, that takes up to 77 seconds; until then `"status"` is `"ok"`, so a restart during an outage can look healthy for one check. Either way it changes back by itself once the database answers ([how](ARCHITECTURE.md#api)). The `X-Store-Check` header, which the deploy and `keep-warm.yml` read, tells `pending` from `ok`.
+
+**With PostgreSQL an outage shows later, or not at all while nobody uses the app.** The API does not ask a healthy database by itself, because that would keep it awake and use up the free hours. So:
+
+- `"status"` stays `"ok"` until a user's request has failed because of the database. Then the API tries four times itself, and says `"unavailable"` within about 77 seconds, or about 17 if each try fails at once. *Worked out from the waiting times in the code, not measured.*
+- When the database works again, `"status"` is `"ok"` within about 10 seconds of the first request that the database answers. If nobody uses the app, it changes at the API's own next try: 1 minute after the last one at first, later up to 30 minutes.
 
 `keep-warm.yml` stays on as the backup alert, for when the monitor is paused, removed or itself down.
 
 ### The workflows
 
-- `.github/workflows/ci.yml` lints, tests and builds the frontend, runs the browser end-to-end tests, and builds and tests the .NET API. Its `cosmos` job runs the Cosmos DB tests against the emulator, one batch per job, side by side, each with a fresh random key and no stored secret; `cosmos-blocking` combines the blocking batches into the one check the ruleset requires (see [In CI](#in-ci)). It is also the deploy pipeline, so each push to `main` runs the checks once: its **Deploy API** job runs after the frontend, API, end-to-end and Cosmos DB checks pass for that commit, and its **Deploy web** job after the frontend, API and end-to-end checks. When the API changed too, **Deploy web** runs only after **Deploy API** succeeds, and not at all if that deploy failed or was skipped. When only the web app changed, it waits for the Cosmos DB jobs to finish but deploys even if one failed, because the site does not use that code. Each runs only when the push changed that part; `scripts/deploy-targets.py` holds the rule (tested by `scripts/test_deploy_targets.py`, which CI runs first): `server/**` except tests and Markdown deploys the API; `src/**`, `public/**`, `index.html`, `redirect.html`, `privacy.html`, `terms.html`, `package.json`, `package-lock.json`, `vite.config.ts`, `tsconfig.json` and `staticwebapp.config.json` deploy the web app; each deploy workflow's own file deploys its part; nothing else deploys. The changes are counted from the last successful CI push run on `main`. Right before deploying, each deploy workflow runs `scripts/deploy-guard.py` (tested by `scripts/test_deploy_guard.py`, which CI also runs first): it fails the deploy if a newer commit has already passed CI on `main`, which happens only when an older run is re-run. The API deploy also runs `scripts/runtime-guard.py` (tested by `scripts/test_runtime_guard.py`): see [Move the API to another .NET version](#move-the-api-to-another-net-version). Pull requests run the checks and never deploy. Runs on `main`, manual ones included, queue one at a time and are never cancelled mid-deploy. For a manual deploy or a redeploy, run **CI** on `main` with **deploy** set to `api`, `web` or `both` (see [After setup: deploy the app](#after-setup-deploy-the-app) for how re-runs and manual runs behave). CI skips pushes and pull requests that change only files it neither builds, tests nor deploys: Markdown, `docs/`, `LICENSE`, `.gitignore`, the Bicep templates and `infra/bicepconfig.json` (but not `infra/cosmos-indexing-policy.json`, which its tests read), the PowerShell scripts, `.env.example`, `swa-cli.config.json`, `dependabot.yml` and the workflows other than `ci.yml` itself and the two deploy workflows.
+- `.github/workflows/ci.yml` lints, tests and builds the frontend, runs the browser end-to-end tests, and builds and tests the .NET API. Its `postgres` job (`API PostgreSQL tests`) runs the PostgreSQL stores, the whole API on them and the copy and restore tools' tests, on a real PostgreSQL 18 that `scripts/postgres-tests.sh` starts with a throwaway password; it is skipped when a change touches only the web app's files, its tests or docs. Its `cosmos` job runs the Cosmos DB tests against the emulator, one batch per job, side by side, each with a fresh random key and no stored secret; `cosmos-blocking` combines the blocking batches into the one check the ruleset requires (see [In CI](#in-ci)). It is also the deploy pipeline, so each push to `main` runs the checks once: its **Deploy API** job runs after the frontend, API, end-to-end, PostgreSQL and Cosmos DB checks pass for that commit, and its **Deploy web** job after the frontend, API and end-to-end checks. When the API changed too, **Deploy web** runs only after **Deploy API** succeeds, and not at all if that deploy failed or was skipped. When only the web app changed, it waits for the PostgreSQL and Cosmos DB jobs to finish, or to be skipped, but deploys even if one failed, because the site does not use that code. Each runs only when the push changed that part; `scripts/deploy-targets.py` holds the rule (tested by `scripts/test_deploy_targets.py`, which CI runs first): `server/**` except tests, tools and Markdown deploys the API; `src/**`, `public/**`, `index.html`, `redirect.html`, `privacy.html`, `terms.html`, `package.json`, `package-lock.json`, `vite.config.ts`, `tsconfig.json` and `staticwebapp.config.json` deploy the web app; each deploy workflow's own file deploys its part; nothing else deploys. The changes are counted from the last successful CI push run on `main`. Right before deploying, each deploy workflow runs `scripts/deploy-guard.py` (tested by `scripts/test_deploy_guard.py`, which CI also runs first): it fails the deploy if a newer commit has already passed CI on `main`, which happens only when an older run is re-run. The API deploy also runs `scripts/runtime-guard.py` (tested by `scripts/test_runtime_guard.py`): see [Move the API to another .NET version](#move-the-api-to-another-net-version). Pull requests run the checks and never deploy. Runs on `main`, manual ones included, queue one at a time and are never cancelled mid-deploy. For a manual deploy or a redeploy, run **CI** on `main` with **deploy** set to `api`, `web` or `both` (see [After setup: deploy the app](#after-setup-deploy-the-app) for how re-runs and manual runs behave). CI skips pushes and pull requests that change only files it neither builds, tests nor deploys: Markdown, `docs/`, `LICENSE`, `.gitignore`, the Bicep templates and `infra/bicepconfig.json` (but not `infra/cosmos-indexing-policy.json`, which its tests read), the PowerShell scripts, `.env.example`, `swa-cli.config.json`, `dependabot.yml` and the workflows other than `ci.yml` itself, the two deploy workflows and `backup-alert.yml`.
 - `.github/workflows/bicep-lint.yml` builds and lints the Bicep templates (and compiles `main.bicepparam` with placeholder values) on pushes and pull requests that change `infra/` (including `infra/bicepconfig.json`) or the workflow itself. `infra/bicepconfig.json` raises every linter rule that is on by default to an error, and the workflow also fails on any warning left (such as a compiler warning), so a template with a linter finding cannot pass. It also checks three Cosmos DB values in the compiled template and fails if one is not the pinned value: the container's default TTL (`-1`, so recipes never expire), its partition key (`/userId`) and the account's throughput cap (1,000 RU/s). To change one on purpose, change it in the workflow too. It signs in to nothing and deploys nothing.
 - **Infrastructure drift** is not checked automatically: a scheduled `what-if` would need the deploy identity to read the whole resource group and run what-if there, and it has only Website Contributor on the API web app. Check by hand before an infrastructure change, and now and then: with the same `RV_*` environment variables as [Deploy the infrastructure](#3-deploy-the-infrastructure), run `az deployment group what-if --resource-group rg-recipevaultapp --parameters infra/main.bicepparam`. It changes nothing. Even when Azure matches the template it normally lists some noise, because [what-if cannot resolve `reference()` and can report defaults Azure set by itself as deleted](https://learn.microsoft.com/en-us/azure/azure-resource-manager/templates/deploy-what-if). Expect these (seen 21 December 2026), and investigate anything else:
   - **Cosmos DB account:** `analyticalStorageConfiguration`, `defaultIdentity` and `sqlEndpoint` listed as removed.
@@ -594,13 +738,15 @@ The request needs no sign-in and sends nothing about any user. Keep the account'
 - `.github/workflows/codeql.yml` and `.github/workflows/secret-scan.yml` scan the code and the history. CodeQL skips the same files as CI, except that it also skips the rest of `scripts/` (shell and Python) and all of `infra/`, and does scan the other workflows. The secret scan runs on every push to `main` and every pull request to it, docs included. `.github/workflows/dependency-review.yml` checks new dependencies on pull requests that change `package.json`, `package-lock.json`, a `.csproj`, `server/global.json` or a workflow.
 - `.github/workflows/actionlint.yml` checks every workflow file with actionlint on pushes to `main` and pull requests to it that change any file in `.github/workflows/`. Any finding fails it. It deploys nothing.
 - `.github/workflows/setup-scripts.yml` tests the PowerShell setup scripts on pushes to `main` and pull requests to it that change a `scripts/*.ps1` file or the workflow itself. `scripts/test_provision_azure.ps1` runs them against stand-ins, so it signs in to nothing, needs no secret and deploys nothing. It is not a required check.
-- `.github/workflows/nuget-audit.yml` looks every Thursday, or when started by hand, for known security advisories in the NuGet packages of every .NET project, the Cosmos DB tests included. It covers indirect packages, which Dependabot does not, and fails with a list of each package, its version, severity, advisory and the projects that use it. `scripts/nuget-vulnerabilities.py` decides, because `dotnet list package --vulnerable` succeeds even when it finds something; CI's API job runs its tests (`scripts/test_nuget_vulnerabilities.py`). It signs in to nothing and deploys nothing.
+- `.github/workflows/nuget-audit.yml` looks every Thursday, or when started by hand, for known security advisories in the NuGet packages of every .NET project, the tools and the PostgreSQL and Cosmos DB tests included. It covers indirect packages, which Dependabot does not, and fails with a list of each package, its version, severity, advisory and the projects that use it. `scripts/nuget-vulnerabilities.py` decides, because `dotnet list package --vulnerable` succeeds even when it finds something; CI's API job runs its tests (`scripts/test_nuget_vulnerabilities.py`). It signs in to nothing and deploys nothing.
+- `.github/workflows/postgres-soak.yml`, started by hand, runs the tests of CI's `postgres` job 20 times at once. All 20 have to pass before the live app moves to PostgreSQL. It needs no secret and deploys nothing.
 - `.github/workflows/cosmos-soak.yml`, started by hand, runs the Cosmos DB tests 20 times at once to measure how reliable the emulator is. It deploys nothing.
 - `.github/workflows/deploy-web.yml` builds the SPA, uploads only `dist/` to the Static Web App (`skip_api_build: true`), then smoke-checks the live site: it must answer 200 with the app shell and the same hashed script as this build within about two to three minutes, or the job fails. It has no trigger of its own; CI calls it.
-- `.github/workflows/deploy-api.yml` signs in to Azure with **OIDC (no stored Azure credential)**, publishes the API with this commit's SHA stamped into it (`-p:SourceRevisionId=<commit SHA>`), stops if the web app runs another .NET version than the build needs, deploys it to the web app, then checks `/api/health`. The job fails unless, within five minutes, the route answers 200 with an `X-Build` header equal to this commit (so an old build still answering does not count) and `X-Store-Check: ok` (the API has reached its database since it started). `pending` means its first attempts are still running, `failed` that none has got an answer yet; the API asks again every minute, so a short database fault can still end in `ok` and a passing deploy. A build published without that property reports `X-Build: unknown`. It has no trigger of its own; CI calls it.
-- `.github/workflows/keep-warm.yml` is scheduled to ping `/api/health` every 15 minutes. It is the backup outage alert; the main one, which also keeps the app awake, is the [uptime monitor](#8-set-up-the-uptime-monitor). It was re-enabled on 21 December 2026. It cannot be relied on to keep the app loaded: GitHub runs scheduled workflows on a best-effort basis, and its last two scheduled runs before it was disabled (19 December 2026) started three hours apart, far longer than F1's idle unload. The first scheduled run after it was re-enabled came 5 hours 46 minutes later. Check when it last ran with `gh run list --workflow keep-warm.yml`. Its CPU cost was measured on 21 December 2026 with Azure's per-minute `CpuTime` metric against the plan's quota of 3,600,000 ms a day (60 minutes): a health ping used about 19 ms, the app loaded but idle about 0.3 to 0.4 seconds a minute, and a cold start 20.8 seconds. Kept loaded all day, that would be roughly 7 to 10 minutes of the 60 (worked out from those one-off samples, not measured over a day). Turn it off with `gh workflow disable keep-warm.yml`. As an alert it can be hours late, for the same reason. A run fails when the API is not healthy (200 with `"status":"ok"`, and no `X-Store-Check: failed` header, which means it cannot reach its database, since it started or since a later outage) after four tries 30 seconds apart (about 90 seconds in all when answers are fast, up to about 5.5 minutes when every try reaches its 60-second limit), which a cold start gets through, and GitHub notifies whoever re-enabled it (or last changed its schedule) of the failed run. While the database does not answer, the API asks it again every minute, so the alert stops once it does. Per GitHub's docs, GitHub disables a scheduled workflow in a public repository after 60 days without repository activity; re-enable it the same way.
+- `.github/workflows/deploy-api.yml` signs in to Azure with **OIDC (no stored Azure credential)**, publishes the API with this commit's SHA stamped into it (`-p:SourceRevisionId=<commit SHA>`), stops if the web app runs another .NET version than the build needs, deploys it to the web app, then checks `/api/health`. The job fails unless, within five minutes, the route answers 200 with an `X-Build` header equal to this commit (so an old build still answering does not count) and `X-Store-Check: ok` (the API has reached its database since it started). `pending` means its first attempts are still running, `failed` that none has got an answer yet; the API asks again after a minute (with PostgreSQL the waits then get longer), so a short database fault can still end in `ok` and a passing deploy. A build published without that property reports `X-Build: unknown`. It has no trigger of its own; CI calls it.
+- `.github/workflows/keep-warm.yml` is scheduled to ping `/api/health` every 15 minutes. It is the backup outage alert; the main one, which also keeps the app awake, is the [uptime monitor](#8-set-up-the-uptime-monitor). It was re-enabled on 21 December 2026. It cannot be relied on to keep the app loaded: GitHub runs scheduled workflows on a best-effort basis, and its last two scheduled runs before it was disabled (19 December 2026) started three hours apart, far longer than F1's idle unload. The first scheduled run after it was re-enabled came 5 hours 46 minutes later. Check when it last ran with `gh run list --workflow keep-warm.yml`. Its CPU cost was measured on 21 December 2026 with Azure's per-minute `CpuTime` metric against the plan's quota of 3,600,000 ms a day (60 minutes): a health ping used about 19 ms, the app loaded but idle about 0.3 to 0.4 seconds a minute, and a cold start 20.8 seconds. Kept loaded all day, that would be roughly 7 to 10 minutes of the 60 (worked out from those one-off samples, not measured over a day). Turn it off with `gh workflow disable keep-warm.yml`. As an alert it can be hours late, for the same reason. A run fails when the API is not healthy (200 with `"status":"ok"`, and no `X-Store-Check: failed` header, which means it cannot reach its database, since it started or since a later outage) after four tries 30 seconds apart (about 90 seconds in all when answers are fast, up to about 5.5 minutes when every try reaches its 60-second limit), which a cold start gets through, and GitHub notifies whoever re-enabled it (or last changed its schedule) of the failed run. While the database does not answer, the API asks it again every minute, so the alert stops once it does. With PostgreSQL a run sees an outage only after a user met it, and the end of one up to 30 minutes late ([why](#8-set-up-the-uptime-monitor)). Per GitHub's docs, GitHub disables a scheduled workflow in a public repository after 60 days without repository activity; re-enable it the same way.
+- `.github/workflows/backup-alert.yml` asks `/api/health` once a day, or when started by hand, how the app's own backups of PostgreSQL are doing (the `X-Backup` header). It fails when the last backup failed, when the newest is 28 days old or more (the app renews it at 27 days even if nobody uses it), when the header is not one it knows, or when the API gives no usable answer in four tries. It also fails when the newest backup holds less than half of an older one, because recipes may be lost then: on Mondays (UTC), always when started by hand, and every day once the newest full backup has fewer than 7 days left; otherwise that is a warning in its log. GitHub then notifies whoever last changed its schedule, about once a day until it is mended (for a smaller backup, once a week until those last days): [what to do](RESTORE.md#when-the-backup-alert-comes). A header that is missing or says `off` is fine while the app uses Cosmos DB, as it does now. Once the body says `"storage":"postgres"` it is a failure, so a forgotten `Backup__PublicKey` is noticed too. CI's API job tests it (`scripts/test_backup_alert.py`). It has no permissions, needs no secret and deploys nothing.
 
-**Scheduled workflows switch themselves off.** In a public repository, GitHub disables scheduled workflows when no repository activity has occurred in 60 days ([Disabling and enabling a workflow](https://docs.github.com/en/actions/managing-workflow-runs-and-deployments/managing-workflow-runs/disabling-and-enabling-a-workflow)). Here that is `keep-warm.yml` (every 15 minutes), the weekly CodeQL scan in `codeql.yml` and the weekly `nuget-audit.yml`; after a quiet spell, check they are still on. To turn one back on: the repository's **Actions** tab > the workflow in the left sidebar > **Enable workflow**, or `gh workflow enable <file name>` (for example `gh workflow enable codeql.yml`).
+**Scheduled workflows switch themselves off.** In a public repository, GitHub disables scheduled workflows when no repository activity has occurred in 60 days ([Disabling and enabling a workflow](https://docs.github.com/en/actions/managing-workflow-runs-and-deployments/managing-workflow-runs/disabling-and-enabling-a-workflow)). Here that is `keep-warm.yml` (every 15 minutes), the daily `backup-alert.yml`, the weekly CodeQL scan in `codeql.yml` and the weekly `nuget-audit.yml`; after a quiet spell, check they are still on. To turn one back on: the repository's **Actions** tab > the workflow in the left sidebar > **Enable workflow**, or `gh workflow enable <file name>` (for example `gh workflow enable codeql.yml`).
 
 ## Run the Cosmos DB tests
 

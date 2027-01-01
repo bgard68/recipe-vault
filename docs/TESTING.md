@@ -2,9 +2,9 @@
 
 [Back to the main README](../README.md)
 
-**5,327 tests** in nine suites, and three more suites that are set aside (below). CI runs eight of the nine on every
-change to code, tests or its own workflow, and a workflow of its own runs the setup scripts' suite when one of those
-scripts changes.
+**6,718 tests** in fifteen suites, and three more suites that are set aside (below). CI runs ten of the fifteen on
+every change to code, tests or its own workflow. It runs the four PostgreSQL suites too, unless only the web app's files
+changed. A workflow of its own runs the setup scripts' suite when one of those scripts changes.
 Tests are the specification: a failing test means the code is wrong until shown otherwise, and
 no test is weakened, skipped or moved out of a blocking check without the owner's approval.
 
@@ -24,22 +24,35 @@ no test is weakened, skipped or moved out of a blocking check without the owner'
 | `test/set-aside/manageDemo.mjs` (the former `manageDemo.test.mjs`) | Its window and panel are gone, so it cannot load | `manageDemo`, `includeQuestion`, `manageDemoPage` |
 | `publicRecipes.spec.ts` | Its window is gone | `ownersDemo.spec.ts` |
 
+- **Two tests, in `RecipeVault.PostgresApiTests` only.** That project runs some of the API tests again on PostgreSQL. These
+  two expect the store to be called `local-file`. They still run in `RecipeVault.ApiTests`, where that is right, and
+  `StoreNameTests` has the same assertions with `postgres`. The project file holds the filter that leaves them out; a
+  `--filter` of your own takes its place, so they can come up then, and fail:
+  - `RecipeEndpointTests.Health_reports_status_storage_auth_mode_and_whether_signed_in`
+  - `RecipePagingEndpointTests.A_page_holds_at_most_limit_recipes_with_a_token_until_the_last`
+
 ## Suites
 
 | Suite | Framework | Tests run | Needs | What it covers |
 | --- | --- | --- | --- | --- |
-| `server/tests/RecipeVault.UnitTests` | xUnit | 1,284 | nothing | Domain rules, the service layer, sharing, the local file store, keeping what a newer version stored, idempotency, failure mapping, architecture rules, the Cosmos DB indexing policy covering every query |
-| `server/tests/RecipeVault.ApiTests` | xUnit, ASP.NET Core test host | 1,119 | nothing | Every endpoint over HTTP: auth, Entra tokens, unreadable tokens, conditional requests, idempotency keys, the meal plan and shopping list, shared links, blocking one of them, choosing what to delete, limits, request bodies, rate limiting, the daily traffic limit, errors, CORS, the start-up store check |
+| `server/tests/RecipeVault.UnitTests` | xUnit | 1,409 | nothing | Domain rules, the service layer, sharing, the local file store, keeping what a newer version stored, idempotency, failure mapping, architecture rules, the Cosmos DB indexing policy covering every query |
+| `server/tests/RecipeVault.ApiTests` | xUnit, ASP.NET Core test host | 1,250 | nothing | Every endpoint over HTTP: auth, Entra tokens, unreadable tokens, conditional requests, idempotency keys, the meal plan and shopping list, shared links, blocking one of them, choosing what to delete, limits, request bodies, rate limiting, the daily traffic limit, errors, CORS, the start-up store check |
+| `server/tests/RecipeVault.PostgresTests` | xUnit | 645 | PostgreSQL 18 (Docker) | The PostgreSQL stores and the app's own backups against a real server |
+| `server/tests/RecipeVault.PostgresApiTests` | xUnit, ASP.NET Core test host | 267 | PostgreSQL 18 (Docker) | The whole API over HTTP on a real PostgreSQL |
+| `server/tests/RecipeVault.DataCopyTests` | xUnit | 91 | PostgreSQL 18 (Docker) | The tool that copies the data from Cosmos DB to PostgreSQL and back, with a stand-in for Cosmos DB |
+| `server/tools/RecipeVault.Restore/Tests` | xUnit | 46 | nothing | The command line of the tool that opens the app's backups, and its clean-up of old copies on your PC |
 | `server/tests/RecipeVault.CosmosTests` | xUnit | set aside | Cosmos DB emulator (Docker) | The Cosmos DB store against the real emulator: contract, versions, keeping what a newer version stored, limits, idempotency, sample seeding, the cap's count charge, paging, deleting all of a user's data, the meal plan and shopping list, shared links |
-| `test/*.test.mjs` | Node test runner | 2,611 | nothing | Web app: API client, sign-in, staying signed in after a reload, the Back button, retries, timeouts, idempotency keys, import, conflicts, holidays, dragging ingredients, the meal plan, the shopping list, sharing, scaling amounts, hooks, components, accessibility, architecture rules |
+| `test/*.test.mjs` | Node test runner | 2,613 | nothing | Web app: API client, sign-in, staying signed in after a reload, the Back button, retries, timeouts, idempotency keys, import, conflicts, holidays, dragging ingredients, the meal plan, the shopping list, sharing, scaling amounts, hooks, components, accessibility, architecture rules |
 | `e2e/*.spec.ts` | Playwright (Chromium) | 64 | nothing (starts its own API and sites) | The real UI against the real API, end to end, the browser's Back button, and dragging with a mouse and a finger |
-| `scripts/test_deploy_targets.py` | Python unittest | 12 | Python | Which part of the app a push deploys (`scripts/deploy-targets.py`) |
+| `scripts/test_deploy_targets.py` | Python unittest | 13 | Python | Which part of the app a push deploys (`scripts/deploy-targets.py`) |
 | `scripts/test_deploy_guard.py` | Python unittest | 16 | Python, git | That a deploy never replaces newer code that already succeeded (`scripts/deploy-guard.py`) |
 | `scripts/test_runtime_guard.py` | Python unittest | 14 | Python | That an API build for another .NET version than the web app runs is not deployed (`scripts/runtime-guard.py`) |
 | `scripts/test_nuget_vulnerabilities.py` | Python unittest | 10 | Python | That the weekly NuGet audit fails on a known advisory, direct or indirect, and on a report that checked nothing (`scripts/nuget-vulnerabilities.py`) |
+| `scripts/test_backup_alert.py` | Python unittest | 13 | Python, bash, curl | When the daily check of the app's backups fails and so sends a mail, and that it shows nothing of a hostile answer (`.github/workflows/backup-alert.yml`) |
+| `scripts/test_restore_guide.py` | Python unittest | 4 | Python | That every message which the [restore guide](RESTORE.md#restore-the-postgresql-database-from-the-apps-own-backup) quotes is still in the code |
 | `scripts/test_trx_only_connection_errors.py` | Python unittest | 31, set aside | Python | That a Cosmos DB test batch is retried only for an emulator fault (`scripts/trx-only-connection-errors.py`) |
 | `scripts/test_cosmos_batches.py` | Python unittest | 8, set aside | Python, bash | That CI's Cosmos DB jobs together run every test class exactly once, and a failed or empty batch fails its job (`scripts/cosmos-tests-in-batches.sh`, `ci.yml`) |
-| `scripts/test_provision_azure.ps1` | PowerShell, no test framework | 197 | PowerShell 7.2 or later | The setup scripts `provision-azure.ps1` and `setup-all.ps1` against stand-ins for `az`, `gh`, `git` and Microsoft Graph: finding the publishing owner, what stops before a change, the settings a deployment keeps, also when they change while the script waits, `-WhatIf` and `-Confirm`, the `production` environment, and that no ID, email address or key is shown |
+| `scripts/test_provision_azure.ps1` | PowerShell, no test framework | 263 | PowerShell 7.2 or later | The setup scripts `provision-azure.ps1` and `setup-all.ps1` against stand-ins for `az`, `gh`, `git` and Microsoft Graph: finding the publishing owner, what stops before a change, the settings a deployment keeps, also when they change while the script waits, `-WhatIf` and `-Confirm`, the `production` environment, and that no ID, email address or key is shown |
 
 Counts are the tests each suite ran and passed locally on 2027-01-01, without the older tests that are set aside. A
 test with several inputs counts once per input.
@@ -53,12 +66,14 @@ test with several inputs counts once per input.
 | Lint (zero warnings) | `npm run lint` |
 | Type-check | `npm run typecheck` |
 | End to end | `npx playwright install chromium` once, then `npm run test:e2e`; one file: `npx playwright test e2e/kitchen.spec.ts` |
+| PostgreSQL tests (Docker needed) | `bash scripts/postgres-tests.sh`; [the other projects](#postgresql-tests) with `POSTGRES_TEST_PROJECT` |
+| Restore tool tests | `dotnet test server/tools/RecipeVault.Restore/Tests -c Release` |
 | Cosmos DB tests | see [setup](setup.md#run-the-cosmos-db-tests) |
 | CI script tests | `python3 -I scripts/test_runtime_guard.py`, and the same for each `scripts/test_*.py`; on Windows, `python` |
 | Setup script tests | `pwsh -NoProfile -File scripts/test_provision_azure.ps1`; reaches nothing outside this computer |
 
-The Cosmos DB tests are not in `server/RecipeVault.slnx`, so the normal run needs no emulator.
-Without the emulator they **fail** with instructions; they never skip, so a missing emulator can
+The PostgreSQL and Cosmos DB tests are not in `server/RecipeVault.slnx`, so the normal run needs neither Docker nor an
+emulator. Without their database they **fail** with instructions; they never skip, so a missing one can
 never read as a pass.
 
 ## What each layer proves
@@ -104,6 +119,35 @@ The whole API runs in-process over HTTP, with an in-memory store (`LocalFileStor
 | Limits and input | `RecipeLimitEndpointTests`, `StorageLimitEndpointTests` (422 and nothing saved past 20 MB), `SizeCheckQueueEndpointTests` (a size check that waited too long is a 429 and nothing is saved), `BodyLimitTests`, `JsonBodyBufferTests`, `LargeRecipeUpdateTests`, `NonFiniteNumberTests`, `JsonContentTypeTests` (415), `InvalidTextBodyTests` (text that is not valid Unicode) |
 | Resilience | `StoreFailureTests`, `StoreUnreachableTests` (a database whose address is not found, or without a credential, is a 503, and the log names only the type of the fault), `StoreAttemptTests` (a store error during a shutdown does not make stopping the API fail), `RateLimitingTests`, `ConcurrentListLimitTests`, `ConcurrentUpdateLimitTests`, `DailyByteBudgetTests` (each budget's refusal and cut, and that saves and health go on), `DailyByteCountTests`, `ResponseByteMeterTests` (what counts, on Kestrel), `ErrorHandlingAndCorsTests`, `StartupStoreCheckTests` (the health headers, and `unavailable` while the check has failed), `StoreOutageWatchTests` (a later outage shows and ends by itself, and health requests never read the store), `HealthHeadTests` (`HEAD` answers like `GET`) |
 | Response headers | `SecurityHeadersTests` (`nosniff` on answers, refusals and errors) |
+
+### PostgreSQL tests
+
+`scripts/postgres-tests.sh` starts PostgreSQL 18 in a container of its own, from an image pinned by digest, runs one
+test project against it and removes it again. The server listens on this computer only, its data is in memory, and its
+password is made for that one run. In Git Bash or Linux:
+
+```bash
+bash scripts/postgres-tests.sh
+POSTGRES_TEST_PROJECT=RecipeVault.PostgresApiTests bash scripts/postgres-tests.sh
+POSTGRES_TEST_PROJECT=RecipeVault.DataCopyTests bash scripts/postgres-tests.sh
+```
+
+`POSTGRES_TEST_RUNS=5` runs them five times in a row: a failed run does not stop the next, but the script then ends with an
+error. Two at the same time need two names (`POSTGRES_TEST_CONTAINER`). The other settings are at the top of the script.
+Logs go to `postgres-test-logs/<UTC time>/`, which git ignores, and are never deleted by it.
+
+| Project | What it checks |
+| --- | --- |
+| `RecipeVault.PostgresTests` | Every store against the same contract as the other stores; two users, for every method of every store; two connections held at the critical point of each race; text stored byte for byte; expiry; a server that is gone, busy, full or silent; what the app's database role may and may not do; the backups: what goes in comes back out, when one is made, how long it stays, and a changed file that does not open |
+| `RecipeVault.PostgresApiTests` | Ten files of `RecipeVault.ApiTests` run again on PostgreSQL, and tests of its own: a user's whole journey, two users, two requests at once, failures and what the log says of them, shared links and public recipes, the database's [daily limits](DATABASE.md#limits-for-neons-free-plan), and that an app nobody uses leaves the database alone |
+| `RecipeVault.DataCopyTests` | There and back, stopping and going on, every difference found, and nothing of a document or a connection in the output |
+
+The API tests that stop a fake store at some point cannot run on a real one, and neither can `StorageLimitEndpointTests`, which starts
+from one recipe of 20 MB; `JourneyTests` has that limit instead.
+
+The test of the unused app watches for 30 seconds. What happens only every few minutes needs
+`RECIPEVAULT_IDLE_SECONDS=330` with `POSTGRES_TEST_FILTER=FullyQualifiedName~An_app_that_nobody_uses`; CI does not run
+that one.
 
 ### Cosmos DB tests (`RecipeVault.CosmosTests`)
 
@@ -358,24 +402,29 @@ Each rule is also run against code that breaks it, to prove the check can fail.
 ## In CI
 
 While the Cosmos DB tests are set aside, both Cosmos DB jobs are skipped, the required check
-`API Cosmos DB tests (emulator, blocking)` passes with a warning, and Deploy API waits for the other three jobs only. The
+`API Cosmos DB tests (emulator, blocking)` passes with a warning, and Deploy API waits for the other four jobs only. The
 API job still builds those tests. The table and text below describe CI with `RUN_COSMOS_TESTS` set to `true`.
 
 | Job | Runs | Blocks |
 | --- | --- | --- |
 | Frontend | lint, web tests, type-check, build, and a check that the production bundle has no test path | Yes |
-| API | build (warnings are errors), the unit and API tests, and the tests of the NuGet audit's rule (`scripts/test_nuget_vulnerabilities.py`) | Yes |
+| API | build (warnings are errors), the unit and API tests, and the tests of the NuGet audit's rule (`scripts/test_nuget_vulnerabilities.py`), the backup alert (`scripts/test_backup_alert.py`) and the restore guide's quotes (`scripts/test_restore_guide.py`) | Yes |
 | Browser E2E | Playwright | Yes; gates both deploys |
+| `API PostgreSQL tests` | the three PostgreSQL projects, each on a server of its own, and the restore tool's tests. Skipped when a change touches only the web app's files, its tests or docs | Yes; gates Deploy API |
 | Cosmos DB, blocking | every emulator test but the two below, in five batches, each a job of its own with a fresh emulator, side by side; a batch that failed only from an emulator fault (a dropped connection, a thrown 408 timeout, or a crash Docker reports) runs once more. Each job first runs the 31 tests of that retry rule and the tests of the batch split (`scripts/test_cosmos_batches.py`). One required check, `API Cosmos DB tests (emulator, blocking)`, combines the five results | Yes; gates Deploy API |
 | Cosmos DB, large batch | the 2 `EmulatorLargeBatch` tests | No: reports only |
-| Decide what to deploy | the tests of the deploy rule (`scripts/test_deploy_targets.py`), of the stale-deploy guard (`scripts/test_deploy_guard.py`) and of the .NET version guard (`scripts/test_runtime_guard.py`), then, on `main`, which part to deploy | Yes |
+| Decide what to deploy | the tests of the deploy rule (`scripts/test_deploy_targets.py`), of the stale-deploy guard (`scripts/test_deploy_guard.py`) and of the .NET version guard (`scripts/test_runtime_guard.py`), then, on `main`, which part to deploy, and whether the PostgreSQL tests are needed | Yes |
 
-CI is also the deploy pipeline: its Deploy API job runs only after Frontend, API, Browser E2E and
+CI is also the deploy pipeline: its Deploy API job runs only after Frontend, API, Browser E2E, PostgreSQL and
 Cosmos DB (blocking) pass for the same commit, and its Deploy web job after Frontend, API and
-Browser E2E, and after Deploy API succeeds if the API changed too. The Cosmos DB jobs keep
-every batch's logs as an artifact for 90 days. Why the emulator tests run in batches and why two
+Browser E2E, and after Deploy API succeeds if the API changed too. The PostgreSQL and Cosmos DB jobs keep
+their logs as artifacts for 90 days; the PostgreSQL job first checks that they hold no password. The PostgreSQL job has
+not run on GitHub yet, and the "Protect main" ruleset does not require it until the owner [adds it](setup.md#6-harden-a-public-repository). Why the emulator tests run in batches and why two
 of them do not block is in [setup](setup.md#why-the-emulator-tests-are-run-this-way) and
 [LESSONS-LEARNED.md](LESSONS-LEARNED.md#ci-and-testing).
+
+`postgres-soak.yml` (started by hand) runs the PostgreSQL job's tests 20 times at once. All 20 have to pass before the
+live app moves to PostgreSQL.
 
 `cosmos-soak.yml` (started by hand) runs the Cosmos DB tests 20 times at once to measure how
 often the emulator fails.
@@ -387,10 +436,13 @@ with the shellcheck and pyflakes in its image checking every `run:` step. Any fi
 `scripts/test_provision_azure.ps1`. It is not a required check.
 
 `nuget-audit.yml` runs weekly or by hand and blocks nothing: it fails when a NuGet package of any
-.NET project, the Cosmos DB tests included, has a known security advisory.
+.NET project, the tools and the PostgreSQL and Cosmos DB tests included, has a known security advisory.
 
 ## What is not covered, and why
 
+- **Neon.** Tests run against the official PostgreSQL image, not against Neon's service: how it wakes, what it answers
+  at its own limits, and its set-up user without superuser rights are not tested there. Nor has the copy tool met a real
+  Cosmos DB, only a stand-in.
 - **The live Cosmos DB service.** Tests run against Microsoft's emulator, which has failures the
   service does not. The two large-batch tests are checked against the emulator in a non-blocking
   job, and the same rules are checked without it.

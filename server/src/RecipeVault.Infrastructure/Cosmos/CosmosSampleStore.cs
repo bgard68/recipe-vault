@@ -2,6 +2,7 @@ using System.Net;
 using Microsoft.Azure.Cosmos;
 using RecipeVault.Application.Recipes;
 using RecipeVault.Domain.Recipes;
+using RecipeVault.Infrastructure.StoredForm;
 
 namespace RecipeVault.Infrastructure.Cosmos;
 

@@ -8,7 +8,7 @@ namespace RecipeVault.Application.Recipes;
 /// </summary>
 public interface IRecipeRepository
 {
-    /// <summary>Which store this is: <see cref="StorageBackends.Cosmos"/> or <see cref="StorageBackends.LocalFile"/>.</summary>
+    /// <summary>Which store this is: one of the names in <see cref="StorageBackends"/>.</summary>
     string Backend { get; }
 
     /// <summary>
@@ -36,6 +36,14 @@ public interface IRecipeRepository
     /// read; null when the user has no recipe with that id.
     /// </summary>
     Task<VersionedRecipe?> GetForUpdateAsync(string userId, string id, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Only the version <see cref="GetForUpdateAsync"/> gives, and null when that gives null: to refuse a
+    /// change that is for another version. This one reads the recipe for it; a store that can read the
+    /// version alone should do that instead.
+    /// </summary>
+    async Task<string?> GetVersionAsync(string userId, string id, CancellationToken cancellationToken) =>
+        (await GetForUpdateAsync(userId, id, cancellationToken))?.Version;
 
     /// <summary>Inserts or replaces the recipe and returns what was stored, with its new version.</summary>
     Task<VersionedRecipe> UpsertAsync(Recipe recipe, CancellationToken cancellationToken);
@@ -115,5 +123,6 @@ public interface IRecipeRepository
 public static class StorageBackends
 {
     public const string Cosmos = "cosmos";
+    public const string Postgres = "postgres";
     public const string LocalFile = "local-file";
 }

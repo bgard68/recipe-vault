@@ -56,6 +56,11 @@ for (const page of ['privacy.html', 'terms.html']) {
     assert.deepEqual([...links].sort(), ['/', '/?demo', other, 'https://github.com/bgard68/recipe-vault/issues'].sort());
   });
 
+  // A date that is filled in late is written as [MOVE-DATE]. No such page may be published.
+  test(`${page} has no placeholder left to fill in`, () => {
+    assert.deepEqual(read(page).match(/\[[^\]]*\]/g) ?? [], []);
+  });
+
   test(`${page} publishes no email address`, () => {
     assert.doesNotMatch(read(page), /mailto:|[\w.+-]+(@|&#64;|&#x40;|&commat;)[\w-]+/i);
   });

@@ -16,7 +16,7 @@ namespace RecipeVault.Infrastructure.Cosmos;
 public sealed class CosmosBuiltInLinkStore(Container container, TimeProvider? clock = null) : IBuiltInLinkStore
 {
     /// <summary>No publication has it: theirs end in a hash.</summary>
-    public const string DocumentId = CosmosPublicationStore.RecordIdPrefix + "builtins";
+    public const string DocumentId = BuiltInLinksDocument.DocumentId;
 
     private static readonly PartitionKey Partition = new(Publication.Partition);
 
@@ -97,27 +97,4 @@ public sealed class CosmosBuiltInLinkStore(Container container, TimeProvider? cl
         new(JsonSerializer.SerializeToUtf8Bytes(document, RecipeJson.Options));
 
     private static ItemRequestOptions IfMatch(VersionedBuiltInLinks stored) => new() { IfMatchEtag = stored.Version };
-}
-
-/// <summary>
-/// The links as stored. <see cref="UserId"/> is the container's partition key, so here it holds
-/// <see cref="Publication.Partition"/> and the user is in <see cref="OwnerId"/>.
-/// </summary>
-internal sealed record BuiltInLinksDocument(
-    string Id,
-    string UserId,
-    string DocType,
-    string OwnerId,
-    IReadOnlyDictionary<string, StoredDocument<StoredBuiltInLink>?> Links) : IStoredBlank
-{
-    public const string LinksDocType = "builtin-links";
-
-    /// <summary>Belongs to nobody, so one without its owner counts as empty.</summary>
-    public static object Blank => new BuiltInLinksDocument(
-        Id: "", UserId: "", DocType: "", OwnerId: "", new Dictionary<string, StoredDocument<StoredBuiltInLink>?>());
-
-    public static BuiltInLinksDocument From(BuiltInLinks links, IReadOnlyDictionary<string, StoredDocument<StoredBuiltInLink>?>? before) => new(
-        CosmosBuiltInLinkStore.DocumentId, Publication.Partition, LinksDocType, links.OwnerId, StoredBuiltInLink.From(links, before));
-
-    public BuiltInLinks ToLinks() => new(OwnerId, StoredBuiltInLink.Read(Links));
 }

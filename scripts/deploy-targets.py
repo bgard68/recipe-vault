@@ -2,8 +2,8 @@
 both or neither. The single home of the "deploy only what changed" rule:
 
   * Docs (any *.md, anywhere) deploy nothing.
-  * The API deploys only for what ships in it: server/**, except the tests (server/tests/**),
-    or a change to its own deploy workflow (.github/workflows/deploy-api.yml).
+  * The API deploys only for what ships in it: server/**, except the tests (server/tests/**)
+    and the tools run on a PC (server/tools/**), or a change to its own deploy workflow (.github/workflows/deploy-api.yml).
   * The web app deploys only for what ships in the built SPA: src/**, public/**, the HTML
     pages at the root, the npm manifests, the Vite and TypeScript config and staticwebapp.config.json,
     or a change to its own deploy workflow (.github/workflows/deploy-web.yml).
@@ -38,6 +38,7 @@ WEB_FILES = frozenset(
     }
 )
 WEB_DIRS = ("src/", "public/")
+NOT_IN_THE_API = ("server/tests/", "server/tools/")
 
 
 def is_doc(path):
@@ -49,7 +50,7 @@ def deploys_api(path):
         return True
     if is_doc(path):
         return False
-    return path.startswith("server/") and not path.startswith("server/tests/")
+    return path.startswith("server/") and not path.startswith(NOT_IN_THE_API)
 
 
 def deploys_web(path):

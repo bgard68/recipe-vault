@@ -2,10 +2,15 @@
 
 [Back to the main README](../README.md)
 
-RecipeVault stores its data in **Azure Cosmos DB for NoSQL**. Locally, with no Cosmos DB endpoint
-set, the API uses a JSON file instead. Both stores sit behind the same repository interface and
-pass the same contract tests. For why Cosmos DB was chosen, see
+The live app stores its data in **Azure Cosmos DB for NoSQL**. The API can also use **PostgreSQL**, which the app is
+to move to, hosted on Neon: that is built and tested, but **not live**. Locally, with neither set, the API uses a
+JSON file instead. All three stores sit behind the same repository interface and were written to the same contract tests; the
+Cosmos DB ones are [set aside](TESTING.md) for now. The setting `Database:Provider` chooses
+([how](setup.md#choose-the-database)). For why Cosmos DB was chosen, see
 [ARCHITECTURE.md](ARCHITECTURE.md#why-this-stack).
+
+This page describes the documents as Cosmos DB holds them. [PostgreSQL](#postgresql) holds the same documents, and
+that section says what is different there.
 
 ## At a glance
 
@@ -477,6 +482,92 @@ did before. A path being removed stops being used at once, and a query on it doe
 *From [Microsoft's documentation](https://learn.microsoft.com/en-us/azure/cosmos-db/index-policy)
 (checked 21 December 2026), not tested here.*
 
+## PostgreSQL
+
+*Not live: the live app uses Cosmos DB. The code is in `server/src/RecipeVault.Infrastructure/Postgres`, and its tests run
+on a real PostgreSQL 18, not on Neon.*
+
+### One table
+
+`Sql/schema.sql` makes one table, `recipevault.documents`. Each row is one of the documents above, under the same id:
+
+| Column | Holds |
+| --- | --- |
+| `partition`, `id` | What `/userId` and `id` are in Cosmos DB; together the primary key |
+| `doc_type` | The kind of document |
+| `body` | The document's JSON as text, exactly as the app wrote it. Not `jsonb`, which refuses `\u0000` and loses the order of names |
+| `data` | The bytes of a picture, which are then not in `body` |
+| `sort_key` | What a list is sorted by: a recipe's `updatedAt` |
+| `version` | The ETag, a new one at every write |
+| `updated_at`, `expires_at` | When it was written, and when it ends, if it does |
+
+Ids and dates are compared byte by byte (collation `"C"`). Every statement is a constant that names the partition, and values
+are only ever parameters (`DocumentSql.cs`).
+
+**The app's role.** `Sql/app-role.sql` makes `recipevault_app`, which may read, add, change and delete rows of that one
+table. It can create, change or drop no table. Like every role it can change its own password, and where the set-up user is no
+superuser, as on Neon, it can still store large objects, which reach no recipe. The user that runs the two scripts is another
+one, whose password never goes on the server.
+
+### Transactions and locks
+
+- What has to change together is one transaction, all or nothing (`READ COMMITTED`, `PostgresDatabase.cs`).
+- **Lock order:** the recipe, a deleted recipe's header, its body, pictures; several documents of one kind in the order
+  of their ids (`DocumentWriter.cs`). Keep to it in new code, or two requests can block each other.
+- A deadlock is tried again, at most four attempts in all. When the connection is lost, a read is tried once more, and a write
+  only if its commit had not been sent. After a commit whose answer was lost, nothing is sent again: the web app's own
+  retry is safe, as with Cosmos DB.
+- One call gets its answer within 20 seconds (`PostgresCallLimit.cs`).
+- Connections: at most 10, closed after about a minute without use, so that the database can go to sleep
+  (`PostgresConnections.cs`).
+
+### What is different from Cosmos DB
+
+- **Expiry.** An expired row is not read from that moment on. It is deleted in lots on the first use after a start and of
+  each UTC day (`PostgresDailyPurge.cs`).
+- **Paging** goes on after the last recipe seen, by `updatedAt` and id. So a recipe added or deleted meanwhile makes
+  no other one appear twice or not at all.
+- **A deleted recipe is never too large to keep,** because there is no 2 MB limit on a batch. The limits on one recipe and one
+  import are the same as with Cosmos DB.
+- **The 50 public recipes** are an exact limit: first publications take turns (`PostgresPublicationLimit.cs`).
+- **Deletes are not slowed down,** because users do not share request units.
+
+### Limits for Neon's free plan
+
+As read on neon.com on 2027-01-01, the plan allows 100 compute-hours and 5 GB of traffic a month, and 1 GB of storage. At the compute
+or traffic limit the database stops until the next month; nothing is billed. So on PostgreSQL the app
+limits itself. Settings in the section `DatabaseUsage`:
+
+| Setting | Default | What happens |
+| --- | --- | --- |
+| `CallerReadMegabytes` | 30 | Once one user, or one address that opens shared links, caused this much to be read in a UTC day, that caller's reads are refused with a 429. What is running at that moment can pass it, but stays below the next one |
+| `CallerSaveMegabytes` | 55 | From here on that user's saves are refused too, with a 429, because each reads the recipe that it changes. It must be at least 22 above `CallerReadMegabytes` and at least 22 below `RefusePhotosMegabytes`, or the API does not start: the largest request there is, a whole account, has to fit in between |
+| `SharedMegabytes` | 40 | Once all visitors together caused this much to be read in a UTC day by opening shared links, shared links are refused with a 429. It is a part of its own, which does not count for the next two. It must be at least 2 above `CallerReadMegabytes` and not above `DailyReadMegabytes`, or the API does not start |
+| `RefusePhotosMegabytes` | 80 | Once this much was read from the database in a UTC day, shared links not counted, users' own pictures are refused with a 503 |
+| `RefuseListsMegabytes` | 100 | The same for recipe lists, and `/api/health` says `"limited"` |
+| `DailyReadMegabytes` | 120 | Everything together, shared links too: from here on shared links are refused with a 429, also when their own part is not used up. 31 such days must fit in `MonthlyReadMegabytes` (5,000), and so must 31 days of `RefuseListsMegabytes` and `SharedMegabytes` together, or the API does not start |
+| `StorageMegabytes`, `StorageWarnPercent` | 1,000, 60 | The log warns when the storage is this full, checked at most once a day |
+| `PublicRecipesHours` | 12 | How long the public recipes stay in memory when nobody changes them |
+| `UnknownLinksHours` | 24 | How often, at most, links that nobody made can cause a read |
+
+- Deleting recipes, **Delete My Data** and turning off shared links or publications are never refused for this. What they read counts all the
+  same. Removing a photo is refused like a save, because it reads the whole recipe. `Retry-After` counts to midnight UTC.
+- The count is in memory, so a restart sets it back to zero. Nothing counts the compute-hours: look at them in Neon's console.
+- **Nothing asks a healthy database on a timer,** because each question keeps it awake. A request that fails sets off
+  the check instead ([health](ARCHITECTURE.md#api)).
+- **Known risk.** Two or more accounts together can still use up the photos and lists for everybody, and anyone may sign up for several. One account
+  can too, once a day: when it is at its save limit and then deletes very many recipes, that can end the photos, and sometimes the lists, for everybody,
+  because deletes are never refused. Visitors who open shared links can use up
+  only their own part. [How the limits work together](ARCHITECTURE.md#daily-limits-for-reading-postgresql).
+
+### Backups
+
+Neon's free plan keeps 6 hours of history. So the app makes backups of its own: at most one a day, after the first use
+and only when something changed, encrypted with a public key before it is written. Without `Backup__PublicKey` it makes none. They are on
+the API's own disk, which is not a second place. How to set them up, check and restore one:
+[RESTORE.md](RESTORE.md#restore-the-postgresql-database-from-the-apps-own-backup).
+**What users deleted since the backup comes back with it** and has to be deleted again by hand.
+
 ## Limits
 
 | Limit | Value | Response | Where |
@@ -492,7 +583,7 @@ did before. A path being removed stops being used at once, and a query on it doe
 | Side of a picture | 960 pixels | 400 | `JpegPhoto.cs` |
 | Own pictures per user | 100; replacing one is always allowed | 422 | `RecipePhotoService.cs` |
 | Deleted recipes kept per user | 100, and 20,000,000 bytes (20 MB) together with their pictures, for 30 days | none: the oldest are removed after a delete | `DeletedRecipeService.cs` |
-| One deleted recipe | 2,000,000 bytes serialised with its picture, under Cosmos DB's 2 MB batch limit | 422 with `?undo=true`, and nothing is deleted; without it the recipe is deleted for good | `CosmosDeletedRecipeStore.cs` |
+| One deleted recipe (Cosmos DB only) | 2,000,000 bytes serialised with its picture, under Cosmos DB's 2 MB batch limit | 422 with `?undo=true`, and nothing is deleted; without it the recipe is deleted for good | `CosmosDeletedRecipeStore.cs` |
 | Recipe lists running at once, per user | 4 (`RateLimiting:UserConcurrentLists`) | 429 | `RateLimitingSetup.cs` |
 | Recipe updates, and meal plan and shopping list saves, running at once, per user | 16 in all (`RateLimiting:UserConcurrentUpdates`) | 429 | `RateLimitingSetup.cs` |
 | Bytes sent per UTC day | per user, per address, for shared links and public recipes in total, and for the whole app ([the budgets](ARCHITECTURE.md#daily-byte-budgets)) | 429, `Retry-After` until midnight UTC | `DailyByteBudget.cs` |
@@ -510,8 +601,8 @@ did before. A path being removed stops being used at once, and a query on it doe
 The per-user caps (recipes and pictures) are checked by counting and then writing, without a transaction, so two writes
 racing at a cap can both pass. It bounds storage; it is not an exact quota. The size limit is soft
 too, and small recipes can take an account to about twice its value
-([why](ARCHITECTURE.md#concurrency-and-race-conditions)). The limits of public recipes are soft in the same way, and an
-update that makes nothing larger is not refused, also over a limit.
+([why](ARCHITECTURE.md#concurrency-and-race-conditions)). The limits of public recipes are soft in the same way, except
+the 50 in all on PostgreSQL, and an update that makes nothing larger is not refused, also over a limit.
 
 The web app has copies of the recipe, meal plan, shopping list and import limits. Tests compare them
 with the C# source (`test/apiLimits.test.mjs`, `test/parsePastedRecipe.test.mjs`,
@@ -655,8 +746,9 @@ Later push:
 ## Throttling and failures
 
 The SDK retries a throttled request (429) once, waiting at most 5 seconds, then the API returns
-429 with `Retry-After`. Timeouts and outages return 503; the API gives up on one call to the database
-after 20 seconds (`CosmosCallLimit.cs`). The web app retries those with capped, jittered backoff.
+429 with `Retry-After`. PostgreSQL with no connection left, or a lock not got in time, is the same 429
+(`PostgresFailures.cs`). Timeouts and outages return 503; the API gives up on one call to the database
+after 20 seconds (`CosmosCallLimit.cs`, `PostgresCallLimit.cs`). The web app retries those with capped, jittered backoff.
 See [ARCHITECTURE.md](ARCHITECTURE.md#failures-and-retries).
 
 ## Seed data
@@ -668,8 +760,8 @@ from the app. The web app's copy in `src/data/seedRecipes.ts` must match; a test
 
 ## Local JSON file store
 
-Used when `Cosmos:Endpoint` is blank (local development and the end-to-end tests). Never on
-Azure: on App Service (`WEBSITE_SITE_NAME` set) a blank `Cosmos:Endpoint` stops the API at
+Used when `Database:Provider` is `LocalFile`, or is missing while `Cosmos:Endpoint` is blank (local
+development and the end-to-end tests). Never on Azure: on App Service (`WEBSITE_SITE_NAME` set) either one stops the API at
 start-up with a message naming the setting.
 
 | File | Holds |
@@ -694,6 +786,8 @@ start-up with a message naming the setting.
 
 - **A recipe deleted by mistake:** its owner restores it from **Recently deleted** in the app, for 30 days
   ([deleted recipes](ARCHITECTURE.md#deleted-recipes)). Only after that is a backup needed.
+- **On PostgreSQL,** the app's [own backups](#backups) take the place of the next two: there is no point-in-time
+  restore in Azure and no delete lock.
 - **Restore to a point in time:** continuous backup restores the account to any moment in the
   last 7 days, into a new account. See Microsoft's docs for
   [Cosmos DB point-in-time restore](https://learn.microsoft.com/azure/cosmos-db/restore-account-continuous-backup).

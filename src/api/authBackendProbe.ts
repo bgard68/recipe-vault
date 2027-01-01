@@ -20,7 +20,7 @@ export async function probeBackendStorage(timeoutMs?: number): Promise<BackendPr
     if (!ct.includes('application/json')) {
       return { apiAvailable: false, storage: 'browser-local' };
     }
-    const data = (await res.json()) as { storage: 'cosmos' | 'local-file' };
+    const data = (await res.json()) as { storage: Exclude<StorageMode, 'browser-local'> };
     return { apiAvailable: true, storage: data.storage };
   } catch (err) {
     // fetch throws TypeError when the API is unreachable (offline, CORS, not deployed) and

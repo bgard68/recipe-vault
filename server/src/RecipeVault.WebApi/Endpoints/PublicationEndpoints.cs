@@ -72,7 +72,7 @@ internal static class PublicationEndpoints
             .RequireAuthorization(AuthorizationSetup.PublishingOwnerPolicy)
             .RequireJsonBody()
             .RequireRateLimiting(RateLimitingSetup.PhotoPolicy);
-        app.MapDelete(Route, RemoveAsync).RequireAuthorization(AuthorizationSetup.PublishingOwnerPolicy);
+        app.MapDelete(Route, RemoveAsync).WithMetadata(new NeverRefused()).RequireAuthorization(AuthorizationSetup.PublishingOwnerPolicy);
         return app.MapBuiltInLinkEndpoints();
     }
 

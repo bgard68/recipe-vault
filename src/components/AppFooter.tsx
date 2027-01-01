@@ -3,6 +3,7 @@ import { LegalLinks } from './LegalLinks';
 
 const WHERE_SAVED: Record<StorageMode, string> = {
   cosmos: 'Recipes are saved to your account',
+  postgres: 'Recipes are saved to your account',
   'local-file': 'Recipes are saved on the computer that runs the recipe service',
   'browser-local': 'Recipes are saved only in this browser',
 };

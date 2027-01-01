@@ -37,6 +37,11 @@ class DeployTargets(unittest.TestCase):
     def test_api_tests_deploy_nothing(self):
         self.assertEqual(targets("server/tests/RecipeVault.UnitTests/RecipeTests.cs"), (False, False))
 
+    def test_the_tools_run_on_a_pc_deploy_nothing(self):
+        self.assertEqual(targets("server/tools/RecipeVault.DataCopy/Program.cs"), (False, False))
+        self.assertEqual(targets("server/toolset.props"), (True, False))
+        self.assertEqual(targets("server/tools/a.cs", "server/src/a.cs"), (True, False))
+
     def test_web_source_deploys_only_the_web_app(self):
         for path in (
             "src/App.tsx",

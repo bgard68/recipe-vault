@@ -20,6 +20,12 @@
         On an account that already exists the switch from periodic backup is ONE-WAY.
       * Turns off session affinity on the API web app, new or existing. App Service has it
         on by default, and it adds two cookies that the API does not need.
+      * Keeps the database that the API uses (Database__Provider and Postgres__ConnectionString),
+        and stops when it is not clear. A new API uses Cosmos DB. Change it in the portal.
+      * Keeps the name of the Cosmos DB container that the API uses (Cosmos__ContainerId); Recipes
+        when it has none. It creates no container of another name and deletes none.
+      * Keeps the public key that the API encrypts its own backups of PostgreSQL to
+        (Backup__PublicKey). Set it in the portal (docs/RESTORE.md); without one it makes none.
       * Keeps the account that may make recipes public (Publishing__OwnerUserId), or finds and
         sets it with -SetPublishingOwner.
       * Creates the repository's `production` environment, limited to the main branch, if there
@@ -27,8 +33,10 @@
       * Sets the repository variables the deploy workflows read, and the `production`
         environment's secrets.
 
-    SECRETS: one real secret exists, the Static Web Apps deployment token. It goes from az
-    straight into `gh secret set` and is never written to disk or printed. The deploy
+    SECRETS: two real secrets exist. The Static Web Apps deployment token goes from az straight
+    into `gh secret set` and is never written to disk or printed. The PostgreSQL connection string,
+    when the API has one, is read from the API's settings and sent back in the deployment through an
+    environment variable, cleared right after; it is never printed or an argument. The deploy
     identity uses OIDC, so Azure has no password or key for it at all. The client, tenant
     and subscription ids are identifiers, stored as environment secrets only because the
     workflows read them from there.
@@ -273,6 +281,19 @@ if ($owner.UserId -cne $live.PublishingOwner) {
 } elseif ($owner.UserId) {
     Write-Ok 'the account that may make recipes public stays as it is'
 }
+$env:RV_DATABASE_PROVIDER = $live.DatabaseProvider
+Write-Ok "the API's database is $($live.DatabaseProvider)"
+$env:RV_COSMOS_CONTAINER_ID = $live.CosmosContainer
+if ($live.CosmosContainer -cne $NothingLive.CosmosContainer) {
+    Write-Ok "the API's Cosmos DB container stays $($live.CosmosContainer) (Cosmos__ContainerId)"
+}
+# Not a secret. Set every run, even to empty, so that none left in this shell is sent.
+$env:RV_BACKUP_PUBLIC_KEY = $live.BackupPublicKey
+if ($live.BackupPublicKey) {
+    Write-Ok 'the public key for the backups stays as it is'
+} elseif ($live.DatabaseProvider -eq 'Postgres') {
+    Write-Info 'the API makes NO backups of its database: Backup__PublicKey is not set on the API web app (docs/RESTORE.md)'
+}
 $deployArgs = @(
     'deployment', 'group', 'create',
     '--resource-group', $ResourceGroup,
@@ -281,6 +302,7 @@ $deployArgs = @(
 )
 try {
     $env:RV_PUBLISHING_OWNER_USER_ID = $owner.UserId
+    $env:RV_POSTGRES_CONNECTION_STRING = $live.PostgresConnection
     if (-not $deploy) {
         Hide-Text (Invoke-Native az @deployArgs --what-if) $hidden | Write-Host
         Write-Step 'Stopping here: -WhatIf (the Azure what-if above shows what the deployment would change)'
@@ -292,6 +314,7 @@ try {
     throw (Hide-Text $_.Exception.Message $hidden)
 } finally {
     $env:RV_PUBLISHING_OWNER_USER_ID = $null
+    $env:RV_POSTGRES_CONNECTION_STRING = $null
 }
 $outputs = $deployed | ConvertFrom-Json
 $webAppName = $outputs.webAppName.value
