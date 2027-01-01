@@ -45,7 +45,7 @@ public sealed class HealthHeadTests
                 ["LocalStore:FilePath"] = unused,
             }));
         });
-        factory.UseKestrel(0);
+        factory.UseKestrelOnFreePort();
         factory.StartServer();
 
         var get = await ExchangeAsync(factory.ClientOptions.BaseAddress.Port, "GET", encoding);

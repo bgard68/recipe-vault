@@ -2,7 +2,7 @@
 
 [Back to the main README](../README.md)
 
-**6,718 tests** in fifteen suites, and three more suites that are set aside (below). CI runs ten of the fifteen on
+**6,728 tests** in fifteen suites, and three more suites that are set aside (below). CI runs ten of the fifteen on
 every change to code, tests or its own workflow. It runs the four PostgreSQL suites too, unless only the web app's files
 changed. A workflow of its own runs the setup scripts' suite when one of those scripts changes.
 Tests are the specification: a failing test means the code is wrong until shown otherwise, and
@@ -37,12 +37,12 @@ no test is weakened, skipped or moved out of a blocking check without the owner'
 | --- | --- | --- | --- | --- |
 | `server/tests/RecipeVault.UnitTests` | xUnit | 1,409 | nothing | Domain rules, the service layer, sharing, the local file store, keeping what a newer version stored, idempotency, failure mapping, architecture rules, the Cosmos DB indexing policy covering every query |
 | `server/tests/RecipeVault.ApiTests` | xUnit, ASP.NET Core test host | 1,250 | nothing | Every endpoint over HTTP: auth, Entra tokens, unreadable tokens, conditional requests, idempotency keys, the meal plan and shopping list, shared links, blocking one of them, choosing what to delete, limits, request bodies, rate limiting, the daily traffic limit, errors, CORS, the start-up store check |
-| `server/tests/RecipeVault.PostgresTests` | xUnit | 645 | PostgreSQL 18 (Docker) | The PostgreSQL stores and the app's own backups against a real server |
-| `server/tests/RecipeVault.PostgresApiTests` | xUnit, ASP.NET Core test host | 267 | PostgreSQL 18 (Docker) | The whole API over HTTP on a real PostgreSQL |
+| `server/tests/RecipeVault.PostgresTests` | xUnit | 653 | PostgreSQL 18 (Docker) | The PostgreSQL stores and the app's own backups against a real server |
+| `server/tests/RecipeVault.PostgresApiTests` | xUnit, ASP.NET Core test host | 268 | PostgreSQL 18 (Docker) | The whole API over HTTP on a real PostgreSQL |
 | `server/tests/RecipeVault.DataCopyTests` | xUnit | 91 | PostgreSQL 18 (Docker) | The tool that copies the data from Cosmos DB to PostgreSQL and back, with a stand-in for Cosmos DB |
 | `server/tools/RecipeVault.Restore/Tests` | xUnit | 46 | nothing | The command line of the tool that opens the app's backups, and its clean-up of old copies on your PC |
 | `server/tests/RecipeVault.CosmosTests` | xUnit | set aside | Cosmos DB emulator (Docker) | The Cosmos DB store against the real emulator: contract, versions, keeping what a newer version stored, limits, idempotency, sample seeding, the cap's count charge, paging, deleting all of a user's data, the meal plan and shopping list, shared links |
-| `test/*.test.mjs` | Node test runner | 2,613 | nothing | Web app: API client, sign-in, staying signed in after a reload, the Back button, retries, timeouts, idempotency keys, import, conflicts, holidays, dragging ingredients, the meal plan, the shopping list, sharing, scaling amounts, hooks, components, accessibility, architecture rules |
+| `test/*.test.mjs` | Node test runner | 2,614 | nothing | Web app: API client, sign-in, staying signed in after a reload, the Back button, retries, timeouts, idempotency keys, import, conflicts, holidays, dragging ingredients, the meal plan, the shopping list, sharing, scaling amounts, hooks, components, accessibility, architecture rules |
 | `e2e/*.spec.ts` | Playwright (Chromium) | 64 | nothing (starts its own API and sites) | The real UI against the real API, end to end, the browser's Back button, and dragging with a mouse and a finger |
 | `scripts/test_deploy_targets.py` | Python unittest | 13 | Python | Which part of the app a push deploys (`scripts/deploy-targets.py`) |
 | `scripts/test_deploy_guard.py` | Python unittest | 16 | Python, git | That a deploy never replaces newer code that already succeeded (`scripts/deploy-guard.py`) |

@@ -161,10 +161,15 @@ internal sealed class TestDatabase : IAsyncDisposable
     /// Until this is disposed nobody can write or lock a row, and everybody can read. So requests that are
     /// sent meanwhile are all under way, past their first reads, when it ends.
     /// </summary>
-    public async Task<IAsyncDisposable> HoldWritesAsync()
+    public Task<IAsyncDisposable> HoldWritesAsync() => HoldAsync("EXCLUSIVE");
+
+    /// <summary>Until this is disposed nobody can read or write, so a request waits at the first thing that it asks.</summary>
+    public Task<IAsyncDisposable> HoldReadsAndWritesAsync() => HoldAsync("ACCESS EXCLUSIVE");
+
+    private async Task<IAsyncDisposable> HoldAsync(string mode)
     {
         var connection = await _admin.OpenConnectionAsync();
-        await using var command = new NpgsqlCommand("BEGIN; LOCK TABLE recipevault.documents IN EXCLUSIVE MODE", connection);
+        await using var command = new NpgsqlCommand($"BEGIN; LOCK TABLE recipevault.documents IN {mode} MODE", connection);
         await command.ExecuteNonQueryAsync();
         return new Hold(connection);
     }
