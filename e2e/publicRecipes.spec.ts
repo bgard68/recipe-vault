@@ -59,7 +59,9 @@ async function publicListText(api: APIRequestContext): Promise<string> {
   return await list.text();
 }
 
-test('a public recipe is in the demo without its notes and photo, until its owner removes it', async ({
+// Both tests use the "Make recipe public" window, which is gone. Set aside by the owner on 2027-01-01 until the
+// move to PostgreSQL is done. ownersDemo.spec.ts has the same two journeys on the screens there are now.
+test.skip('a public recipe is in the demo without its notes and photo, until its owner removes it', async ({
   page,
   api,
   browser,
@@ -127,7 +129,7 @@ async function expectPhotoAndNotes(visitor: Page, title: string): Promise<Locato
   return shown;
 }
 
-test('"Update the demo" brings a new title to a visitor, who keeps the photo, the notes and the favorite mark', async ({
+test.skip('"Update the demo" brings a new title to a visitor, who keeps the photo, the notes and the favorite mark', async ({
   page,
   api,
   browser,

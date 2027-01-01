@@ -6,26 +6,49 @@ namespace RecipeVault.Application.Publishing;
 /// <summary>Everything that is public at one moment, and the answer that lists it, written once.</summary>
 public sealed class PublicRecipeSnapshot
 {
-    public PublicRecipeSnapshot(IEnumerable<Publication> publications)
+    private readonly IReadOnlyDictionary<string, BuiltInLink> _links;
+
+    /// <param name="publications">What one owner made public.</param>
+    /// <param name="links">That owner's links to the app's recipes; null when there are none.</param>
+    public PublicRecipeSnapshot(IEnumerable<Publication> publications, BuiltInLinks? links = null)
     {
+        _links = links?.Links ?? BuiltInLinkDocument.None;
+        var off = _links.Where(l => l.Value.Hidden).ToList();
+        var recipesOff = off.Select(l => l.Value.RecipeId).ToHashSet(StringComparer.Ordinal);
         Publications = publications
+            .Where(p => p.ForNewAccounts || !recipesOff.Contains(p.RecipeId))
+            .Select(p => recipesOff.Contains(p.RecipeId) ? p with { InDemo = false } : p)
             .OrderBy(p => p.PublishedAt, StringComparer.Ordinal)
             .ThenBy(p => p.PublicId, StringComparer.Ordinal)
             .ToList();
-        Json = PublicRecipeJson.Serialize(new { recipes = Publications.Select(PublicRecipe.From).ToList() });
+        Json = PublicRecipeJson.Serialize(new
+        {
+            recipes = Publications.Select(p => PublicRecipe.From(p, BuiltInIdOf(p))).ToList(),
+            hidden = off.Count == 0 ? null : off.Select(l => l.Key).Order(StringComparer.Ordinal).ToList(),
+        });
         Tag = Convert.ToHexStringLower(SHA256.HashData(Json.Span))[..32];
     }
 
     public static PublicRecipeSnapshot Empty { get; } = new([]);
 
-    /// <summary>Oldest first. Holds the owner's id, so only <see cref="Json"/> may leave the API.</summary>
+    /// <summary>
+    /// Oldest first. One that the owner turned off is not in the demo here, whatever is stored with it, and
+    /// not in this list at all unless new accounts get it. Holds the owner's id, so only <see cref="Json"/>
+    /// may leave the API.
+    /// </summary>
     public IReadOnlyList<Publication> Publications { get; }
 
-    /// <summary><c>{ "recipes": [...] }</c>, each a <see cref="PublicRecipe"/>.</summary>
+    /// <summary>
+    /// <c>{ "recipes": [...], "hidden": [...] }</c>: each a <see cref="PublicRecipe"/>, and the ids of the
+    /// app's recipes that are turned off, left out when there are none.
+    /// </summary>
     public ReadOnlyMemory<byte> Json { get; }
 
     /// <summary>Changes whenever <see cref="Json"/> does.</summary>
     public string Tag { get; }
+
+    /// <summary>The app's recipe that a publication stands for, also while that is turned off; null for an ordinary one.</summary>
+    internal string? BuiltInIdOf(Publication publication) => _links.BuiltInIdOf(publication.RecipeId);
 }
 
 /// <summary>
@@ -38,7 +61,8 @@ public sealed class PublicRecipeSnapshot
 /// changed may have read the old state, so its result is not kept and no later request joins it.
 /// </para>
 /// </summary>
-public sealed class PublicRecipeCache(IPublicationStore store, PublishingOwner owner, TimeProvider clock)
+public sealed class PublicRecipeCache(
+    IPublicationStore store, PublishingOwner owner, TimeProvider clock, IBuiltInLinkStore links)
 {
     public static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(10);
 
@@ -91,8 +115,8 @@ public sealed class PublicRecipeCache(IPublicationStore store, PublishingOwner o
     }
 
     /// <summary>
-    /// Runs a change of what is public and then drops the snapshot. Also when the change failed or was
-    /// cancelled: the store may have made it all the same.
+    /// Runs a change of what is public, or of the links, and then drops the snapshot. Also when the change
+    /// failed or was cancelled: the store may have made it all the same.
     /// </summary>
     internal async Task<T> ChangeAsync<T>(Func<Task<T>> change)
     {
@@ -135,8 +159,14 @@ public sealed class PublicRecipeCache(IPublicationStore store, PublishingOwner o
         try
         {
             var startedAt = clock.GetUtcNow();
+
+            // The links first: turning a recipe on saves the publication and then clears "hidden", so this
+            // order can only miss it for a moment. Without the links a hidden recipe would show, so a load
+            // that cannot read them fails as a whole.
+            var linked = (await links.GetAsync(CancellationToken.None))?.Value;
             var stored = await store.ListAsync(CancellationToken.None);
-            var snapshot = new PublicRecipeSnapshot(stored.Select(s => s.Publication).Where(p => p.OwnerId == ownerId));
+            var snapshot = new PublicRecipeSnapshot(
+                stored.Select(s => s.Publication).Where(p => p.OwnerId == ownerId), linked?.OwnerId == ownerId ? linked : null);
             lock (_gate)
             {
                 if (number == _last)

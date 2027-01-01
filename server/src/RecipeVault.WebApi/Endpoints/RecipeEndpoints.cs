@@ -1,4 +1,5 @@
 using System.Text.Json;
+using RecipeVault.Application.DeletedRecipes;
 using RecipeVault.Application.Idempotency;
 using RecipeVault.Application.Publishing;
 using RecipeVault.Application.Recipes;
@@ -27,6 +28,9 @@ internal static class RecipeEndpoints
 
     /// <summary>Largest body accepted for a samples restore: it only carries the mode.</summary>
     public const int MaxRestoreBodyBytes = 1024;
+
+    /// <summary>The one value of <c>?undo=</c> that asks for a delete that can be undone.</summary>
+    private const string UndoValue = "true";
 
     public const string SignInToViewMessage = "Please sign in to view your recipes.";
     public const string ExpectedArrayMessage = "Expected an array of recipes.";
@@ -134,8 +138,13 @@ internal static class RecipeEndpoints
         return ToResult(context, result, StatusCodes.Status200OK);
     }
 
-    /// <summary>As <see cref="UpdateAsync"/>: <c>If-Match: "tag"</c> makes it one conditional delete. Its sharing, its picture and its public copy go too.</summary>
-    private static async Task<IResult> DeleteAsync(string id, HttpContext context, PublishedRecipeRemovalService recipes, CancellationToken cancellationToken)
+    /// <summary>
+    /// As <see cref="UpdateAsync"/>: <c>If-Match: "tag"</c> makes it one conditional delete. Its sharing and its
+    /// public copy go too; the recipe and its picture are kept for a while (<see cref="DeletedRecipeEndpoints"/>).
+    /// <c>?undo=true</c> deletes only if it is kept (409 otherwise), and the answer then has its
+    /// <c>deletedId</c>. Without it the answer is what it was before recipes were kept.
+    /// </summary>
+    private static async Task<IResult> DeleteAsync(string id, HttpContext context, DeletedRecipeService recipes, CancellationToken cancellationToken)
     {
         var user = ClientUser.SignedIn(context.User);
         var ifMatch = EntityTag.ParseIfMatch(context.Request.Headers.IfMatch);
@@ -144,22 +153,20 @@ internal static class RecipeEndpoints
             return ApiResults.Error(StatusCodes.Status400BadRequest, EntityTag.MalformedIfMatchMessage);
         }
 
-        if (ifMatch.Kind != IfMatchKind.Tag)
-        {
-            var deleted = await recipes.DeleteAsync(user.UserId, id, cancellationToken);
-            return deleted ? Deleted(id) : ApiResults.RecipeNotFound();
-        }
-
-        var result = await recipes.DeleteIfMatchAsync(user.UserId, id, ifMatch.Tag!, cancellationToken);
+        // Exactly one "true"; anything else is as if it were left out.
+        var undo = context.Request.Query["undo"] is [UndoValue];
+        var version = ifMatch.Kind == IfMatchKind.Tag ? ifMatch.Tag : null;
+        var result = await recipes.DeleteAsync(user.UserId, id, version, mustBeKept: undo, cancellationToken);
         return result.Status switch
         {
-            RecipeResultStatus.Ok => Deleted(id),
+            RecipeResultStatus.Ok when undo => Results.Json(new { deleted = true, id, deletedId = result.Value!.DeletedId }),
+            RecipeResultStatus.Ok => Results.Json(new { deleted = true, id }),
             RecipeResultStatus.PreconditionFailed => PreconditionFailed(context, result.Version!, result.Error!),
+            RecipeResultStatus.Conflict => ApiResults.Error(StatusCodes.Status409Conflict, result.Error!),
+            RecipeResultStatus.LimitReached => ApiResults.Error(StatusCodes.Status422UnprocessableEntity, result.Error!),
             _ => ApiResults.RecipeNotFound(),
         };
     }
-
-    private static IResult Deleted(string id) => Results.Json(new { deleted = true, id });
 
     /// <summary>As <see cref="CreateAsync"/>: a valid <c>Idempotency-Key</c> makes a repeat replay the first import.</summary>
     private static async Task<IResult> ImportAsync(

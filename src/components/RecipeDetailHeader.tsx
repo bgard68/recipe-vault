@@ -1,9 +1,13 @@
 import { Copy, Globe, Heart, Pencil, Printer, Send, Share2, X } from 'lucide-react';
 import { useRef } from 'react';
+import type { DemoSwitchAction } from '../hooks/useRecipeInDemo';
 import type { Recipe } from '../types/recipe';
 import { MoreActionsMenu, type MenuAction } from './MoreActionsMenu';
 
 const DOUBLE_CLICK_MS = 1000;
+
+/** `key`: for an action whose label changes, so that its button stays and keeps the focus. */
+type HeaderAction = MenuAction & { key?: string };
 
 interface RecipeDetailHeaderProps {
   recipe: Recipe;
@@ -18,7 +22,7 @@ interface RecipeDetailHeaderProps {
   /** Left out where the device has no share menu: Send is then not offered. */
   onSend?: () => void;
   /** Only for the site's owner. */
-  onMakePublic?: (recipe: Recipe) => void;
+  demo?: DemoSwitchAction;
 }
 
 /**
@@ -34,8 +38,8 @@ export function RecipeDetailHeader({
   onToggleFavorite,
   onShare,
   onSend,
-  onMakePublic,
-}: RecipeDetailHeaderProps) {
+  demo,
+}:RecipeDetailHeaderProps) {
   const lastDuplicate = useRef(-Infinity);
   // The window stays as it was, so a double click would go unnoticed and save two copies.
   const duplicateOnce = () => {
@@ -45,11 +49,18 @@ export function RecipeDetailHeader({
     onDuplicate(recipe);
   };
 
+  const demoAction = demo && {
+    key: 'demo',
+    label: demo.inDemo ? 'Take out of the demo' : 'Put in the demo',
+    icon: Globe,
+    onSelect: demo.onPress,
+    disabled: demo.disabled,
+  };
   // Print is between Duplicate and Edit: beside Edit, Duplicate was pressed by mistake.
-  const actions: MenuAction[] = [
+  const actions: HeaderAction[] = [
     ...(onShare ? [{ label: 'Share recipe', icon: Share2, onSelect: () => onShare(recipe) }] : []),
     ...(onSend ? [{ label: 'Send recipe', icon: Send, onSelect: onSend }] : []),
-    ...(onMakePublic ? [{ label: 'Make public', icon: Globe, onSelect: () => onMakePublic(recipe) }] : []),
+    ...(demoAction ? [demoAction] : []),
     { label: 'Duplicate recipe', icon: Copy, onSelect: duplicateOnce },
     { label: 'Print recipe', icon: Printer, onSelect: () => window.print() },
     { label: 'Edit recipe', icon: Pencil, onSelect: () => onEdit(recipe), disabled: editDisabled },
@@ -74,9 +85,9 @@ export function RecipeDetailHeader({
         >
           <Heart size={18} fill={recipe.favorite ? 'currentColor' : 'none'} />
         </button>
-        {actions.map(({ label, icon: Icon, onSelect, disabled }) => (
+        {actions.map(({ key, label, icon: Icon, onSelect, disabled }) => (
           <button
-            key={label}
+            key={key ?? label}
             type="button"
             className="icon-btn wide-only"
             onKeyDown={(e) => {

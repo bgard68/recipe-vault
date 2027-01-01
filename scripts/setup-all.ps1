@@ -11,16 +11,16 @@
                                tenant, and the VITE_ENTRA_* values into the git-ignored .env.
       3. provision-azure.ps1   deploys infra/main.bicep and sets GitHub variables and secrets.
       4. setup-entra.ps1       again, adding the Static Web App's address as a redirect URI.
+      5. With -Deploy only: starts the CI workflow on main, which deploys the API and the web app.
 
     Before you run it:
       * az login, to the tenant that holds your Azure subscription.
-      * gh auth login, with access to this repository.
-      * The repository has a 'production' environment, limited to the main branch.
+      * gh auth login, with admin access to this repository.
       * Install-Module Microsoft.Graph.Authentication -Scope CurrentUser
 
     Steps 2 and 4 open a browser to sign in to the new tenant, with the same account that
-    created it. Every step is safe to re-run. If a later step fails, fix the cause and run
-    this again with -TenantId <id> to skip creating the tenant.
+    created it. Every step is safe to re-run. If a later step fails, fix the cause and run the
+    same command again: it finds the tenant it created.
 
     -WhatIf previews only the first step that would change something, because each later
     step needs what the one before it creates.
@@ -47,6 +47,19 @@
 .PARAMETER AlertEmail
     With -EnableMonitoring, the address the outage alerts email (optional). Passed to
     provision-azure.ps1.
+
+.PARAMETER SharingReportEmail
+    The address where readers report a shared recipe, which turns sharing recipes on. Passed to
+    provision-azure.ps1; left out, what the API has now stays.
+
+.PARAMETER SetPublishingOwner
+    Find and set the account that may make recipes public. See provision-azure.ps1, which asks for
+    its email address. On a new site it has no account yet, so this ends with the command to run
+    after its first sign-in.
+
+.PARAMETER Deploy
+    Also start the CI workflow on main with deploy = both, which checks and then deploys the app. A
+    required reviewer of the 'production' environment still has to approve it.
 
 .PARAMETER UseDeviceCode
     Sign in to the tenant with a code entered at https://login.microsoft.com/device
@@ -76,6 +89,15 @@ param(
 
     [ValidatePattern('^$|^[^@\s]+@[^@\s]+\.[^@\s]+$')]
     [string]$AlertEmail = '',
+
+    # Checked here too, as provision-azure.ps1 does, so a bad one stops before the first step.
+    [ValidateScript({ $_ -eq '' -or ($_.Length -le 254 -and $_ -cmatch '\A[A-Za-z0-9._+-]{1,64}@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+\z') },
+        ErrorMessage = 'It must be a plain email address, or empty.')]
+    [string]$SharingReportEmail = '',
+
+    [switch]$SetPublishingOwner,
+
+    [switch]$Deploy,
 
     [switch]$UseDeviceCode
 )
@@ -115,8 +137,12 @@ if ($whatIf) {
 
 # --------------------------------------------------------------- 3. Azure
 Write-Step '[3/4] Azure resources and GitHub configuration'
+# Only when given: left out means "keep the live address", and '' means "remove it".
+$sharing = @{}
+if ($PSBoundParameters.ContainsKey('SharingReportEmail')) { $sharing.SharingReportEmail = $SharingReportEmail }
 $provisioned = & (Join-Path $PSScriptRoot 'provision-azure.ps1') -ResourceGroup $ResourceGroup `
-    -Location $Location -EnableMonitoring:$EnableMonitoring -AlertEmail $AlertEmail |
+    -Location $Location -EnableMonitoring:$EnableMonitoring -AlertEmail $AlertEmail @sharing `
+    -SetPublishingOwner:$SetPublishingOwner -UseDeviceCode:$UseDeviceCode |
     Where-Object { $_ -and $_.PSObject.Properties['StaticWebAppUrl'] } | Select-Object -Last 1
 if (-not $provisioned) { throw 'provision-azure.ps1 returned no Static Web App address.' }
 
@@ -124,9 +150,18 @@ if (-not $provisioned) { throw 'provision-azure.ps1 returned no Static Web App a
 Write-Step '[4/4] Add the web address as a sign-in redirect'
 & (Join-Path $PSScriptRoot 'setup-entra.ps1') -TenantId $TenantId -RedirectUri $provisioned.StaticWebAppUrl -UseDeviceCode:$UseDeviceCode
 
+# ------------------------------------------------------------ 5. the app
+$deployCommand = "gh workflow run ci.yml --repo $($provisioned.Repository) --ref main --raw-field deploy=both"
+if ($Deploy) {
+    Write-Step 'Start the CI workflow, which deploys the app'
+    Invoke-Native gh workflow run ci.yml --repo $provisioned.Repository --ref main --raw-field deploy=both | Out-Null
+    Write-Ok "started; follow it under Actions in $($provisioned.Repository)"
+}
+
 # ----------------------------------------------------------------- done
 Write-Step 'Done'
 Write-Ok "tenant  $TenantId"
 Write-Ok "API     $($provisioned.ApiUrl)"
 Write-Ok "web     $($provisioned.StaticWebAppUrl)"
-Write-Info "Last step: run the 'CI' workflow on main with deploy = both (Actions > CI > Run workflow)."
+if (-not $Deploy) { Write-Info "Last step, deploy the app unless it is live already: $deployCommand" }
+if ($provisioned.OwnerCommand) { Write-Info "After the owner's first sign-in to the site: $($provisioned.OwnerCommand)" }

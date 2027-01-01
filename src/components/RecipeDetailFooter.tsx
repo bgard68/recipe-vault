@@ -9,10 +9,18 @@ interface RecipeDetailFooterProps {
   onEdit: (recipe: Recipe) => void;
   /** Resolves once the delete has finished, successfully or not (the caller reports errors). */
   onDelete: (recipe: Recipe) => Promise<void>;
+  /** Under the question: whether and how the recipe can be put back. */
+  deleteNote: string;
 }
 
 /** The recipe view's bottom bar: Delete and Edit, or, after Delete, the question whether to. */
-export function RecipeDetailFooter({ recipe, editDisabled = false, onEdit, onDelete }: RecipeDetailFooterProps) {
+export function RecipeDetailFooter({
+  recipe,
+  editDisabled = false,
+  onEdit,
+  onDelete,
+  deleteNote,
+}: RecipeDetailFooterProps) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
@@ -68,7 +76,7 @@ export function RecipeDetailFooter({ recipe, editDisabled = false, onEdit, onDel
             <span id={questionId} className="confirm-delete-question">
               Delete &ldquo;{recipe.title}&rdquo;?
             </span>
-            <span id={warningId}>This cannot be undone.</span>
+            <span id={warningId}>{deleteNote}</span>
           </div>
           <div className="confirm-delete-actions">
             <button

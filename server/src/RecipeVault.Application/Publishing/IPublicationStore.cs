@@ -14,6 +14,12 @@ public sealed record Publication(
     string PublishedAt,
     PublicRecipeContent Content)
 {
+    /// <summary>
+    /// The recipe goes with the app's own photo of the recipe it stands for, which the web app has. True
+    /// only without a picture in <see cref="Content"/>. Stored only when it is true.
+    /// </summary>
+    public bool AppPhoto { get; init; }
+
     /// <summary>Start of the names of partitions that hold no user's data. Refused as a user id at sign-in.</summary>
     public const string PartitionPrefix = "public:";
 

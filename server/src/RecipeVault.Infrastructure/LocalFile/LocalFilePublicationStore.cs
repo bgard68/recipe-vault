@@ -130,6 +130,7 @@ public sealed class LocalFilePublicationStore(string recipeFilePath) : IPublicat
         string PublishedAt,
         PublicRecipeContent Content,
         byte[]? PhotoData,
+        bool? AppPhoto,
         string Version) : IStoredBlank
     {
         private static readonly PublicRecipeContent BlankContent = (PublicRecipeContent)StoredDefaults.Of(typeof(PublicRecipeContent))!;
@@ -137,7 +138,7 @@ public sealed class LocalFilePublicationStore(string recipeFilePath) : IPublicat
         /// <summary>Belongs to nobody, so one without its owner is never shown.</summary>
         public static object Blank => new Entry(
             OwnerId: "", RecipeId: "", PublicId: "", InDemo: false, ForNewAccounts: false, IncludesNotes: false,
-            PublishedAt: "", BlankContent, PhotoData: null, Version: "");
+            PublishedAt: "", BlankContent, PhotoData: null, AppPhoto: null, Version: "");
 
         public static Entry From(Publication publication, PublicPhoto? photo) => new(
             publication.OwnerId,
@@ -149,9 +150,11 @@ public sealed class LocalFilePublicationStore(string recipeFilePath) : IPublicat
             publication.PublishedAt,
             publication.Content,
             photo?.Jpeg.ToArray(),
+            publication.AppPhoto ? true : null,
             Guid.NewGuid().ToString("N"));
 
         public VersionedPublication ToPublication() => new(
-            new Publication(OwnerId, RecipeId, PublicId, InDemo, ForNewAccounts, IncludesNotes, PublishedAt, Content), Version);
+            new Publication(OwnerId, RecipeId, PublicId, InDemo, ForNewAccounts, IncludesNotes, PublishedAt, Content) { AppPhoto = AppPhoto == true },
+            Version);
     }
 }

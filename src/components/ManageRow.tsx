@@ -6,7 +6,8 @@ import { RecipeCover } from './RecipeCover';
 
 interface ManageRowProps {
   recipe: Recipe;
-  note?: string;
+  /** Under the title. */
+  note?: ReactNode;
   /** What stands at the end: a button, or what is so already. */
   children: ReactNode;
 }

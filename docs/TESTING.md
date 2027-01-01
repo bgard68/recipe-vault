@@ -2,30 +2,47 @@
 
 [Back to the main README](../README.md)
 
-**4,581 tests** across eleven suites, run in CI on every change to code, tests or CI's own workflow.
+**5,327 tests** in nine suites, and three more suites that are set aside (below). CI runs eight of the nine on every
+change to code, tests or its own workflow, and a workflow of its own runs the setup scripts' suite when one of those
+scripts changes.
 Tests are the specification: a failing test means the code is wrong until shown otherwise, and
 no test is weakened, skipped or moved out of a blocking check without the owner's approval.
+
+**Set aside by the owner on 2027-01-01, until the move to PostgreSQL is done.** Nothing is deleted:
+
+- **The Cosmos DB tests**, and with them the tests of their own scripts (`test_trx_only_connection_errors.py`,
+  `test_cosmos_batches.py`). CI builds them but runs them only while the repository variable `RUN_COSMOS_TESTS` is `true`.
+  So nothing now checks the Cosmos DB store against a database.
+- **Older tests that describe the app as it was.** Newer tests cover what the app does now:
+
+| Set aside | Why it does not match | Covered now by |
+| --- | --- | --- |
+| `AuthorizationTests`, the exact list of protected routes | Six routes were added | `Only_the_five_open_routes_can_be_reached_without_signing_in` |
+| `JsonContentTypeTests`, every endpoint refuses plain text | It counts 10 routes; there are 13 | `No_endpoint_that_takes_a_body_accepts_plain_text` |
+| `PublicationEndpointTests`, the list shows what publishing answered | The limit is 50, not 20 | `What_publishing_answers_is_also_what_the_list_shows` |
+| `plainMessages`, the question before a delete | A deleted recipe can be put back for 30 days | `recentlyDeleted`, `undoInApp` |
+| `test/set-aside/manageDemo.mjs` (the former `manageDemo.test.mjs`) | Its window and panel are gone, so it cannot load | `manageDemo`, `includeQuestion`, `manageDemoPage` |
+| `publicRecipes.spec.ts` | Its window is gone | `ownersDemo.spec.ts` |
 
 ## Suites
 
 | Suite | Framework | Tests run | Needs | What it covers |
 | --- | --- | --- | --- | --- |
-| `server/tests/RecipeVault.UnitTests` | xUnit | 1,002 | nothing | Domain rules, the service layer, sharing, the local file store, keeping what a newer version stored, idempotency, failure mapping, architecture rules, the Cosmos DB indexing policy covering every query |
-| `server/tests/RecipeVault.ApiTests` | xUnit, ASP.NET Core test host | 922 | nothing | Every endpoint over HTTP: auth, Entra tokens, unreadable tokens, conditional requests, idempotency keys, the meal plan and shopping list, shared links, blocking one of them, choosing what to delete, limits, request bodies, rate limiting, the daily traffic limit, errors, CORS, the start-up store check |
-| `server/tests/RecipeVault.CosmosTests` | xUnit | 219 | Cosmos DB emulator (Docker) | The Cosmos DB store against the real emulator: contract, versions, keeping what a newer version stored, limits, idempotency, sample seeding, the cap's count charge, paging, deleting all of a user's data, the meal plan and shopping list, shared links |
-| `test/*.test.mjs` | Node test runner | 2,288 | nothing | Web app: API client, sign-in, staying signed in after a reload, the Back button, retries, timeouts, idempotency keys, import, conflicts, holidays, dragging ingredients, the meal plan, the shopping list, sharing, scaling amounts, hooks, components, accessibility, architecture rules |
-| `e2e/*.spec.ts` | Playwright (Chromium) | 59 | nothing (starts its own API and sites) | The real UI against the real API, end to end, the browser's Back button, and dragging with a mouse and a finger |
+| `server/tests/RecipeVault.UnitTests` | xUnit | 1,284 | nothing | Domain rules, the service layer, sharing, the local file store, keeping what a newer version stored, idempotency, failure mapping, architecture rules, the Cosmos DB indexing policy covering every query |
+| `server/tests/RecipeVault.ApiTests` | xUnit, ASP.NET Core test host | 1,119 | nothing | Every endpoint over HTTP: auth, Entra tokens, unreadable tokens, conditional requests, idempotency keys, the meal plan and shopping list, shared links, blocking one of them, choosing what to delete, limits, request bodies, rate limiting, the daily traffic limit, errors, CORS, the start-up store check |
+| `server/tests/RecipeVault.CosmosTests` | xUnit | set aside | Cosmos DB emulator (Docker) | The Cosmos DB store against the real emulator: contract, versions, keeping what a newer version stored, limits, idempotency, sample seeding, the cap's count charge, paging, deleting all of a user's data, the meal plan and shopping list, shared links |
+| `test/*.test.mjs` | Node test runner | 2,611 | nothing | Web app: API client, sign-in, staying signed in after a reload, the Back button, retries, timeouts, idempotency keys, import, conflicts, holidays, dragging ingredients, the meal plan, the shopping list, sharing, scaling amounts, hooks, components, accessibility, architecture rules |
+| `e2e/*.spec.ts` | Playwright (Chromium) | 64 | nothing (starts its own API and sites) | The real UI against the real API, end to end, the browser's Back button, and dragging with a mouse and a finger |
 | `scripts/test_deploy_targets.py` | Python unittest | 12 | Python | Which part of the app a push deploys (`scripts/deploy-targets.py`) |
 | `scripts/test_deploy_guard.py` | Python unittest | 16 | Python, git | That a deploy never replaces newer code that already succeeded (`scripts/deploy-guard.py`) |
 | `scripts/test_runtime_guard.py` | Python unittest | 14 | Python | That an API build for another .NET version than the web app runs is not deployed (`scripts/runtime-guard.py`) |
 | `scripts/test_nuget_vulnerabilities.py` | Python unittest | 10 | Python | That the weekly NuGet audit fails on a known advisory, direct or indirect, and on a report that checked nothing (`scripts/nuget-vulnerabilities.py`) |
-| `scripts/test_trx_only_connection_errors.py` | Python unittest | 31 | Python | That a Cosmos DB test batch is retried only for an emulator fault (`scripts/trx-only-connection-errors.py`) |
-| `scripts/test_cosmos_batches.py` | Python unittest | 8 | Python, bash | That CI's Cosmos DB jobs together run every test class exactly once, and a failed or empty batch fails its job (`scripts/cosmos-tests-in-batches.sh`, `ci.yml`) |
+| `scripts/test_trx_only_connection_errors.py` | Python unittest | 31, set aside | Python | That a Cosmos DB test batch is retried only for an emulator fault (`scripts/trx-only-connection-errors.py`) |
+| `scripts/test_cosmos_batches.py` | Python unittest | 8, set aside | Python, bash | That CI's Cosmos DB jobs together run every test class exactly once, and a failed or empty batch fails its job (`scripts/cosmos-tests-in-batches.sh`, `ci.yml`) |
+| `scripts/test_provision_azure.ps1` | PowerShell, no test framework | 197 | PowerShell 7.2 or later | The setup scripts `provision-azure.ps1` and `setup-all.ps1` against stand-ins for `az`, `gh`, `git` and Microsoft Graph: finding the publishing owner, what stops before a change, the settings a deployment keeps, also when they change while the script waits, `-WhatIf` and `-Confirm`, the `production` environment, and that no ID, email address or key is shown |
 
-Counts are the tests each suite ran locally on 2026-12-31, the Cosmos DB suite against the emulator in
-Docker; CI runs that suite too (see [In CI](#in-ci)). A test with
-several inputs counts once per input when it runs, but `dotnet test --list-tests` lists some of
-those tests once, so it shows fewer (972 and 912 for the first two).
+Counts are the tests each suite ran and passed locally on 2027-01-01, without the older tests that are set aside. A
+test with several inputs counts once per input.
 
 ## Run them
 
@@ -38,6 +55,7 @@ those tests once, so it shows fewer (972 and 912 for the first two).
 | End to end | `npx playwright install chromium` once, then `npm run test:e2e`; one file: `npx playwright test e2e/kitchen.spec.ts` |
 | Cosmos DB tests | see [setup](setup.md#run-the-cosmos-db-tests) |
 | CI script tests | `python3 -I scripts/test_runtime_guard.py`, and the same for each `scripts/test_*.py`; on Windows, `python` |
+| Setup script tests | `pwsh -NoProfile -File scripts/test_provision_azure.ps1`; reaches nothing outside this computer |
 
 The Cosmos DB tests are not in `server/RecipeVault.slnx`, so the normal run needs no emulator.
 Without the emulator they **fail** with instructions; they never skip, so a missing emulator can
@@ -156,7 +174,14 @@ The demo, pasting a recipe, and the legal pages:
 | `publicRecipesApi` | Reading the owner's public recipes: nothing of the visitor's is sent, a hostile answer gives plain, limited recipes or none, and an answer that is no list never passes for an empty one |
 | `publicRecipesShown` | The public recipes on screen: when the list is asked for, whose photo a copy shows, and who sees the owner's screens |
 | `publicCopies` | The demo's copies of the public recipes follow updates and removal until the visitor changes them, and nothing the visitor did is undone, in this tab or another |
-| `manageDemo` | "Make recipe public" and the Manage demo page in the real app: only the owner sees them, no notes or photo go out that the owner has not ticked and seen, and nothing is said to have worked before the API said so |
+| `publicDemoApi` | What the public list says beside its recipes (which of the app's they replace, which are off, whose photo they have), from an answer that is not trusted, and the owner's calls for links and places |
+| `replacedSamples` | The app's recipes that the owner replaced or turned off, in a visitor's list: nothing that the visitor changed or deleted is undone |
+| `manageDemo` | The Manage demo page and its question about notes and photo in the real app: only the owner sees them, no notes or photo go out that the owner has not ticked and seen, and nothing is said to have worked before the API said so |
+| `demoList`, `manageDemoPage` | The list: what each row and the notice say in every state, what the controls do, lists that contradict each other, what goes while the owner searches, and the focus after a copy |
+| `demoActions` | What the switches, questions and buttons send, also when another device has changed something meanwhile; nothing that failed or is not known is said to have worked |
+| `includeQuestion` | The question about notes and photo: nothing is ticked that the demo does not show already, and nothing goes out that was not ticked while it was on screen |
+| `saveAndUpdateDemo` | Save and Update Demo in the real app: Enter never changes the demo, nothing goes there that was not saved, and an action waits for the links that the app saves by itself, but not for ever |
+| `builtInLinks`, `sameNames` | When a copy still counts as the app's recipe and which may be linked; the question about recipes of the same name, whose answers send nothing out |
 | `manageDemoAdd` | Copying the built-in recipes and their photos into the owner's own: pressing again adds only what is missing, whatever went wrong before |
 | `newSamples` | A list kept in the browser from before a sample was added gets it once, on the next visit; edits, deletions and an emptied list stay, and a full storage changes nothing |
 | `recipesLocalTabs` | Recipes kept in the browser, open in two tabs: a change keeps the other tab's changes to other fields, and does not bring back a recipe deleted there |
@@ -202,6 +227,12 @@ The meal plan, the shopping list, sharing and deleting data:
 | `accountContact` | The contact email in the account window: asked for only after a click, a hostile address refused, nothing about the user in the email links, and a true message without an address or after a failure |
 | `sharedRecipePage` | The page a link opens: the token only in the request body, nothing stored, no sign-in code loaded, hostile values shown as text, the photo only after a click, and the report email |
 | `deleteChoices`, `earlierWrites` | Exactly the chosen parts are deleted, and a recipe write from an earlier session of the same user is waited for |
+| `deleteAllDataTimeout` | "Delete my data" without an answer in time is sent again, and the second count is not reported as the whole |
+| `deletedRecipesApi` | Undo and Recently deleted over HTTP: what is sent, what is sent again after a lost answer, and what is made of an answer that is not as agreed |
+| `recentlyDeleted`, `emptyReadsAgain` | The Recently deleted window: its states and focus, and nothing is deleted or put back by accident or twice; Delete all forever reads the list again, and asks again about a recipe that was not on screen |
+| `actionBar`, `undoInApp`, `useRecipeMutationsUndo` | The bar with Undo: how long it stays and what holds it, and in the real app, with an account and in the demo |
+| `deletedLocal`, `undoForgotten` | Undo in the demo: the recipe comes back with its picture, ID and place, a full storage never loses it, and it is gone from memory once the demo is left |
+| `deleteNote` | What the question before a delete says of the demo, and nothing while that is not known |
 
 Recipe cards, the recipe window and other small parts:
 
@@ -270,9 +301,12 @@ button on the screen. A stand-in takes the place of the device's own share menu,
   replaced, or its recipe is deleted;
 - the link's token in no request address or referrer, and no Microsoft host contacted by the shared page.
 
-`publicRecipes.spec.ts`: the site's owner makes a recipe public without its photo and notes, a visitor sees it in
-the demo without them, and it leaves the demo when the owner removes it. And with both: the visitor marks it as a
-favorite, the owner changes the title and presses "Update the demo", and the visitor gets the new title and keeps the mark.
+`ownersDemo.spec.ts`: the site's owner puts a recipe in the demo without its photo and notes, a visitor sees it
+there without them, and it leaves the demo when the owner takes it out. And with both: the visitor marks it as a
+favorite, the owner changes the title and updates the demo, and the visitor gets the new title and keeps the mark.
+
+`recentlyDeleted.spec.ts`: a deleted recipe put back with Undo, which the meal plan then opens again, and from Recently
+deleted with its photo, while its old link stays dead; a failed Undo; and one deleted forever that cannot be put back.
 
 `deleteData.spec.ts`: deleting only the shopping list, only the recipes, and everything.
 
@@ -323,6 +357,10 @@ Each rule is also run against code that breaks it, to prove the check can fail.
 
 ## In CI
 
+While the Cosmos DB tests are set aside, both Cosmos DB jobs are skipped, the required check
+`API Cosmos DB tests (emulator, blocking)` passes with a warning, and Deploy API waits for the other three jobs only. The
+API job still builds those tests. The table and text below describe CI with `RUN_COSMOS_TESTS` set to `true`.
+
 | Job | Runs | Blocks |
 | --- | --- | --- |
 | Frontend | lint, web tests, type-check, build, and a check that the production bundle has no test path | Yes |
@@ -344,6 +382,9 @@ often the emulator fails.
 
 `actionlint.yml` runs only when a workflow file changes: actionlint 1.7.12 (pinned by digest),
 with the shellcheck and pyflakes in its image checking every `run:` step. Any finding fails it.
+
+`setup-scripts.yml` runs only when a `scripts/*.ps1` file or the workflow itself changes: it runs
+`scripts/test_provision_azure.ps1`. It is not a required check.
 
 `nuget-audit.yml` runs weekly or by hand and blocks nothing: it fails when a NuGet package of any
 .NET project, the Cosmos DB tests included, has a known security advisory.

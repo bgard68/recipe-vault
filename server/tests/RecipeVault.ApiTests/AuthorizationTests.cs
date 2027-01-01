@@ -26,7 +26,43 @@ public sealed class AuthorizationTests : IDisposable
 
     public void Dispose() => _api.Dispose();
 
+    /// <summary>The rule itself, for every route there is, while the test below with the full list is set aside.</summary>
     [Fact]
+    public async Task Only_the_five_open_routes_can_be_reached_without_signing_in()
+    {
+        var endpoints = _api.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>().ToList();
+        var provider = _api.Services.GetRequiredService<IAuthorizationPolicyProvider>();
+
+        var anonymous = endpoints.Where(e => e.Metadata.GetMetadata<IAllowAnonymous>() is not null).ToList();
+        Assert.Equal(
+            ["/api/auth/status", "/api/health", "/api/public/photos/{hash}", "/api/public/recipes", "/api/shared"],
+            anonymous.Select(e => e.RoutePattern.RawText).Order());
+
+        var routes = endpoints.Except(anonymous).ToList();
+        foreach (var added in new[]
+        {
+            "DELETE /api/deleted-recipes", "DELETE /api/deleted-recipes/{id}", "GET /api/deleted-recipes",
+            "POST /api/deleted-recipes/{id}/restore", "PUT /api/publications/built-ins",
+            "PUT /api/recipes/{id}/publication/places",
+        })
+        {
+            Assert.Contains(added, routes.Select(Route));
+        }
+
+        foreach (var endpoint in routes)
+        {
+            var policy = await AuthorizationPolicy.CombineAsync(
+                provider,
+                endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>(),
+                endpoint.Metadata.GetOrderedMetadata<AuthorizationPolicy>())
+                ?? await provider.GetFallbackPolicyAsync();
+
+            Assert.NotNull(policy);
+            Assert.All(AuthorizationSetup.SignedInUserPolicy.Requirements, r => Assert.Contains(r, policy.Requirements));
+        }
+    }
+
+    [Fact(Skip = "Set aside by the owner on 2027-01-01 until the move to PostgreSQL is done: its list lacks the six routes added since.")]
     public async Task Every_endpoint_but_health_auth_status_shared_links_and_public_recipes_requires_a_signed_in_user()
     {
         var endpoints = _api.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>().ToList();

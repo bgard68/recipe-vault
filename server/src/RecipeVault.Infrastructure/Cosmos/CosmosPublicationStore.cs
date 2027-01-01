@@ -197,7 +197,8 @@ internal sealed record PublicationDocument(
     bool ForNewAccounts,
     bool IncludesNotes,
     string PublishedAt,
-    PublicRecipeContent Content) : IStoredBlank
+    PublicRecipeContent Content,
+    bool? AppPhoto) : IStoredBlank
 {
     public const string PublicationDocType = "publication";
 
@@ -206,7 +207,7 @@ internal sealed record PublicationDocument(
     /// <summary>Belongs to nobody, so one without its owner is never shown.</summary>
     public static object Blank => new PublicationDocument(
         Id: "", UserId: "", DocType: "", OwnerId: "", RecipeId: "", PublicId: "",
-        InDemo: false, ForNewAccounts: false, IncludesNotes: false, PublishedAt: "", BlankContent);
+        InDemo: false, ForNewAccounts: false, IncludesNotes: false, PublishedAt: "", BlankContent, AppPhoto: null);
 
     public static PublicationDocument From(string id, Publication publication) => new(
         id,
@@ -219,10 +220,11 @@ internal sealed record PublicationDocument(
         publication.ForNewAccounts,
         publication.IncludesNotes,
         publication.PublishedAt,
-        publication.Content);
+        publication.Content,
+        publication.AppPhoto ? true : null);
 
     public Publication ToPublication() =>
-        new(OwnerId, RecipeId, PublicId, InDemo, ForNewAccounts, IncludesNotes, PublishedAt, Content);
+        new(OwnerId, RecipeId, PublicId, InDemo, ForNewAccounts, IncludesNotes, PublishedAt, Content) { AppPhoto = AppPhoto == true };
 }
 
 /// <summary>The picture of a publication as stored. <see cref="Data"/> is base64 in the JSON.</summary>

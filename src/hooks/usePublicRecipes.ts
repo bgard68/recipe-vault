@@ -1,13 +1,15 @@
 import { useEffect, useRef, type Dispatch, type SetStateAction } from 'react';
 import { showStoredCopies, type FollowScope } from '../api/publicCopies';
 import {
-  getPublicRecipes,
+  getPublicDemo,
   loadPublicRecipesOnce,
   publicRecipesReadAt,
   subscribeToPublicRecipes,
 } from '../api/publicRecipesStore';
-import { localFollowPublicRecipes } from '../api/recipesLocal';
-import type { PublicRecipe } from '../types/publicRecipe';
+import { localAllTaken, localFollowPublicRecipes } from '../api/recipesLocal';
+import { canonicalSampleId } from '../api/sampleRestore';
+import { DEMO_RECIPES } from '../data/demoRecipes';
+import type { PublicDemo } from '../types/publicRecipe';
 import type { AuthSessionState, Recipe } from '../types/recipe';
 import { isPublicRecipeId } from '../utils/publicRecipeId';
 
@@ -18,11 +20,16 @@ interface UsePublicRecipesOptions {
   setRecipes: Dispatch<SetStateAction<Recipe[]>>;
   captureSession: () => () => boolean;
   /**
-   * The recipe whose window or form is open. A copy of a public recipe is not changed or taken away
-   * under it, or a visitor could not save what they typed; it follows once this is another or none.
+   * The recipe whose window or form is open. A copy of a public recipe, or a recipe of the app's, is not
+   * changed or taken away under it, or a visitor could not save what they typed; it follows once this is
+   * another or none.
    */
   openRecipeId?: string;
 }
+
+/** Whether the site's owner can change or take this recipe of the demo's list. */
+const canBeTaken = (id: string | undefined): id is string =>
+  id !== undefined && (isPublicRecipeId(id) || DEMO_RECIPES.some((sample) => sample.id === canonicalSampleId(id)));
 
 /**
  * Brings the owner's public recipes into the demo's list, and reads them for an account that was given
@@ -44,17 +51,17 @@ export function usePublicRecipes({
     if (wanted) void loadPublicRecipesOnce();
   }, [wanted]);
 
-  // Not into an empty list: it is still loading, and would then replace what is shown here, or its user
-  // deleted everything.
-  const canFollow = isDemo && recipes.length > 0;
-  const heldId = isPublicRecipeId(openRecipeId) ? openRecipeId : undefined;
-  /** The list that was applied last, and the copy that was open then and has yet to follow it. */
-  const applied = useRef<{ list: readonly PublicRecipe[]; waitingId?: string } | null>(null);
+  const isEmpty = recipes.length === 0;
+  const heldId = canBeTaken(openRecipeId) ? openRecipeId : undefined;
+  /** What was applied last, and the recipe that was open then and has yet to follow it. */
+  const applied = useRef<{ list: PublicDemo; waitingId?: string } | null>(null);
   useEffect(() => {
-    if (!canFollow) return;
+    // Not into an empty list: it is still loading, and would then replace what is shown here, or its user
+    // deleted everything. But one that the site's owner emptied can get its recipes back.
+    if (!isDemo || (isEmpty && !localAllTaken())) return;
     const isCurrent = captureSession();
     const follow = () => {
-      const list = getPublicRecipes();
+      const list = getPublicDemo();
       if (!list || !isCurrent()) return;
       // Each list once: by the next time a copy is opened or closed it can be hours old.
       let scope: FollowScope = { heldId };
@@ -66,10 +73,10 @@ export function usePublicRecipes({
       } else {
         applied.current = { list, waitingId: heldId };
       }
-      const stored = localFollowPublicRecipes(list, publicRecipesReadAt(), scope);
+      const stored = localFollowPublicRecipes(list.recipes, publicRecipesReadAt(), scope, list.hidden);
       if (stored) setRecipes((shown) => showStoredCopies(shown, stored));
     };
     follow();
     return subscribeToPublicRecipes(follow);
-  }, [canFollow, heldId, captureSession, setRecipes]);
+  }, [isDemo, isEmpty, heldId, captureSession, setRecipes]);
 }

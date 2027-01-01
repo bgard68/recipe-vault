@@ -46,9 +46,12 @@ export interface SaveConflict extends FormSave {
 interface FormSave {
   input: RecipeInput;
   photo: PhotoChange | null;
+  /** Also called when nothing of the form was saved: for "Load their version", and a recipe deleted elsewhere. */
   closeForm: () => void;
   /** The form is for a new recipe, also once that is saved and only its picture is not. */
   isNew: boolean;
+  /** Called last, and only when everything in the form was saved, also by "Keep my changes". */
+  onSaved?: (recipe: Recipe) => void;
 }
 
 interface SavedWithoutPhoto {
@@ -112,7 +115,7 @@ export function useRecipeSave(ctx: UseRecipeSaveOptions) {
   const versionForEdit = (editing: Recipe) =>
     editVersion.current?.id === editing.id ? editVersion.current.etag : versions.get(editing.id);
 
-  const runSave = async (work: SaveWork, { input, photo, closeForm, isNew }: FormSave) => {
+  const runSave = async (work: SaveWork, { input, photo, closeForm, isNew, onSaved }: FormSave) => {
     // `saving` disables the button only after a re-render; a fast double-click gets here twice
     // before that, and the second click must not send a second save.
     const run = runs.begin('save');
@@ -137,6 +140,7 @@ export function useRecipeSave(ctx: UseRecipeSaveOptions) {
       // Only now: its window would open behind the form while the picture is being sent.
       if (!isNew) setSelectedRecipe(recipe);
       closeForm();
+      onSaved?.(recipe);
     } catch (err) {
       // Deleted elsewhere since it was saved: a new recipe is then saved anew by the next try.
       if (isAlreadyGone(err)) savedWithoutPhoto.current = null;
@@ -217,12 +221,13 @@ export function useRecipeSave(ctx: UseRecipeSaveOptions) {
     input: RecipeInput,
     editing: Recipe | null,
     closeForm: () => void,
-    photo: PhotoChange | null = null
+    photo: PhotoChange | null = null,
+    onSaved?: (recipe: Recipe) => void
   ) => {
     const saved = savedWithoutPhoto.current;
     // The form has no picture any more, but one it sent may be stored. It is not told so after a conflict.
     const change = photo ?? (saved?.unclear ? { kind: 'remove' as const } : null);
-    const form: FormSave = { input, photo: change, closeForm, isNew: editing === null };
+    const form: FormSave = { input, photo: change, closeForm, isNew: editing === null, onSaved };
     if (saved?.content === stableStringify(input)) return runSave(async () => saved.recipe, form);
     if (saved?.unclear) return runSave(updateAfterUnclearPhoto(saved, form), form);
     const stored = saved?.recipe ?? editing;

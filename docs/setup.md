@@ -33,7 +33,8 @@ Everything goes into **one resource group**, the External ID tenant's resource i
    ```powershell
    gh auth login
    ```
-4. A **`production` environment** on the GitHub repository (**Settings > Environments**), with a deployment branch rule that allows only `main`. Adding yourself as a **required reviewer** is optional: it makes every deploy wait for your approval.
+
+You need to be an admin of the repository: the script creates its **`production` environment**, which only `main` may deploy to, when there is none. One that exists is left as it is, with a warning if its rules let every branch deploy, or name anything other than `main`. Adding yourself there as a **required reviewer** (**Settings > Environments**) is optional: it makes every deploy wait for your approval.
 
 ## Run it
 
@@ -55,14 +56,14 @@ The sub-domain becomes `<sub-domain>.onmicrosoft.com`. Choose it carefully:
 
 > **Signing in with a personal Microsoft account (for example Gmail-based)?** Then the tenant needs its own admin account before step 2, so run the setup in two parts:
 >
-> 1. Create only the tenant, and note the tenant id it prints:
+> 1. Create only the tenant:
 >    ```powershell
 >    ./scripts/new-entra-tenant.ps1 -TenantSubdomain <sub-domain>
 >    ```
 > 2. Follow [First-time tenant admin](#first-time-tenant-admin).
-> 3. Run the rest, which skips creating the tenant:
+> 3. Run the rest with the same sub-domain, which finds the tenant:
 >    ```powershell
->    ./scripts/setup-all.ps1 -TenantId <tenant-id> -UseDeviceCode
+>    ./scripts/setup-all.ps1 -TenantSubdomain <sub-domain> -UseDeviceCode
 >    ```
 
 ### What it runs
@@ -76,14 +77,31 @@ The script runs four steps in order, passing each one's results to the next:
 | 3 | `provision-azure.ps1` | Deploys `infra/main.bicep` and sets the GitHub variables and `production` secrets. |
 | 4 | `setup-entra.ps1` | Runs again to add the deployed site's address as a sign-in redirect. |
 
-Steps 2 and 4 open a sign-in to the new tenant.
+Steps 2 and 4 open a sign-in to the new tenant. With `-Deploy`, the script then also starts the CI workflow that [deploys the app](#after-setup-deploy-the-app).
+
+### What is left for you
+
+No value has to be copied from one place to another. These steps stay with a person:
+
+| Step | Why no script does it |
+| --- | --- |
+| Install PowerShell 7, the Azure and GitHub CLIs and the Graph module; `az login`, `gh auth login` and the tenant sign-in | Your own sign-ins and your own computer |
+| Choose the tenant's sub-domain | It is permanent |
+| [First-time tenant admin](#first-time-tenant-admin), with its password and authenticator app | Credentials that only you may hold |
+| Free (F1) App Service quota, if your subscription has none in the region | A request that Microsoft decides |
+| Approve a deploy, if you set a required reviewer | That is its purpose |
+| Choose the addresses for [sharing reports](#shared-links-settings-and-takedown) and alerts | Personal. Passed with `-SharingReportEmail` and `-AlertEmail` |
+| The owner's first sign-in to the site, then [`-SetPublishingOwner`](#public-recipes) with your confirmation | The account does not exist before, and a wrong one could publish in your name |
+| Read and change the [privacy and terms pages, and link them on the sign-in page](#7-set-the-privacy-and-terms-links) | Statements that you make. Graph can set the links, but that needs the right to change the tenant's sign-in page |
+| [Harden a public repository](#6-harden-a-public-repository) | Once per repository, and it changes who may do what there. GitHub's API can do it, but no script here does |
+| [Uptime monitor](#8-set-up-the-uptime-monitor) | An account at another company |
+| [Budget alerts](#cost) | They need your address. Azure can create them from a template, but this one does not |
+| `-EnableMonitoring` | It costs money, so it stays off unless you ask |
 
 ### Useful options
 
-- **Re-run after a failure:** fix the cause, then run again with the tenant's id to skip creating it:
-  ```powershell
-  ./scripts/setup-all.ps1 -TenantId <tenant-id>
-  ```
+- **Re-run after a failure:** fix the cause, then run the same command again. It finds the tenant it created, and every step is safe to repeat. `-TenantId <tenant-id>` in place of the sub-domain uses a tenant that is not in the resource group.
+- **Sharing and public recipes:** `-SharingReportEmail <address>` turns [sharing](#shared-links-settings-and-takedown) on, and `-SetPublishingOwner` sets [who may make recipes public](#public-recipes).
 - **Preview:** `-WhatIf` previews only the first step that would change something, because each later step needs what the one before it creates.
 - **Different resource group or region:** `-ResourceGroup <name>` and `-Location <region>`. The region must offer Static Web Apps, and it applies only when the group is created.
 - **Monitoring and alerts (off by default, to keep the app at $0):** `-EnableMonitoring` deploys Application Insights, an availability test that calls `GET /api/health` every 15 minutes from one location, and alert rules for that test failing and for more than 5 server errors (HTTP 5xx) in 15 minutes. Add `-AlertEmail <address>` to have the alerts emailed; without it they show only in the Azure portal. The address is passed to the deployment through an environment variable and never written to a file in the repository. Without `-EnableMonitoring` there are no Azure alerts; [set up the free uptime monitor](#8-set-up-the-uptime-monitor) instead. For the cost, see [Cost](#cost). Before turning it on, update the privacy page, which says it is off (see [Set the privacy and terms links](#7-set-the-privacy-and-terms-links)).
@@ -104,6 +122,8 @@ run time.
 | Static Web Apps deployment token | **Yes**: the only real secret | A `production` environment secret, passed from `az` to `gh` in memory (with `--body`) and never written to disk or printed. It is briefly visible in this machine's process list while `gh` runs |
 | Alert email address | Personal | An environment variable for the deployment only; never a file |
 | Report address for shared recipes (optional) | Personal, but shown to anyone who opens a shared link | The API's app settings, and an environment variable during a deployment; never a file |
+| User ID of the account that may make recipes public (optional) | Personal | The API's app settings, and an environment variable during a deployment. Shown once in the terminal for you to compare; never a file |
+| That account's email address | Personal | Nowhere: the script asks for it, and sends it only to Microsoft Graph, to find the account |
 | Tenant admin password | **Yes** | Nowhere: you type it into Microsoft's sign-in page |
 
 There is no client secret, certificate, Cosmos DB key or connection string to store: sign-in uses
@@ -144,7 +164,7 @@ You can delete the `setupadmin` account once setup is done. Later runs of `setup
 
 ## After setup: deploy the app
 
-The scripts set up Azure and GitHub but do not deploy the code. Deploy both parts once:
+The scripts set up Azure and GitHub but deploy the code only if you ask: `setup-all.ps1 -Deploy` starts the run below, and without it the script ends by printing the command. To do it by hand:
 
 1. In the GitHub repository, go to **Actions**.
 2. Choose **CI**, then **Run workflow** on `main`, with **deploy** set to `both`. It runs every check first, then deploys the API and the web app.
@@ -172,6 +192,8 @@ The web app's `linuxFxVersion` setting names the .NET version App Service starts
 
 ### Undo a bad deploy
 
+**Never take the API back to a version from before Recently deleted, once that feature has been switched on.** An older API does not know the copies it keeps of deleted recipes, so **Delete My Data** there would leave them stored for up to 30 days, although the user asked for everything to be erased. Do this instead: [switch Recently deleted off](#recently-deleted-first-release-and-off-switch), leave the version live, and correct the fault with a new push.
+
 *Not rehearsed on the live app: worked out from the workflows. Step 1, without the push, was tried in a copy of the repository.*
 
 1. Find the last good commit with `git log --oneline`. Undo everything after it on `main`, and push:
@@ -188,6 +210,59 @@ The manual run may be needed because changes are counted from the last successfu
 **Shared links you took down can open again.** An API build from before `Sharing__BlockedLinks` existed ignores that setting. Before going back that far, [pause sharing](#take-down-a-reported-link).
 
 A revert undoes code only. For recipes that a bad deploy damaged, see [RESTORE.md](RESTORE.md).
+
+### Recently deleted: first release and off switch
+
+*Not rehearsed on the live app. The commands have not been run.*
+
+The API keeps a deleted recipe for 30 days, so that its user can put it back. The app setting `DeletedRecipes__Enabled` on the API web app switches this. Missing or `true` is on; anything else is off. Changing it restarts the API.
+
+**To switch it off:**
+
+```powershell
+. {
+  $rg = "rg-recipevaultapp"
+  $app = $null
+  $found = @(az webapp list --resource-group $rg --query "[].name" --output tsv)
+  if ($found.Count -ne 1) { throw "Expected one web app in $rg, found $($found.Count). Nothing was changed." }
+  $app = $found[0]
+  az webapp config appsettings set --resource-group $rg --name $app --settings DeletedRecipes__Enabled=false --output none
+}
+```
+
+Then check it, in the same PowerShell window:
+
+```powershell
+az webapp config appsettings list --resource-group $rg --name $app --query "[?name=='DeletedRecipes__Enabled'].value" --output tsv
+```
+
+**It must print exactly `false`.** If it prints anything else, nothing or an error, it is not known to be off.
+
+While it is off, the current web app cannot delete a recipe, and a tab that was open from before the feature deletes for good. Recipes kept already can still be put back or removed. Nothing stored is changed.
+
+**The first release that has the feature** goes out switched off, so that the version that can erase the kept copies is live before the first copy is made:
+
+1. **Before the push,** switch it off and check it with the commands above. **Do not push unless the check prints exactly `false`.** The older API ignores the setting.
+2. Push. CI deploys the API, then the web app.
+3. **Check the new version, still switched off:**
+   - Run the check above again. Only if it still prints exactly `false` can you rely on going back, at the end of this step.
+   - Ask the API for its health, with the API's host name for `<api-host>`:
+     ```powershell
+     curl.exe -i "https://<api-host>/api/health"
+     git fetch origin
+     git rev-parse origin/main
+     ```
+     Compare: the first line says `200`, `X-Build` is the same commit as the last command prints, `X-Store-Check` is `ok`, and the text has `"status":"ok"`. Another `X-Build` means that the new version is not live yet, or that `main` has a newer commit that did not deploy the API.
+   - Sign in to the site and open **Recently deleted**: it is empty and shows no error.
+
+   If something is wrong and the setting has been `false` all the time, you can still go back to the earlier version, because no copy has been made.
+4. **Remove the setting,** in the same window (in a new one, run the commands that switch it off first, for `$rg` and `$app`). This switches the feature on:
+   ```powershell
+   az webapp config appsettings delete --resource-group $rg --name $app --setting-names DeletedRecipes__Enabled --output none
+   ```
+5. Delete a recipe and undo it. Delete one that has your own picture and put it back from **Recently deleted**. From here on, the API must not go back behind this version.
+
+**Provisioning again keeps it off or on.** `provision-azure.ps1` reads the live setting, again after its last question, and passes it on; if it is missing, it is written as `true`. A copy of the script from before this release does not know the setting and would remove it, which switches the feature on. If you deploy `infra/main.bicepparam` yourself, set `RV_DELETED_RECIPES_ENABLED` to `false` first to keep it off.
 
 ## Shared links: settings and takedown
 
@@ -208,7 +283,7 @@ az webapp config appsettings set --resource-group $rg --name $app --settings "Sh
 
 *The form of the command was checked against `az ... --help`; it has not been run.*
 
-**Provisioning again keeps the address, a pause and the blocked links.** Every deployment of `infra/main.bicep` sets all three sharing settings. `provision-azure.ps1`, which `setup-all.ps1` also runs, therefore reads the live values first and passes them on; if it cannot read them, it stops before deploying. To set another address from there, use `provision-azure.ps1 -SharingReportEmail <address>`; an empty value (`''`) removes it, which turns sharing off. A new address does not end a pause.
+**Provisioning again keeps the address, a pause and the blocked links.** Every deployment of `infra/main.bicep` sets all three sharing settings. `provision-azure.ps1`, which `setup-all.ps1` also runs, therefore reads the live values, again after its last question, and passes them on; if it cannot read them, it stops before deploying. Do not block a link or pause sharing while the deployment itself runs: it could undo that. If you did, check both settings afterwards. To set another address from there, use `provision-azure.ps1 -SharingReportEmail <address>`; an empty value (`''`) removes it, which turns sharing off. A new address does not end a pause.
 
 **A deployment without the script can change all three.** If you deploy `infra/main.bicepparam` yourself, set these first, to what the API has now:
 
@@ -275,25 +350,31 @@ You need the whole link, which a report email contains unless the sender removed
 
 One account may [make its recipes public](ARCHITECTURE.md#public-recipes), for the demo and for new accounts. **Nobody may until you set its user ID.**
 
-1. Sign in to the site with that account, open **Account** and copy the **User ID**.
-2. Add the app setting `Publishing__OwnerUserId` with that value to the API web app: in the Azure portal **Settings > Environment variables > App settings**, or:
+1. Sign in to the site once with that account, by email and password. Keep **Account** open: it shows the **User ID**.
+2. Signed in with `az login`, run:
    ```powershell
-   $rg = "rg-recipevaultapp"
-   $app = az webapp list --resource-group $rg --query "[0].name" --output tsv
-   az webapp config appsettings set --resource-group $rg --name $app --settings "Publishing__OwnerUserId=<user-id>" --output none
+   ./scripts/provision-azure.ps1 -SetPublishingOwner -PublishingOwnerOnly
    ```
-   This restarts the API. Do not write the ID into a file in the repository.
-3. Reload the site. The account now has **Make public** on its recipes and the **Manage demo** page.
+   Add `-UseDeviceCode` if the sign-in window does not appear. Sign in to the site's External ID tenant as its [admin](#first-time-tenant-admin).
+3. Type the account's email address when asked. The script finds the account and shows when it was created and its User ID.
+4. Compare that with the User ID on the site, and type `yes` only if they are the same. If another account is set now, the script asks once more before it replaces it.
+5. The script changes this one setting, `Publishing__OwnerUserId` on the API web app, reads it back and deploys nothing. The API restarts. Reload the site: the account now has **Put in the demo** in a recipe's window and the **Manage demo** page.
 
-**After Remove, a browser may still show the recipe's photo for up to 24 hours,** if it had loaded it before. Recipes already given to an account stay there.
+Without `-PublishingOwnerOnly` the same happens as part of a whole provisioning. With `-WhatIf` the script does not sign in to the tenant or look anything up, because a first sign-in can record a consent there, and the preview keeps the account that is set now. Nothing is changed unless exactly one enabled account signs in with that address, and the setting is not written if somebody else changed it while the script waited for you. `-PublishingOwnerOnly` refuses options that it would not use, such as `-SharingReportEmail`. The address and the ID go into no file, log or deployment history, but PowerShell's own recording holds all that is on screen, so do not run this with `Start-Transcript` on.
 
-**To turn it off,** clear the setting: the public recipes leave the demo and new accounts get only the built-in samples. Nothing stored is deleted, so setting the ID again brings the public recipes back.
+**What it may do in the tenant:** it asks Microsoft Graph for `User.Read` and `User.Read.All`, both read-only, and signs out when it is done. The first time, the admin has to agree to the second. That consent stays in the tenant, for the app **Microsoft Graph Command Line Tools**, until you remove it there. Microsoft can also put rights that you agreed to earlier for that app, such as those of `setup-entra.ps1`, in the same sign-in.
+
+**After a recipe is taken out of the demo, a browser may still show the recipe's photo for up to 24 hours,** if it had loaded it before. Recipes already given to an account stay there.
+
+**To turn it off,** run `./scripts/provision-azure.ps1 -ClearPublishingOwner -PublishingOwnerOnly`: the public recipes leave the demo and new accounts get only the built-in samples. Nothing stored is deleted, so setting the account again brings the public recipes back.
+
+An empty setting also brings the app's own recipes back to the demo, those that you replaced or turned off too.
 
 What anyone can read of them is limited per minute and per day ([the limits](ARCHITECTURE.md#failures-and-retries)).
 
-**Provisioning again keeps the setting.** `provision-azure.ps1` reads the live value and passes it on, as it does for [sharing](#shared-links-settings-and-takedown), and never prints it. If you deploy `infra/main.bicepparam` yourself, set `RV_PUBLISHING_OWNER_USER_ID` to the value first: not set or empty, the deployment turns public recipes off.
+**Provisioning again keeps the setting.** Without either switch, `provision-azure.ps1` reads the live value and passes it on, as it does for [sharing](#shared-links-settings-and-takedown), and never prints it. If you deploy `infra/main.bicepparam` yourself, set `RV_PUBLISHING_OWNER_USER_ID` to the value first: not set or empty, the deployment turns public recipes off.
 
-*Not run against Azure.*
+*Tested with stand-ins for Azure, GitHub and Graph; not run against the real ones.*
 
 ## Delete a user's sign-in account
 
@@ -384,6 +465,7 @@ $env:RV_ENTRA_CLIENT_ID = "<client-id>"
 # Optional: $env:RV_SHARING_REPORT_EMAIL = "<address>" (turns sharing recipes on; not set, sharing is off, also if it is on now; never put it in main.bicepparam)
 # Optional: $env:RV_SHARING_ENABLED = "false" (keeps sharing paused; not set, a pause ends)
 # Optional: $env:RV_SHARING_BLOCKED_LINKS = "<hashes>" (keeps the links you took down closed; not set, they all open again; never put it in main.bicepparam)
+# Optional: $env:RV_DELETED_RECIPES_ENABLED = "false" (keeps Recently deleted switched off; not set, it is on)
 # Optional: $env:RV_PUBLISHING_OWNER_USER_ID = "<user-id>" (the account that may make recipes public; not set, public recipes are off, also if they are on now; never put it in main.bicepparam)
 
 az deployment group create `
@@ -511,6 +593,7 @@ The request needs no sign-in and sends nothing about any user. Keep the account'
   - `Ignore` entries: resources in the group that this deployment does not include, such as the External ID tenant.
 - `.github/workflows/codeql.yml` and `.github/workflows/secret-scan.yml` scan the code and the history. CodeQL skips the same files as CI, except that it also skips the rest of `scripts/` (shell and Python) and all of `infra/`, and does scan the other workflows. The secret scan runs on every push to `main` and every pull request to it, docs included. `.github/workflows/dependency-review.yml` checks new dependencies on pull requests that change `package.json`, `package-lock.json`, a `.csproj`, `server/global.json` or a workflow.
 - `.github/workflows/actionlint.yml` checks every workflow file with actionlint on pushes to `main` and pull requests to it that change any file in `.github/workflows/`. Any finding fails it. It deploys nothing.
+- `.github/workflows/setup-scripts.yml` tests the PowerShell setup scripts on pushes to `main` and pull requests to it that change a `scripts/*.ps1` file or the workflow itself. `scripts/test_provision_azure.ps1` runs them against stand-ins, so it signs in to nothing, needs no secret and deploys nothing. It is not a required check.
 - `.github/workflows/nuget-audit.yml` looks every Thursday, or when started by hand, for known security advisories in the NuGet packages of every .NET project, the Cosmos DB tests included. It covers indirect packages, which Dependabot does not, and fails with a list of each package, its version, severity, advisory and the projects that use it. `scripts/nuget-vulnerabilities.py` decides, because `dotnet list package --vulnerable` succeeds even when it finds something; CI's API job runs its tests (`scripts/test_nuget_vulnerabilities.py`). It signs in to nothing and deploys nothing.
 - `.github/workflows/cosmos-soak.yml`, started by hand, runs the Cosmos DB tests 20 times at once to measure how reliable the emulator is. It deploys nothing.
 - `.github/workflows/deploy-web.yml` builds the SPA, uploads only `dist/` to the Static Web App (`skip_api_build: true`), then smoke-checks the live site: it must answer 200 with the app shell and the same hashed script as this build within about two to three minutes, or the job fails. It has no trigger of its own; CI calls it.
@@ -520,6 +603,8 @@ The request needs no sign-in and sends nothing about any user. Keep the account'
 **Scheduled workflows switch themselves off.** In a public repository, GitHub disables scheduled workflows when no repository activity has occurred in 60 days ([Disabling and enabling a workflow](https://docs.github.com/en/actions/managing-workflow-runs-and-deployments/managing-workflow-runs/disabling-and-enabling-a-workflow)). Here that is `keep-warm.yml` (every 15 minutes), the weekly CodeQL scan in `codeql.yml` and the weekly `nuget-audit.yml`; after a quiet spell, check they are still on. To turn one back on: the repository's **Actions** tab > the workflow in the left sidebar > **Enable workflow**, or `gh workflow enable <file name>` (for example `gh workflow enable codeql.yml`).
 
 ## Run the Cosmos DB tests
+
+**Set aside since 2027-01-01,** because the app is moving to PostgreSQL. CI builds these tests but does not run them, and Deploy API does not wait for them. To bring them back, set the repository variable `RUN_COSMOS_TESTS` to `true` (GitHub > Settings > Secrets and variables > Actions > Variables). What this file says about them in CI is then true again.
 
 `server/tests/RecipeVault.CosmosTests` tests the Cosmos DB repository against the Azure Cosmos DB emulator. The project is not in `server/RecipeVault.slnx`, so the normal test run needs no emulator. Every test is in the `CosmosEmulator` category; without the emulator they **fail** with instructions, they never skip.
 

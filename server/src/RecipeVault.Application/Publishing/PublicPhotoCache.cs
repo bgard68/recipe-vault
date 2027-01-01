@@ -5,7 +5,9 @@ namespace RecipeVault.Application.Publishing;
 /// <summary>
 /// The pictures that are public now. Each is read from the store on its first request and not with the
 /// recipes: twenty of them are megabytes, and reading those again every ten minutes would use up the
-/// store's free throughput. Kept while a public recipe names it, which is 20 of at most 100 KB.
+/// store's free throughput. Kept while a public recipe names it, which is
+/// <see cref="PublicationLimits.MaxPhotos"/> of at most 100 KB. One of a recipe that is turned off is not
+/// given out, because the snapshot does not name it.
 /// </summary>
 public sealed class PublicPhotoCache(IPublicationStore store, PublicRecipeCache recipes)
 {

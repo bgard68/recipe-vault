@@ -2,6 +2,7 @@ using System.Text.Json.Serialization;
 using Azure.Core;
 using Azure.Identity;
 using RecipeVault.Application.Account;
+using RecipeVault.Application.DeletedRecipes;
 using RecipeVault.Application.Idempotency;
 using RecipeVault.Application.Photos;
 using RecipeVault.Application.Publishing;
@@ -28,6 +29,7 @@ builder.Services.AddSingleton<UserDataService>();
 builder.Services.AddRecipeVaultSharing();
 builder.Services.AddRecipeVaultPhotos();
 builder.Services.AddRecipeVaultPublishing();
+builder.Services.AddRecipeVaultDeletedRecipes();
 builder.Services.AddSingleton(UserDocumentKinds.MealPlan);
 builder.Services.AddSingleton(UserDocumentKinds.ShoppingList);
 builder.Services.AddSingleton(typeof(UserDocumentService<,>));
@@ -49,7 +51,7 @@ builder.Services.ConfigureHttpJsonOptions(json =>
 var app = builder.Build();
 
 // Chooses the stores (recipes, Idempotency-Key records, share links, meal plan and shopping list, photos,
-// public recipes) now rather than on the first request, so a hosted instance without Cosmos DB configured fails to
+// public recipes, deleted recipes) now rather than on the first request, so a hosted instance without Cosmos DB configured fails to
 // start (AddInfrastructure refuses the local file on App Service) instead of looking healthy until
 // someone saves a recipe. Built through the Application's services, which between them hold every
 // store: WebApi never takes a store port itself (ApplicationPortArchitectureTests).
@@ -58,6 +60,7 @@ app.Services.GetRequiredService<RecipePageService>();
 app.Services.GetRequiredService<UserDataService>();
 app.Services.GetRequiredService<RecipePhotoService>();
 app.Services.GetRequiredService<PublicationService>();
+app.Services.GetRequiredService<DeletedRecipeService>();
 
 if (app.Services.GetRequiredService<LocalDevAuthGate>().IsEnabled)
 {
@@ -117,6 +120,7 @@ app.UseAuthorization();
 
 app.MapHealthAndAuthEndpoints();
 app.MapRecipeEndpoints();
+app.MapDeletedRecipeEndpoints();
 app.MapPhotoEndpoints();
 app.MapSharingEndpoints();
 app.MapPublicationEndpoints();

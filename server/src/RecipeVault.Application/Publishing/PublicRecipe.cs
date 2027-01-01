@@ -79,9 +79,25 @@ public sealed record PublicRecipe(
     /// <summary>Random, so it says nothing about the owner's recipe.</summary>
     public static string NewId() => IdPrefix + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8));
 
-    public static PublicRecipe From(Publication publication)
+    /// <summary>The app's recipe that this one is shown instead of, in the demo; null when it is one more.</summary>
+    public string? Replaces { get; init; }
+
+    /// <summary>It goes with the app's own photo of the recipe it stands for. Left out of the JSON when it does not.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool AppPhoto { get; init; }
+
+    /// <summary>
+    /// Whose photo <see cref="AppPhoto"/> is, for a recipe that is not in the demo: nothing else would say
+    /// it, as it replaces nothing there. Null for one in the demo, where <see cref="Replaces"/> says it.
+    /// </summary>
+    public string? AppPhotoOf { get; init; }
+
+    /// <param name="publication">What the owner published.</param>
+    /// <param name="builtInId">The app's recipe that it stands for; null when it is an ordinary one.</param>
+    public static PublicRecipe From(Publication publication, string? builtInId = null)
     {
         var content = publication.Content;
+        var appPhoto = publication.AppPhoto && builtInId is not null && content.Photo is null;
         return new PublicRecipe(
             publication.PublicId,
             publication.InDemo,
@@ -97,7 +113,12 @@ public sealed record PublicRecipe(
             content.Steps,
             content.Notes,
             content.SourceUrl,
-            content.Photo);
+            content.Photo)
+        {
+            Replaces = publication.InDemo ? builtInId : null,
+            AppPhoto = appPhoto,
+            AppPhotoOf = appPhoto && !publication.InDemo ? builtInId : null,
+        };
     }
 }
 

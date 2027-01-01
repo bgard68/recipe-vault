@@ -128,7 +128,7 @@ recipe deleted there stays deleted (`src/api/recipesLocal.ts`). A sample recipe 
 added to such a list once, on the next visit, unless the user has deleted all the samples
 (`src/api/newSamples.ts`). An account gets it only through **Add back missing samples**. The demo has more
 recipes than a new account, in `src/data/demoRecipes.ts`: the API does not know them. The site's owner can add
-more from the app ([Public recipes](#public-recipes)).
+more from the app, put their own in the place of these, or turn these off ([Public recipes](#public-recipes)).
 
 **Privacy and terms.** `privacy.html` and `terms.html` are plain pages without scripts, built as
 extra Vite inputs (`vite.config.ts`) and linked from the sign-in screen and the footer. When to
@@ -467,7 +467,7 @@ place would lose an unsaved form.
 ## Public recipes
 
 One account, the site owner's, can put its own recipes in the demo and give them to new accounts, from the
-recipe's window ("Make public") and the "Manage demo" page. Nobody else sees either. The account is the one
+recipe's window, its form and the "Manage demo" page. Nobody else sees any of that. The account is the one
 whose user ID is in `Publishing:OwnerUserId` ([setup](setup.md#public-recipes)). Empty, the default, means that
 nobody may publish, the public list is empty and new accounts get only the built-in samples; what was published
 stays stored for when it is set again.
@@ -476,6 +476,23 @@ stays stored for when it is set again.
   category, difficulty, times, servings, tags, ingredients, steps and source address, and the notes and the
   owner's photo only if ticked. The user ID, the recipe's own ID, rating, favorite mark, photo link and dates
   are left out. A later edit is not public until the owner updates it.
+- **Manage demo** is one list of the owner's recipes and those that come with the app, each with one switch: in the
+  demo or not. The switch moves only when the change is confirmed. An own recipe that stands for one of the app's is one
+  row with it (`src/utils/demoRows.ts`). **More** gives the recipe to new accounts, opens its notes and photo, or copies
+  the app's recipe into the owner's own, unless the owner has one of that name. A notice at the top says how many
+  recipes were edited, and its **Update all** sends those that need no question.
+- **Notes and photo** of the owner's own go out only after a question that shows them, each with a box to tick. It is
+  asked when they could go out for the first time or have changed since (`questionFor` in `demoRows.ts`, the one rule
+  for the page, the recipe's window and the form).
+- **Save and Update Demo** is in the form of a recipe that is in the demo. It saves first and then updates, or asks
+  about new notes or a new photo. Enter in a field only saves. If the update fails, the recipe stays saved, and a bar
+  says so and offers to try again.
+- **Two devices.** The API stores all places of a recipe as they are sent. So an action that publishes, updates or moves
+  one reads the list again first (`latestAction.ts`, `useDemoUpdate.ts`). Nothing is sent when what the owner ticked was
+  said of other places than the recipe is in now.
+- **Linking in the background.** The app links the samples of the owner's account, and each new copy, by itself
+  (`useCopyLinks.ts`). An action pressed meanwhile waits for that, for 10 seconds at most; then nothing is sent, and the
+  owner is told.
 - **The public ID** is `seed-pub-` and 16 random hex characters. Making a recipe public again after removing it
   gives a new one.
 - **Reading them** needs no sign-in, with rate limits and [daily byte budgets](#daily-byte-budgets) of their own.
@@ -486,13 +503,36 @@ stays stored for when it is set again.
 - **The demo** shows its built-in recipes at once and adds the public ones when they arrive. A copy the visitor
   has not changed follows updates and removal; a changed one stays, and a deleted one stays deleted. If the API
   does not answer, the demo goes on without them.
+- **In the place of the app's.** One of the owner's recipes can stand for one that comes with the app, by a
+  stored [link](DATABASE.md#links-to-the-apps-recipes) between the two. While the owner's is public in the demo, the
+  list says which one it `replaces`, and the demo shows it instead. That is worked out each time the list is read
+  from the store, so the app's recipe comes back by itself when the owner's is removed or deleted, or when the setting is
+  emptied. A link is one to one, except that one to a deleted recipe may be replaced. An own recipe that only has the
+  name of one of the app's is not linked unasked: the page offers **Use mine** or **Keep both**, and neither sends the
+  recipe out.
+- **Off.** The owner can turn off a recipe that comes with the app, also without one of their own in its place.
+  Neither version is in the demo then, and the list names the app's under `hidden`. Off is one write to the links, and it
+  outlives the deletion of the owner's recipe. After it the owner's version is taken out of the demo as stored
+  too; if that step fails the answer is a 503, and the same request again finishes it. Publishing the owner's
+  version in the demo turns it on again, after the new version is saved, so the app's does not show in between.
+- **In a visitor's list** a replaced or hidden recipe goes, unless the visitor changed it or has it open. Its
+  rating and favorite mark go over to the one in its place, and come back with it. One that the visitor deleted stays
+  deleted, and so does the one that would take its place. "Add back missing samples" and "Reset" leave out what is
+  replaced or hidden (`src/api/replacedSamples.ts`). Until the public list has arrived, a first visit shows the app's.
+- **The app's own photo.** A recipe that stands for one of the app's can go out with the app's photo (`appPhoto`)
+  instead of the owner's. That is a file of the web app, so the API neither stores nor sends it for this. The API accepts
+  it only while the recipe still has that photo: it is the sample itself and has no picture of its own, or its
+  picture is the one that was uploaded for the copy.
 - **A new account** gets those marked for new accounts with the samples, as recipes of its own: later updates
   and removal do not change them. An existing account gets them only through "Restore sample recipes". Their
-  photo is shown only while it is public.
+  photo is shown only while it is public. One that stands for a sample is given instead of it, under the
+  sample's ID, so the account has one recipe and not two, also while the owner has it turned off in the demo. Such a
+  recipe shows the app's photo while it has the sample's title, and otherwise none: the owner's own photo does not
+  go with it. The owner's own account gets the app's samples.
 - **Deleting the recipe,** or all recipes, in the owner's account ends its publication too, also while the setting
   is empty. Removing the recipe's photo removes the public copy of it; replacing the photo does not, until the
-  owner updates.
-- **After Remove,** a browser that has already loaded the photo can show it for up to 24 hours, and copies in
+  owner updates. Deleting all recipes with "Delete my data" also removes the links, and with them every Off.
+- **After a recipe is taken out,** a browser that has already loaded the photo can show it for up to 24 hours, and copies in
   accounts stay.
 
 ## API
@@ -506,7 +546,10 @@ stays stored for when it is set again.
 | GET | `/api/recipes/{id}` | One recipe, with its ETag |
 | POST | `/api/recipes` | Create; accepts `Idempotency-Key` |
 | PUT | `/api/recipes/{id}` | Update; accepts `If-Match` |
-| DELETE | `/api/recipes/{id}` | Delete; accepts `If-Match` |
+| DELETE | `/api/recipes/{id}` | Delete, and keep it for 30 days ([Deleted recipes](#deleted-recipes)); accepts `If-Match`. With `?undo=true` only if it can be kept, and the answer has its `deletedId` |
+| GET, DELETE | `/api/deleted-recipes` | The user's deleted recipes that are still kept, newest first, without their content, and whether the list is `full`; DELETE removes them all for good, 204. It needs the header `X-Confirm-Delete-All: delete-chosen-data`, as deleting chosen data does, or it is a 400 and nothing is deleted: a request to remove one whose ID is empty or a dot arrives here |
+| POST | `/api/deleted-recipes/{id}/restore` | Put one back; returns `recipe` and `newId`, with its ETag. 404 when it is not kept (any more), 422 with a `code` when a limit is reached |
+| DELETE | `/api/deleted-recipes/{id}` | Remove one for good; 204, also when it was not there |
 | POST | `/api/recipes/import` | Import up to 100 recipes at once, all or nothing; accepts `Idempotency-Key` |
 | POST | `/api/recipes/samples/restore` | Restore missing samples, or reset them |
 | GET, PUT, DELETE | `/api/recipes/{id}/photo` | The user's [own picture](#pictures-of-a-recipe) of the recipe. GET answers with the JPEG; PUT takes one as the raw body (`image/jpeg`); PUT and DELETE answer with the recipe and its new ETag |
@@ -517,9 +560,11 @@ stays stored for when it is set again.
 | DELETE | `/api/shares` | Turn off all of the user's links; 204 once none works, also when there were none. It works while sharing is off, is not atomic, is safe to repeat and shares the import rate limit |
 | POST | `/api/shared` | Open a shared link (anonymous): `{ "token": "..." }` in the body; returns `recipe` and `reportEmail`, or 404 if the link does not work |
 | DELETE | `/api/me/data` | Delete the user's recipes, meal plan, shopping list or several of these, chosen with `parts` (below); needs the header `X-Confirm-Delete-All` |
-| GET | `/api/publications` | The owner's [public recipes](#public-recipes) and the limit, 20. Each says whether publishing it again would change what is public (`changed`), and whether that is so for the notes or the photo (`notesChanged`, `photoChanged`). Owner only: 403 for others |
-| PUT, DELETE | `/api/recipes/{id}/publication` | Make the recipe public or update it, or remove it; DELETE is 204 also when it was not public. PUT is a 409 when the recipe's notes or photo are no longer what the owner was shown, and a 422 past a [limit](DATABASE.md#limits). Owner only |
-| GET | `/api/public/recipes` | The public recipes (anonymous), with an ETag |
+| GET | `/api/publications` | The owner's [public recipes](#public-recipes), the limits (`limit` 50, `newAccountsLimit` 20, `photosLimit` 20) and, as `builtIns`, the links to the app's recipes. Each public recipe says whether publishing it again would change what is public (`changed`), and whether that is so for the notes or the photo (`notesChanged`, `photoChanged`). Owner only: 403 for others |
+| PUT | `/api/publications/built-ins` | Change links to the app's recipes: `{ "changes": [...] }` with 1 to 100 of them, all or none. Each has a `builtInId` and, if wanted, `recipeId` (null unlinks), `hidden`, `copiedPhoto` and `keepBoth`, which adds; what is left out stays. Returns all links. 404 when a recipe named is not the owner's, 409 when a link would not be one to one. Safe to repeat. Owner only |
+| PUT, DELETE | `/api/recipes/{id}/publication` | Make the recipe public or update it, or remove it; DELETE is 204 also when it was not public. PUT is a 409 when the recipe's notes or photo are no longer what the owner was shown, and a 422 past a [limit](DATABASE.md#limits), with a `code` (`recipes`, `newAccounts`, `total` or `photos`) except when the recipe itself is too long. `appPhoto` may be left out. Owner only |
+| PUT | `/api/recipes/{id}/publication/places` | Change only where a public recipe is shown: `inDemo` and `forNewAccounts`, both needed and at least one true. What is public of it stays as it is, and one that is off stays off. 404 when it is not public, 422 as above. Owner only |
+| GET | `/api/public/recipes` | The public recipes (anonymous), with an ETag. A recipe has `replaces`, `appPhoto` and `appPhotoOf` (whose photo that is, for one only new accounts get), and the list `hidden`, only when there is something to say |
 | GET | `/api/public/photos/{hash}` | The photo of a public recipe (anonymous), or 404 if it is not public now |
 
 Every route except the health check, the sign-in status, `/api/shared` and `/api/public` requires sign-in, by a fallback policy, so a new endpoint is
@@ -575,8 +620,8 @@ too long to hand out would be a 503, never a list cut short.
 **Deleting data.** `DELETE /api/me/data?parts=...` with the header `X-Confirm-Delete-All:
 delete-chosen-data` deletes the signed-in user's data named in `parts`:
 one or more of `recipes`, `mealPlan` and `shoppingList`, separated by commas, each at most once. An
-empty, unknown or repeated name is a 400 and nothing is deleted. `recipes` covers the recipes, their
-shared links and the idempotency records. Sharing is ended before the recipes are deleted, so that no link
+empty, unknown or repeated name is a 400 and nothing is deleted. `recipes` covers the recipes, the
+[deleted ones](#deleted-recipes) still kept, their shared links and the idempotency records. Sharing is ended before the recipes are deleted, so that no link
 outlives them, and once more after, for a link made meanwhile. Without `parts` the call does the same as `recipes`, because
 a tab opened before the choice existed promised its user only that; its header value is the older
 `delete-all-my-recipes`. The wrong value, or none, is a 400 and nothing is deleted. The two values
@@ -585,6 +630,34 @@ shopping list; it refuses the new value. The answer has `deletedCount`, the numb
 call deleted, and, when `parts` was sent, `deletedParts`. It is not atomic, and it is safe to repeat:
 a second call answers 0. The samples marker stays, so the samples do not come back on the next list. It shares the import rate limit, per address and per user,
 and logs only the chosen parts, the counts and a trace id (`UserDataService`, `AccountEndpoints`, `CosmosUserDataEraser`).
+
+### Deleted recipes
+
+A deleted recipe is kept for 30 days with its picture, and its owner can put it back (`DeletedRecipeService`;
+what is stored is in [DATABASE.md](DATABASE.md#deleted-recipe)).
+
+- **In the app,** a bar with **Undo** stays for 10 seconds after a delete. The time stands still while the
+  pointer or the focus is on it, another message is in its place, or the page is hidden. After that the recipe is
+  in the window **Recently deleted** (beside Refresh; on a phone, in the **More** menu), where it can be restored
+  or deleted forever. The demo and the local preview without an API have no such window: they hold the last deleted
+  recipe in the tab's memory (`src/api/deletedLocal.ts`), and the bar stays until it is used or closed.
+- **Delete all forever** names no recipes in its request, so the window reads the list again after the yes. If that
+  finds a recipe that was not on screen, nothing is deleted, and the new list is shown and asked about. One that
+  another device deletes between this read and the request is still erased unseen (`useRecentlyDeleted.ts`).
+- **What ends at once:** the recipe's shared links and its public copy. A restore does not bring them back.
+- **How many:** up to 100 recipes, and 20 MB with their pictures. After a delete the oldest make room. If that
+  fails, a few too many stay until the next delete, or until their 30 days are over. `full` in the list means that
+  there are 100 or that they reach 19 MB.
+- **A restore** gives the recipe its old ID, so the meal plan opens it again. If another recipe has that ID by
+  now, it gets a new one, always the same for the same deleted recipe, and `newId` is true. The
+  [limits](DATABASE.md#limits) still apply: past one it is a 422 whose `code` is `recipes`, `storage` or
+  `photos`, and nothing changes. The same restore sent again within 24 hours gets the same answer and makes no
+  second recipe.
+- **`?undo=true` on a delete** is what the web app sends, because it tells the user that the recipe can be put
+  back. A recipe too large to keep is then a 422, and while the switch `DeletedRecipes:Enabled` is off every
+  delete is a 409; nothing is deleted. Without it, as an older tab sends it, the delete is for good in both cases.
+- **Rate limits:** a restore counts as saving a picture, and removing all of them as an import.
+- Somebody else's ID, a malformed one and one that is gone get the same answer.
 
 ### Pictures of a recipe
 
@@ -604,8 +677,9 @@ three times, then it is a 409. Removing answers 200 also when there was no pictu
   through the web app's canvas is sRGB.
 - **Who sees it:** only its owner, unless the site's owner includes their own in a [public recipe](#public-recipes). A shared link shows neither the picture nor that there is one. A recipe
   in a list has the `photo` name, never the picture.
-- **When one recipe is deleted,** Cosmos DB deletes it and its picture in one batch, both or neither
-  (`CosmosRecipeDeletion.cs`), so an API that stops half-way leaves no picture behind.
+- **When one recipe is deleted,** Cosmos DB moves it and its picture to the [deleted recipes](#deleted-recipes)
+  in one batch, both or neither (`CosmosDeletedRecipeStore.cs`), so an API that stops half-way leaves no picture
+  behind. A delete for good is one batch too (`CosmosRecipeDeletion.cs`).
 - **When samples are reset, or with "delete my data",** and in the local store, the pictures are removed
   last. If that fails, the request fails, nobody can open the picture any more, and the same request again
   removes it, also when the recipe is already gone (`RecipeRemovalService.cs`).
@@ -802,7 +876,7 @@ Reading public recipes and their photos has two of the same kind: 60 a minute pe
 (`RateLimiting:PublicPermitsPerMinuteInTotal`). Once the total is used up, the demo shows only what it already has.
 
 Saving pictures has a limit of its own, 30 a minute per address and per user (`RateLimiting:PhotosPerMinute`,
-`UserPhotosPerMinute`), because each writes up to 133 KB to the store at once. Making a recipe public counts towards it too. These requests, and the ones
+`UserPhotosPerMinute`), because each writes up to 133 KB to the store at once. Making a recipe public, changing where it is public and restoring a deleted one count towards it too. These requests, and the ones
 that load a picture, count towards the 120 a minute as well.
 
 One user can also have at most 4 recipe lists (`GET /api/recipes`, paged or not) running at the
@@ -928,7 +1002,8 @@ export them all, edit or delete them, import new ones up to the per-user limits 
 and make links to them. The same goes for the meal plan and the shopping list, which cannot be shared.
 Not another user's data. A link the attacker made keeps working after the sessions are revoked, so once
 the account is back, the user should choose **Account > Stop All Sharing…**, which ends every link at
-once.
+once. Recipes the attacker deleted can be put back from **Recently deleted** for 30 days, unless they were
+removed there too or there were more than it keeps.
 
 1. **Stop new sign-ins and token renewals.** In the Entra admin center for the External ID
    tenant: **Users > (the user) > Revoke sessions**, or Microsoft Graph

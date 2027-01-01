@@ -3,6 +3,7 @@
 import { canonicalSampleId } from '../api/sampleRestore';
 import { DEMO_RECIPES } from '../data/demoRecipes';
 import { SAMPLE_PHOTOS } from '../data/samplePhotos';
+import type { BuiltInLink } from '../types/publicRecipe';
 import type { Recipe, RecipeInput } from '../types/recipe';
 import { photoToBase64 } from './backupPhotos';
 import { ApiError, requestErrorMessage } from './errors';
@@ -93,6 +94,88 @@ export function copiesWithoutPhoto(recipes: readonly Recipe[]): PhotoWanted[] {
     const builtIn = DEMO_RECIPES[position];
     if (!hasPhotoFile(builtIn) || same.some(({ photo }) => photo)) return [];
     return [{ recipe: same[0], builtIn }];
+  });
+}
+
+/** Whether the recipe still says what the app's does. Its rating, favorite and photo do not count. */
+export const isUnedited = (recipe: Recipe, builtIn: Recipe): boolean =>
+  splitRepeats(importEntries([asNewRecipe(builtIn)]), [{ ...recipe, rating: 0, favorite: false }]).repeated.length > 0;
+
+/**
+ * Whether the recipe still has the app's own photo, by the same rule as the API: it is the sample itself,
+ * without a photo of its own, or has the very picture that was uploaded for the copy.
+ */
+export const hasAppPhoto = (recipe: Recipe, link: Pick<BuiltInLink, 'builtInId' | 'copiedPhoto'>): boolean =>
+  recipe.photo ? recipe.photo === link.copiedPhoto : recipe.id === link.builtInId;
+
+/** Whether the demo shows this copy by showing the app's recipe. One whose photo was never uploaded does too. */
+export const isUneditedCopy = (
+  recipe: Recipe,
+  builtIn: Recipe,
+  link: Pick<BuiltInLink, 'builtInId' | 'copiedPhoto'>
+): boolean => (!recipe.photo || hasAppPhoto(recipe, link)) && isUnedited(recipe, builtIn);
+
+/** A recipe of the owner's with the name of one of the app's, which has no copy yet. */
+export interface SameName {
+  builtInId: string;
+  recipeId: string;
+  title: string;
+}
+
+/** By the app's ID, its copy; only those that are still in the list. */
+function livingLinks(recipes: readonly Recipe[], links: readonly BuiltInLink[]): Map<string, string> {
+  const ids = new Set(recipes.map(({ id }) => id));
+  const living = new Map<string, string>();
+  for (const { builtInId, recipeId } of links) if (recipeId !== null && ids.has(recipeId)) living.set(builtInId, recipeId);
+  return living;
+}
+
+/** The built-in recipes still to be copied: a copy that the owner has renamed is known by its link. */
+export function withoutCopy(recipes: readonly Recipe[], links: readonly BuiltInLink[]): Recipe[] {
+  const living = livingLinks(recipes, links);
+  return missingBuiltIns(recipes).filter(({ id }) => !living.has(id));
+}
+
+/** Whether neither has another link. For one pair that has, the API refuses the whole request. */
+export function mayLink(
+  recipes: readonly Recipe[],
+  links: readonly BuiltInLink[],
+  { builtInId, recipeId }: Pick<SameName, 'builtInId' | 'recipeId'>
+): boolean {
+  const living = livingLinks(recipes, links);
+  const mine = living.get(builtInId);
+  return mine === undefined ? ![...living.values()].includes(recipeId) : mine === recipeId;
+}
+
+/** The samples that the owner's account was given, by ID, that are not linked yet. They need no question. */
+export function samplesToLink(recipes: readonly Recipe[], links: readonly BuiltInLink[]): string[] {
+  const ids = new Set(recipes.map(({ id }) => id));
+  const living = livingLinks(recipes, links);
+  const linked = new Set(living.values());
+  const keptBeside = new Set(links.filter((one) => one.keepBoth.includes(one.builtInId)).map((one) => one.builtInId));
+  return DEMO_RECIPES.map(({ id }) => id).filter(
+    (id) => ids.has(id) && !living.has(id) && !linked.has(id) && !keptBeside.has(id)
+  );
+}
+
+/**
+ * Those to ask about: use the owner's in place of the app's? Not where two of the owner's recipes share the
+ * name, and not again where the answer was to keep both.
+ */
+export function sameNames(recipes: readonly Recipe[], links: readonly BuiltInLink[]): SameName[] {
+  const byTitle = new Map<string, Recipe[]>();
+  for (const recipe of recipes) {
+    const key = titleKey(recipe.title);
+    byTitle.set(key, [...(byTitle.get(key) ?? []), recipe]);
+  }
+  const ids = new Set(recipes.map(({ id }) => id));
+  const living = livingLinks(recipes, links);
+  const linked = new Set(living.values());
+  return DEMO_RECIPES.flatMap(({ id: builtInId, title }) => {
+    const [mine, ...others] = byTitle.get(titleKey(title)) ?? [];
+    if (!mine || others.length > 0 || ids.has(builtInId) || living.has(builtInId) || linked.has(mine.id)) return [];
+    if (links.find((one) => one.builtInId === builtInId)?.keepBoth.includes(mine.id)) return [];
+    return [{ builtInId, recipeId: mine.id, title: mine.title }];
   });
 }
 

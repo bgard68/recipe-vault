@@ -58,8 +58,12 @@ export function useDialogFocus(panelRef: RefObject<HTMLElement | null>): void {
   // Captured during the first render, before React commits: an autoFocus child is focused
   // during commit, before any effect runs, so reading activeElement in the effect would
   // record that child instead of the opener.
+  // The body is what has focus when nothing has, so it is no opener: this hook's cleanup can run
+  // after the user has gone on to another control, and giving focus to the body could take it from there.
   const [opener] = useState<HTMLElement | null>(() =>
-    document.activeElement instanceof HTMLElement ? document.activeElement : null
+    document.activeElement instanceof HTMLElement && document.activeElement !== document.body
+      ? document.activeElement
+      : null
   );
   // The element focused inside the panel on first open. Refs survive StrictMode's dev-only
   // unmount/remount of effects, so the remount can put focus back here (e.g. the autoFocus

@@ -3,15 +3,17 @@ import { captureApiSession, getCurrentSession } from '../api/authSessionStore';
 import { newIdempotencyKey } from '../api/idempotencyKey';
 import { importRecipes } from '../api/recipesApi';
 import type { RecipeVersions } from '../api/recipeVersions';
+import { DEMO_RECIPES } from '../data/demoRecipes';
+import type { BuiltInChange, BuiltInLink } from '../types/publicRecipe';
 import type { Recipe, StorageMode } from '../types/recipe';
 import {
   asNewRecipe,
   builtInPhoto,
   copiedText,
   copiesWithoutPhoto,
-  missingBuiltIns,
   photosForSaved,
   titleKey,
+  withoutCopy,
   type PhotoWanted,
 } from '../utils/builtInRecipes';
 import { ApiError, isDomException, reportError, requestErrorMessage } from '../utils/errors';
@@ -19,9 +21,12 @@ import { mayHaveBeenSaved, sentence } from '../utils/importMessage';
 import type { PhotoToAdd } from '../utils/importPhotos';
 import { halve, importEntries, planImport, type ImportChunk } from '../utils/importPlan';
 import { stopsPhotosToo } from '../utils/photoTransfers';
+import type { RecipeChanges } from '../utils/recipeChanges';
 import { withSavedFirst } from '../utils/recipeList';
 import { KEYS_LAST_MS } from '../utils/unfinishedImports';
 import { trackAbortableWrite, trackWrite } from '../utils/writesInFlight';
+import { useChangedSince } from './useChangedSince';
+import { useCopiedPhotos } from './useCopiedPhotos';
 import { useImportPhotos, type ImportRun } from './useImportPhotos';
 import type { useRecipes } from './useRecipes';
 
@@ -32,13 +37,22 @@ interface UseAddBuiltInsOptions {
   storageMode: StorageMode;
   setRecipes: Dispatch<SetStateAction<Recipe[]>>;
   versions: RecipeVersions;
+  /** What this tab is changing. Asked for only after a render. */
+  changes: () => RecipeChanges;
   /** Shows the owner what is going on, and how it ended. */
   say: (text: string) => void;
   /** Reads the owner's recipes again: this device's list can be old. */
   readForRefresh: ReadForRefresh;
+  /** Which of the owner's recipes are copies, as far as that is known. */
+  links?: readonly BuiltInLink[];
   /** Replaceable for tests, which have no canvas. */
   readPhoto?: typeof builtInPhoto;
+  /** Gets the new copies as soon as they are saved, and once more with the photos they were given. */
+  onCopies?: (copies: readonly CopiedBuiltIn[]) => void;
 }
+
+/** A copy just made of one of the app's recipes. */
+export type CopiedBuiltIn = BuiltInChange & { recipeId: string };
 
 /** One import request. Sent again after an unclear answer, it is the same one, so nothing is saved twice. */
 interface Request {
@@ -60,6 +74,13 @@ function progressText({ copied, photosOfCopied, photos }: PhotoWork, done: numbe
   return copied > 1 ? `Copying ${Math.min(copied - photosOfCopied + done + 1, copied)} of ${copied}…` : null;
 }
 
+/** Which of the app's recipes each of these, just saved, is a copy of. */
+const copiesIn = (saved: readonly Recipe[]): CopiedBuiltIn[] =>
+  saved.flatMap(({ id, title }) => {
+    const builtIn = DEMO_RECIPES.find((one) => titleKey(one.title) === titleKey(title));
+    return builtIn ? [{ builtInId: builtIn.id, recipeId: id }] : [];
+  });
+
 const newRequest = (chunk: ImportChunk): Request => ({ chunk, key: newIdempotencyKey(), startedAt: Date.now() });
 
 /**
@@ -72,33 +93,44 @@ export function useAddBuiltIns({
   storageMode,
   setRecipes,
   versions,
+  changes,
   say,
   readForRefresh,
+  links = [],
   readPhoto = builtInPhoto,
+  onCopies,
 }: UseAddBuiltInsOptions) {
   /** What to say in place of the message about the photos, when nothing at all went wrong. */
   const allDone = useRef<string | null>(null);
-  const { view, ...photos } = useImportPhotos({
-    storageMode,
-    notify: (message) => say(allDone.current ?? message),
-    setRecipes,
-    versions,
-  });
   const [adding, setAdding] = useState(false);
-  const [work, setWork] = useState<PhotoWork | null>(null);
-  const run = useRef<ImportRun | null>(null);
-  /** Requests that may have been saved. */
-  const unclear = useRef<Request[]>([]);
+  const copiedPhotos = useCopiedPhotos({ adding, onCopies });
+  const changedSince = useChangedSince(changes);
   const listed = useRef(recipes);
   useEffect(() => {
     listed.current = recipes;
   }, [recipes]);
+  const { view, ...photos } = useImportPhotos({
+    storageMode,
+    notify: (message) => say(allDone.current ?? (message || 'No photo was missing any more, so none was added.')),
+    setRecipes,
+    versions,
+    // The owner may have given a copy a photo of their own while the others were being sent, or be sending it
+    // now. Any other change leaves the copy out as well; the next press adds its photo.
+    isWanted: (recipeId) =>
+      !changedSince.has(recipeId) && !listed.current.some(({ id, photo }) => id === recipeId && photo),
+    onUploaded: copiedPhotos.uploaded,
+  });
+  const [work, setWork] = useState<PhotoWork | null>(null);
+  const run = useRef<ImportRun | null>(null);
+  /** Requests that may have been saved. */
+  const unclear = useRef<Request[]>([]);
 
   // As in useImportExport: once the session ends, the run is let go and nothing more is sent.
   useEffect(() => {
     if (!run.current || run.current.isCurrent()) return;
     run.current.controller.abort();
     run.current = null;
+    copiedPhotos.forget();
     setAdding(false);
   });
   useEffect(() => () => run.current?.controller.abort(), []);
@@ -172,6 +204,8 @@ export function useAddBuiltIns({
         versions.recordEach(saved.recipes, saved.etags);
         setRecipes((prev) => withSavedFirst(prev, saved.recipes));
         added.push(...saved.recipes);
+        const copies = copiesIn(saved.recipes);
+        if (copies.length > 0) onCopies?.(copies);
       } catch (error) {
         // Stopped because the session or the page is gone, which is not an error to report.
         if (controller.signal.aborted && isDomException(error, 'AbortError')) return null;
@@ -207,6 +241,7 @@ export function useAddBuiltIns({
       }
       if (signal.aborted || !mine.isCurrent()) return;
     }
+    copiedPhotos.expect(new Map(wanted.map(({ recipe, builtIn }) => [recipe.id, builtIn.id])));
     const start = { recipesText: text || null, added: 0, failed: [], unmatched: unread, unusable: 0 };
     await photos.add(toAdd, start, mine);
   };
@@ -216,6 +251,7 @@ export function useAddBuiltIns({
     if (run.current) return;
     const mine: ImportRun = { isCurrent: captureApiSession(), controller: new AbortController() };
     run.current = mine;
+    changedSince.start();
     try {
       setAdding(true);
       // The whole run counts as one write, or a delete of all recipes could start between two requests.
@@ -224,6 +260,7 @@ export function useAddBuiltIns({
       reportError('Add the built-in recipes', err);
       if (mine.isCurrent()) say(sentence(requestErrorMessage(err, 'Something went wrong')));
     } finally {
+      if (!mine.isCurrent()) copiedPhotos.forget();
       if (run.current === mine) {
         run.current = null;
         setAdding(false);
@@ -239,7 +276,7 @@ export function useAddBuiltIns({
       if (!stored) return;
       // This tab's list too: a long read can miss a recipe that is being edited elsewhere.
       const known = [...stored, ...listed.current];
-      const missing = missingBuiltIns(known).filter(({ id }) => !only || id === only.id);
+      const missing = withoutCopy(known, links).filter(({ id }) => !only || id === only.id);
       // Not where this tab has added a photo since the read.
       const withPhoto = new Set(listed.current.filter(({ photo }) => photo).map(({ id }) => id));
       const older = only ? [] : copiesWithoutPhoto(stored).filter(({ recipe }) => !withPhoto.has(recipe.id));

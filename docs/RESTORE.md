@@ -46,6 +46,7 @@ account uses periodic backup: see [If the account uses periodic backup](#if-the-
 
 | What happened | Do this |
 | --- | --- |
+| One user deleted a recipe in the last 30 days | They look in **Recently deleted** first (beside Refresh; on a phone, **More > Recently deleted**) and choose Restore: the recipe comes back with its photo. Free, no Azure access needed. It keeps at most 100 recipes and 20 MB, the oldest go first, and **Delete My Data** empties it ([how it works](ARCHITECTURE.md#deleted-recipes)). |
 | One user lost or broke their own recipes, and has an export from before | [Restore one user from an exported file](#restore-one-user-from-an-exported-file). Free, no Azure access needed. |
 | One user's data is wrong, no export, within 7 days | Restore the account to a new account, copy that user's recipes out as a file, then [import it as that user](#restore-one-user-from-an-exported-file). Delete the restored account. |
 | Everyone's data is wrong (a bad deploy, a bulk mistake), within 7 days | Restore the account, then [point the API at it](#point-the-api-at-the-data-again) or copy the data back. |
@@ -80,11 +81,12 @@ With continuous backup the restore is **self-service**: no support request. It a
    ```
 
    Do **not** pass `--disable-ttl True`. The container's `defaultTtl: -1` expires only the
-   24-hour idempotency records and the one-hour lookups of shared links that were never finished;
-   recipes have no `ttl`, so keeping TTL on deletes nothing that matters, and turning it off would
-   keep both for ever. (Microsoft warns
-   that a restore keeps TTL by default and that this can delete data: that applies to
-   containers whose data carries a TTL, which RecipeVault's recipes do not.)
+   24-hour idempotency records, the one-hour lookups of shared links that were never finished, and the
+   [deleted recipes](DATABASE.md#deleted-recipe) that are kept for 30 days, with the 24-hour records of
+   their restores. Recipes have no `ttl`, so keeping TTL on deletes none of them, and turning it off would
+   keep all of these for ever. (Microsoft warns
+   that a restore keeps TTL by default and that this can delete data: here that is a deleted recipe whose
+   30 days are over, which is not in the restored account.)
 3. **Wait** until the new account's status changes from *Creating* to *Online* (portal
    notifications). Do not delete or change the source account while the restore runs.
 4. **Know what is not restored.** Microsoft lists firewall and network settings, data-plane RBAC,
@@ -281,7 +283,7 @@ What to do depends on whether the file has to change (`src/utils/importMessage.t
    results as a JSON array. The user id is the token's `oid` claim (or `sub`); see
    [ARCHITECTURE.md](ARCHITECTURE.md#when-an-account-is-compromised). The `docType` filter
    leaves out the other documents (the samples marker, idempotency records, meal plan, shopping
-   list and share records), which have a `docType`; recipe
+   list, share records, pictures and deleted recipes), which have a `docType`; recipe
    documents have none ([DATABASE.md](DATABASE.md#recipe)). This route does not bring back the meal
    plan, the shopping list or shared links. Other fields in the results
    (`id`, `userId`, `_rid`, `_etag`, `createdAt` and the like) can stay in the file: the API

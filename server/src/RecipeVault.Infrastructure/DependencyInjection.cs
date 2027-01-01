@@ -5,6 +5,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
+using RecipeVault.Application.DeletedRecipes;
 using RecipeVault.Application.Idempotency;
 using RecipeVault.Application.Photos;
 using RecipeVault.Application.Publishing;
@@ -79,6 +80,20 @@ public static class DependencyInjection
         services.AddSingleton<IPublicationStore>(sp => RecipesContainer(sp) is { } container
             ? new CosmosPublicationStore(container, sp.GetRequiredService<TimeProvider>())
             : new LocalFilePublicationStore(LocalStorePath(sp, defaultLocalStorePath)));
+
+        // Which of the owner's recipes stand for the app's own, and which of those are off: beside what is public.
+        services.AddSingleton<IBuiltInLinkStore>(sp => RecipesContainer(sp) is { } container
+            ? new CosmosBuiltInLinkStore(container, sp.GetRequiredService<TimeProvider>())
+            : new LocalFileBuiltInLinkStore(LocalStorePath(sp, defaultLocalStorePath)));
+
+        // Deleted recipes, kept for a while: beside the recipes too, and moved together with their pictures.
+        services.AddSingleton<IDeletedRecipeStore>(sp => RecipesContainer(sp) is { } container
+            ? new CosmosDeletedRecipeStore(container, sp.GetRequiredService<TimeProvider>())
+            : new LocalFileDeletedRecipeStore(
+                LocalStorePath(sp, defaultLocalStorePath),
+                sp.GetRequiredService<IRecipeRepository>(),
+                sp.GetRequiredService<IRecipePhotoStore>(),
+                sp.GetRequiredService<TimeProvider>()));
 
         AddPagingAndErasure(services);
         return services;

@@ -1,6 +1,13 @@
 import type { Dispatch, SetStateAction } from 'react';
 import { deletePhoto, getPhoto, putPhoto } from '../api/photosApi';
-import { createRecipe, deleteRecipe, getRecipe, updateRecipe, type VersionedRecipe } from '../api/recipesApi';
+import {
+  createRecipe,
+  deleteRecipe,
+  getRecipe,
+  restoreDeletedRecipe,
+  updateRecipe,
+  type VersionedRecipe,
+} from '../api/recipesApi';
 import type { RecipeVersions } from '../api/recipeVersions';
 import type { Recipe, StorageMode } from '../types/recipe';
 import { isAlreadyGone } from '../utils/errors';
@@ -10,6 +17,7 @@ export interface RecipeMutationsApi {
   createRecipe: typeof createRecipe;
   updateRecipe: typeof updateRecipe;
   deleteRecipe: typeof deleteRecipe;
+  restoreDeletedRecipe: typeof restoreDeletedRecipe;
   getRecipe: typeof getRecipe;
   putPhoto: typeof putPhoto;
   getPhoto: typeof getPhoto;
@@ -20,6 +28,7 @@ export const DEFAULT_RECIPE_API: RecipeMutationsApi = {
   createRecipe,
   updateRecipe,
   deleteRecipe,
+  restoreDeletedRecipe,
   getRecipe,
   putPhoto,
   getPhoto,

@@ -20,8 +20,10 @@
         On an account that already exists the switch from periodic backup is ONE-WAY.
       * Turns off session affinity on the API web app, new or existing. App Service has it
         on by default, and it adds two cookies that the API does not need.
-      * Keeps the account that may make recipes public (Publishing__OwnerUserId), if one is set.
-        The script has no option to set it: see docs/setup.md, Public recipes.
+      * Keeps the account that may make recipes public (Publishing__OwnerUserId), or finds and
+        sets it with -SetPublishingOwner.
+      * Creates the repository's `production` environment, limited to the main branch, if there
+        is none. One that exists is left as it is.
       * Sets the repository variables the deploy workflows read, and the `production`
         environment's secrets.
 
@@ -56,9 +58,33 @@
     like -AlertEmail, and never printed. Sharing paused in the portal (Sharing__Enabled) stays
     paused either way, and shared links that were taken down (Sharing__BlockedLinks) stay down.
 
+.PARAMETER SetPublishingOwner
+    Find the one account that may make recipes public, and set it. Asks for its email address,
+    signs in to the site's own External ID tenant (Microsoft Graph, read only) to look up its user
+    ID, and shows that once for you to compare with Account > User ID on the live site. Anything but
+    exactly one enabled account, or no "yes", stops before a change. Left out, the account that is
+    set now stays. On a new site nobody has an account yet: the rest is set up, and the script ends
+    with the command to run after the first sign-in.
+
+    With -WhatIf it does not sign in or look anything up, because a first sign-in can record a
+    consent in the tenant. The preview then shows the account that is set now.
+
+    Do not run it with Start-Transcript on: the transcript would hold the address and the ID.
+
+.PARAMETER ClearPublishingOwner
+    Nobody may make recipes public any more, and none is public. Nothing stored is deleted.
+
+.PARAMETER PublishingOwnerOnly
+    With -SetPublishingOwner or -ClearPublishingOwner: change only that setting of the API that is
+    live, and deploy nothing. Needs no GitHub sign-in and no .env. Restarts the API.
+
+.PARAMETER UseDeviceCode
+    With -SetPublishingOwner: sign in to the tenant with a code, as in setup-entra.ps1.
+
 .EXAMPLE
     ./scripts/provision-azure.ps1 -WhatIf
     ./scripts/provision-azure.ps1
+    ./scripts/provision-azure.ps1 -SetPublishingOwner -PublishingOwnerOnly
 #>
 [CmdletBinding(SupportsShouldProcess)]
 param(
@@ -76,18 +102,39 @@ param(
     [string]$AlertEmail = '',
 
     # The message leaves the value out, which ValidatePattern's own would print.
-    [ValidateScript({ $_ -eq '' -or ($_.Length -le 254 -and $_ -match '\A[A-Za-z0-9._+-]{1,64}@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+\z') },
+    [ValidateScript({ $_ -eq '' -or ($_.Length -le 254 -and $_ -cmatch '\A[A-Za-z0-9._+-]{1,64}@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+\z') },
         ErrorMessage = 'It must be a plain email address, or empty.')]
-    [string]$SharingReportEmail = ''
+    [string]$SharingReportEmail = '',
+
+    [switch]$SetPublishingOwner,
+
+    [switch]$ClearPublishingOwner,
+
+    [switch]$PublishingOwnerOnly,
+
+    [switch]$UseDeviceCode
 )
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
+if ($SetPublishingOwner -and $ClearPublishingOwner) { throw 'Use -SetPublishingOwner or -ClearPublishingOwner, not both.' }
+if ($PublishingOwnerOnly -and -not ($SetPublishingOwner -or $ClearPublishingOwner)) {
+    throw '-PublishingOwnerOnly needs -SetPublishingOwner or -ClearPublishingOwner.'
+}
+if ($PublishingOwnerOnly) {
+    # Left out without a word, one of these would look done.
+    $unused = @('SharingReportEmail', 'EnableMonitoring', 'AlertEmail', 'Location', 'EnvFile' | Where-Object { $PSBoundParameters.ContainsKey($_) })
+    if ($unused) { throw "-PublishingOwnerOnly changes only the owner, so it cannot be used with -$($unused -join ', -'). Nothing was changed." }
+}
+
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 if (-not $EnvFile) { $EnvFile = Join-Path $RepoRoot '.env' }
 
 . (Join-Path $PSScriptRoot 'common.ps1')
+. (Join-Path $PSScriptRoot 'live-settings.ps1')
+. (Join-Path $PSScriptRoot 'publishing-owner.ps1')
+. (Join-Path $PSScriptRoot 'github-environment.ps1')
 
 function Read-EnvFile {
     <# KEY=VALUE lines into a hashtable; comments and blank lines are skipped. #>
@@ -99,61 +146,9 @@ function Read-EnvFile {
     $values
 }
 
-function Get-LiveSettings {
-    <#
-        The sharing and publishing settings the API has now: the report address ('' when none), the
-        hashes of the blocked links as they are written there ('' when none), whether sharing is
-        enabled, which is true only when the setting is missing or says true, as the API reads it, and
-        the user ID of the account that may publish recipes ('' when none). A failed or empty read
-        stops the script: deploying without these values would clear the address, end a pause, open
-        the blocked links again or turn public recipes off.
-    #>
-    param([Parameter(Mandatory)][string]$ResourceGroup)
-    $live = @{ ReportEmail = ''; Enabled = $true; BlockedLinks = ''; PublishingOwner = '' }
-    $json = Invoke-Native az webapp list --resource-group $ResourceGroup --query '[].name' --output json
-    if (-not $json) { throw "Azure did not say which web apps are in $ResourceGroup. Nothing was deployed; re-run." }
-    $names = @($json | ConvertFrom-Json | Where-Object { $_ })
-
-    # A new install only when there is no web app at all: taking an API with an unexpected name for
-    # one would clear its settings.
-    if ($names.Count -eq 0) { return $live }
-    if ($names.Count -gt 1) { $names = @($names | Where-Object { $_ -like '*-api-*' }) }
-    if ($names.Count -ne 1) { throw "Cannot tell which web app in $ResourceGroup is the API, to keep its sharing and publishing settings. Nothing was deployed." }
-    $json = Invoke-Native az webapp config appsettings list --resource-group $ResourceGroup --name $names[0] --output json
-    if (-not $json) { throw "Azure did not return the settings of $($names[0]). Nothing was deployed; re-run." }
-    $settings = $json | ConvertFrom-Json
-
-    # az hides values as null in some commands. A deployed API always has a setting with a value.
-    if ($settings -and -not ($settings | Where-Object { $_.value })) {
-        throw "Azure returned the settings of $($names[0]) without their values. Nothing was deployed."
-    }
-
-    # Names as the API reads them: ':' means the same as '__', and case does not matter (nor to -eq).
-    $emails = @($settings | Where-Object { ($_.name -replace ':', '__') -eq 'Sharing__ReportEmail' })
-    $switches = @($settings | Where-Object { ($_.name -replace ':', '__') -eq 'Sharing__Enabled' })
-    $blocked = @($settings | Where-Object { ($_.name -replace ':', '__') -eq 'Sharing__BlockedLinks' })
-    $owners = @($settings | Where-Object { ($_.name -replace ':', '__') -eq 'Publishing__OwnerUserId' })
-    if ($emails.Count -gt 1 -or $switches.Count -gt 1 -or $blocked.Count -gt 1 -or $owners.Count -gt 1) {
-        throw 'The API has a Sharing or Publishing setting twice, with its name written in two ways. Remove one in the portal, then re-run.'
-    }
-    # The template would drop these, and the links in them would open again.
-    if ($settings | Where-Object { ($_.name -replace ':', '__') -like 'Sharing__BlockedLinks__*' }) {
-        throw 'The API has Sharing__BlockedLinks in numbered parts. Put all the hashes in one Sharing__BlockedLinks, separated by commas, then re-run.'
-    }
-    if ($emails) { $live.ReportEmail = [string]$emails[0].value }
-    if ($switches) { $live.Enabled = ([string]$switches[0].value).Trim() -eq 'true' }
-    if ($blocked) { $live.BlockedLinks = [string]$blocked[0].value }
-    if ($owners) { $live.PublishingOwner = [string]$owners[0].value }
-    $live
-}
-
-function Hide-Text {
-    <# $Text with every value in $Values replaced, for output that may quote a setting. #>
-    param([AllowEmptyString()][string]$Text, [string[]]$Values)
-    foreach ($value in $Values | Where-Object { $_ }) {
-        $Text = $Text.Replace($value, '<hidden setting>', [StringComparison]::OrdinalIgnoreCase)
-    }
-    $Text
+if ($PublishingOwnerOnly) {
+    Invoke-PublishingOwnerOnly -ResourceGroup $ResourceGroup -SetPublishingOwner:$SetPublishingOwner -UseDeviceCode:$UseDeviceCode
+    return
 }
 
 # ---------------------------------------------------------------- preflight
@@ -176,13 +171,6 @@ $oidcRepository = Invoke-Native gh api "repos/$repository" `
     --jq '.owner.login + "@" + (.owner.id|tostring) + "/" + .name + "@" + (.id|tostring)'
 Write-Ok "GitHub repository $repository (OIDC subject repo:$oidcRepository)"
 
-$environments = Invoke-Native gh api "repos/$repository/environments" --jq '.environments[].name'
-if (($environments -split "`n") -notcontains 'production') {
-    throw "The repository has no 'production' environment. Create it (Settings > Environments) " +
-        'with a deployment branch rule for main, then re-run.'
-}
-Write-Ok "'production' environment exists"
-
 if (-not (Test-Path $EnvFile)) {
     throw "$EnvFile not found. Run ./scripts/setup-entra.ps1 -TenantId <external-tenant-id> -WriteEnvFile first."
 }
@@ -190,6 +178,7 @@ $entra = Read-EnvFile $EnvFile
 foreach ($key in 'VITE_ENTRA_CLIENT_ID', 'VITE_ENTRA_AUTHORITY', 'VITE_ENTRA_KNOWN_AUTHORITY', 'VITE_ENTRA_API_SCOPE') {
     if (-not $entra[$key]) { throw "$key is missing from $EnvFile. Re-run ./scripts/setup-entra.ps1 -WriteEnvFile." }
 }
+$signInTenant = Get-SignInTenant $entra['VITE_ENTRA_AUTHORITY']
 Write-Ok "Entra values read from $EnvFile"
 
 # ----------------------------------------------------------- resource group
@@ -204,6 +193,26 @@ if ($swaRegions -notcontains $region) {
     throw "Region '$region' does not offer Static Web Apps, and every resource uses the resource group's region. " +
         "Use one of: $($swaRegions -join ', ')."
 }
+
+# Read, and the owner looked up, before the first change: whatever is unclear stops here.
+$live = if ($existingGroup) { Get-LiveSettings -ResourceGroup $ResourceGroup } else { $NothingLive.Clone() }
+$owner = @{ UserId = if ($ClearPublishingOwner) { '' } else { $live.PublishingOwner }; Hidden = @() }
+$ownerLater = $SetPublishingOwner -and -not $live.WebAppName
+if ($ownerLater) {
+    Write-Info 'there is no site yet, so nobody has an account: who may make recipes public is set afterwards'
+} elseif ($SetPublishingOwner) {
+    if ($live.Authority.TrimEnd('/') -ne $entra['VITE_ENTRA_AUTHORITY'].TrimEnd('/')) {
+        throw "The live API trusts another sign-in tenant than $EnvFile names, so its accounts cannot be compared. Nothing was changed."
+    }
+    if ($WhatIfPreference) {
+        Write-Info $LookupSkipped
+    } else {
+        $owner = Find-PublishingOwner -Tenant $signInTenant -LiveOwner $live.PublishingOwner -UseDeviceCode:$UseDeviceCode
+        $live = Update-LiveSettings -ResourceGroup $ResourceGroup -Before $live -OwnerConfirmed
+    }
+}
+
+Confirm-ProductionEnvironment $repository
 if ($existingGroup) {
     Write-Ok "exists, in $region"
 } elseif ($PSCmdlet.ShouldProcess($ResourceGroup, "create resource group in $region")) {
@@ -230,16 +239,20 @@ if (-not $EnableMonitoring) {
 } else {
     Write-Info 'no -AlertEmail: alerts will show only in the Azure portal'
 }
-# The template sets every app setting, so what the API has now has to be sent again to stay.
+$deploy = $PSCmdlet.ShouldProcess($ResourceGroup, 'deploy infra/main.bicep')
+# The template sets every app setting, so what the API has now has to be sent again to stay. Read
+# after the last prompt, and nothing slow may come between this and the deployment.
+if ($existingGroup) {
+    $live = Update-LiveSettings -ResourceGroup $ResourceGroup -Before $live -OwnerConfirmed:($SetPublishingOwner -or $ClearPublishingOwner)
+}
+if (-not ($SetPublishingOwner -or $ClearPublishingOwner)) { $owner.UserId = $live.PublishingOwner }
 # Running this script never turns sharing on, except by giving -SharingReportEmail.
-$live = if ($existingGroup) { Get-LiveSettings -ResourceGroup $ResourceGroup } else { @{ ReportEmail = ''; Enabled = $true; BlockedLinks = ''; PublishingOwner = '' } }
 $keepReportEmail = -not $PSBoundParameters.ContainsKey('SharingReportEmail')
 $reportEmail = if ($keepReportEmail) { $live.ReportEmail } else { $SharingReportEmail }
 $env:RV_SHARING_REPORT_EMAIL = $reportEmail
 $env:RV_SHARING_ENABLED = $live.Enabled.ToString().ToLowerInvariant()
 $env:RV_SHARING_BLOCKED_LINKS = $live.BlockedLinks
-$env:RV_PUBLISHING_OWNER_USER_ID = $live.PublishingOwner
-$hidden = @($reportEmail, $live.ReportEmail, $live.BlockedLinks, $live.PublishingOwner)
+$hidden = @($reportEmail) + @(Get-HiddenSetting $live) + @($owner.Hidden)
 if (-not $reportEmail) {
     Write-Info 'no report address: sharing recipes will be off (turn it on with -SharingReportEmail)'
 } elseif ($keepReportEmail) {
@@ -251,23 +264,34 @@ if (-not $live.Enabled) {
     Write-Info 'sharing recipes is paused and stays paused (Sharing__Enabled on the API web app)'
 }
 if ($live.BlockedLinks) { Write-Ok 'the shared links that were taken down stay down' }
-if ($live.PublishingOwner) { Write-Ok 'the account that may make recipes public stays as it is' }
+$env:RV_DELETED_RECIPES_ENABLED = $live.DeletedRecipes.ToString().ToLowerInvariant()
+if (-not $live.DeletedRecipes) {
+    Write-Info 'Recently deleted is switched off and stays off (DeletedRecipes__Enabled on the API web app)'
+}
+if ($owner.UserId -cne $live.PublishingOwner) {
+    Write-Ok ($owner.UserId ? 'the account you confirmed may make recipes public' : 'nobody may make recipes public, and none is')
+} elseif ($owner.UserId) {
+    Write-Ok 'the account that may make recipes public stays as it is'
+}
 $deployArgs = @(
     'deployment', 'group', 'create',
     '--resource-group', $ResourceGroup,
     '--name', 'recipe-vault',
     '--parameters', (Join-Path $RepoRoot 'infra/main.bicepparam')
 )
-if (-not $PSCmdlet.ShouldProcess($ResourceGroup, 'deploy infra/main.bicep')) {
-    Hide-Text (Invoke-Native az @deployArgs --what-if) $hidden | Write-Host
-    Write-Step 'Stopping here: -WhatIf (the Azure what-if above shows what the deployment would change)'
-    return
-}
 try {
+    $env:RV_PUBLISHING_OWNER_USER_ID = $owner.UserId
+    if (-not $deploy) {
+        Hide-Text (Invoke-Native az @deployArgs --what-if) $hidden | Write-Host
+        Write-Step 'Stopping here: -WhatIf (the Azure what-if above shows what the deployment would change)'
+        return
+    }
     $deployed = Invoke-Native az @deployArgs --query properties.outputs --output json
 } catch {
     # Azure's message can quote what was sent, so it is shown without the values in $hidden.
     throw (Hide-Text $_.Exception.Message $hidden)
+} finally {
+    $env:RV_PUBLISHING_OWNER_USER_ID = $null
 }
 $outputs = $deployed | ConvertFrom-Json
 $webAppName = $outputs.webAppName.value
@@ -321,9 +345,17 @@ Write-Ok 'production secret AZURE_STATIC_WEB_APPS_API_TOKEN (never written to di
 
 # --------------------------------------------------------------------- next
 Write-Step 'Next'
-Write-Info "1. Add the web address as a sign-in redirect, signed in to the external tenant:"
-Write-Info "   ./scripts/setup-entra.ps1 -TenantId <external-tenant-id> -RedirectUri $swaUrl"
-Write-Info "2. Run the 'CI' workflow on main with deploy = both (Actions > CI > Run workflow)."
+Write-Info "1. Add the web address as a sign-in redirect, signed in to the external tenant (setup-all.ps1 does it itself):"
+Write-Info "   ./scripts/setup-entra.ps1 -TenantId $($signInTenant.Id) -RedirectUri $swaUrl"
+Write-Info '2. Deploy the app, unless it is live already:'
+Write-Info "   gh workflow run ci.yml --repo $repository --ref main --raw-field deploy=both"
+$ownerCommand = "./scripts/provision-azure.ps1 -ResourceGroup '$ResourceGroup' -SetPublishingOwner -PublishingOwnerOnly"
+if ($ownerLater) { Write-Info "3. After the owner's first sign-in to the site, let that account make recipes public: $ownerCommand" }
 
-# The addresses, for scripts/setup-all.ps1 and anyone else who pipes this script.
-[pscustomobject]@{ ApiUrl = $apiUrl; StaticWebAppUrl = $swaUrl }
+# For scripts/setup-all.ps1 and anyone else who pipes this script.
+[pscustomobject]@{
+    ApiUrl          = $apiUrl
+    StaticWebAppUrl = $swaUrl
+    Repository      = $repository
+    OwnerCommand    = if ($ownerLater) { $ownerCommand } else { '' }
+}

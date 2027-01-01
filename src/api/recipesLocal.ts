@@ -13,15 +13,16 @@ import { openMealPlan, openShoppingList } from './kitchenApi';
 import { markSamplesGiven, samplesNotGiven, withSamples } from './newSamples';
 import {
   copyOf,
-  followPublicRecipes,
   readCopyRecord,
   storeWithCopies,
   withGiven,
+  type CopyRecord,
   type FollowScope,
 } from './publicCopies';
-import { getPublicRecipes } from './publicRecipesStore';
+import { getPublicDemo } from './publicRecipesStore';
 import { sanitizeRecipe } from './recipeSanitize';
 import type { DeleteAllResult, VersionedRecipes } from './recipeResults';
+import { followPublicDemo, hasTakenSamples, samplesLeftOut, takenAfterRestore } from './replacedSamples';
 import type { VersionedRecipe } from './retriedConflict';
 import { restoreSamplesInList, type SampleRestoreMode, type SampleRestoreResult } from './sampleRestore';
 
@@ -41,7 +42,8 @@ function localIds(userId: string) {
 function addNewSamples(userId: string, recipes: Recipe[], now: string): Recipe[] {
   const samples = samplesNotGiven(userId);
   if (samples.length === 0) return recipes;
-  const next = withSamples(samples, recipes, userId, now);
+  const wantsSamples = hasTakenSamples(recipes, readCopyRecord(userId));
+  const next = withSamples(samples, recipes, userId, now, wantsSamples);
   try {
     localStorage.setItem(storageKeyForUser(userId), JSON.stringify(next));
     markSamplesGiven(userId);
@@ -176,6 +178,37 @@ export function localDeleteRecipe(id: string): void {
   writeLocalRecipes(userId, kept);
 }
 
+/** Whether the list has a recipe with this ID now. */
+export function localHasRecipe(id: string): boolean {
+  return readLocalRecipes(currentLocalUserId()).some((r) => r.id === id);
+}
+
+/** What is written down about this recipe as a copy of a public one; undefined when it is none. */
+export function localGivenCopy(id: string): string | undefined {
+  return readCopyRecord(currentLocalUserId()).given.get(id);
+}
+
+/**
+ * Puts a deleted recipe back at the top of the list. `given` is what localGivenCopy said before the delete:
+ * without it a copy of a public recipe would no longer follow its updates. Throws a 409 ApiError when the ID
+ * is taken, and a BrowserStorageError, with nothing changed, when the storage is full or blocked.
+ */
+export function localPutBackRecipe(recipe: Recipe, given: string | undefined): void {
+  const userId = currentLocalUserId();
+  const recipes = readLocalRecipes(userId);
+  if (recipes.some((r) => r.id === recipe.id)) throw new ApiError('This recipe is in your list already. Try again.', 409);
+  const next = [recipe, ...recipes];
+  if (given === undefined) {
+    writeLocalRecipes(userId, next);
+    return;
+  }
+  const record = readCopyRecord(userId);
+  storeWithCopies(storageKeyForUser(userId), userId, next, {
+    ...record,
+    given: new Map([...record.given, [recipe.id, given]]),
+  });
+}
+
 export function localImportRecipes(inputs: RecipeInput[]): VersionedRecipes {
   const userId = currentLocalUserId();
   const now = new Date().toISOString();
@@ -196,32 +229,48 @@ export function localImportRecipes(inputs: RecipeInput[]): VersionedRecipes {
 
 /**
  * Applies the API's sample-restore rules to localStorage. In the demo the owner's public recipes are
- * samples too, once they have been read.
+ * samples too, once they have been read, and those of the app that they replace or turned off are left out.
  */
 export function localRestoreSampleRecipes(mode: SampleRestoreMode): SampleRestoreResult & VersionedRecipes {
   const userId = currentLocalUserId();
   const now = new Date().toISOString();
-  const offered = userId === DEMO_USER_ID ? (getPublicRecipes() ?? []) : [];
-  const copies = offered.filter((r) => r.inDemo).map((r) => copyOf(r, userId, now));
-  const { next, restored } = restoreSamplesInList(readLocalRecipes(userId), mode, userId, now, copies);
-  if (copies.length === 0) writeLocalRecipes(userId, next);
+  const demo = userId === DEMO_USER_ID ? getPublicDemo() : null;
+  const copies = (demo?.recipes ?? []).filter((r) => r.inDemo).map((r) => copyOf(r, userId, now));
+  const before = readLocalRecipes(userId);
+  const record = readCopyRecord(userId);
+  const leftOut = samplesLeftOut(demo, before, record);
+  const { next, restored } = restoreSamplesInList(before, mode, userId, now, copies, leftOut);
+  if (copies.length === 0 && leftOut.size === 0 && record.taken.size === 0) writeLocalRecipes(userId, next);
   else {
-    const { given, readAt } = readCopyRecord(userId);
-    storeWithCopies(storageKeyForUser(userId), userId, next, { given: withGiven(given, restored), readAt });
+    storeWithCopies(storageKeyForUser(userId), userId, next, {
+      given: withGiven(record.given, restored),
+      taken: takenAfterRestore({ before, next, leftOut, copies: record, demo, mode, userId }),
+      readAt: record.readAt,
+    });
   }
   return { restoredCount: restored.length, recipes: restored, etags: new Map() };
 }
 
+/** Whether the demo's list is empty only because the site's owner took what was in it. */
+export function localAllTaken(): boolean {
+  const userId = currentLocalUserId();
+  if (userId !== DEMO_USER_ID) return false;
+  const record = readCopyRecord(userId);
+  return record.taken.size > 0 && readLocalRecipes(userId).length === 0 && hasTakenSamples([], record);
+}
+
 /**
- * Brings the demo's stored list up to date with the public recipes (publicCopies.ts) and returns it. It is
- * read and written in one step, so what the visitor did while they were loading, in any tab, is in it.
- * `readAt` is when `offered` was read: another tab may have stored what it read later, and that stays.
- * Null, with nothing changed, outside the demo and when the list cannot be read or stored.
+ * Brings the demo's stored list up to date with the public recipes (publicCopies.ts) and with what the owner
+ * did with the app's own (replacedSamples.ts), and returns it. It is read and written in one step, so what
+ * the visitor did while they were loading, in any tab, is in it. `readAt` is when `offered` and `hidden` were
+ * read: another tab may have stored what it read later, and that stays. Null, with nothing changed, outside
+ * the demo and when the list cannot be read or stored.
  */
 export function localFollowPublicRecipes(
   offered: readonly PublicRecipe[],
   readAt: number,
-  scope?: FollowScope
+  scope?: FollowScope,
+  hidden: readonly string[] = []
 ): Recipe[] | null {
   const userId = currentLocalUserId();
   if (userId !== DEMO_USER_ID) return null;
@@ -229,18 +278,19 @@ export function localFollowPublicRecipes(
   if (!recipes) return null;
   const before = readCopyRecord(userId);
   if (before.readAt > readAt) return recipes;
-  const { next, given } = followPublicRecipes({
+  const { next, given, taken } = followPublicDemo({
     recipes,
-    given: before.given,
-    offered,
+    copies: before,
+    demo: { recipes: offered, hidden },
     scope,
     userId,
     now: new Date().toISOString(),
   });
   // Every change of the list is a change of what is written down too.
-  if (before.readAt === readAt && stableStringify([...given]) === stableStringify([...before.given])) return recipes;
+  const written = ({ given, taken }: Pick<CopyRecord, 'given' | 'taken'>) => stableStringify([[...given], [...taken]]);
+  if (before.readAt === readAt && written({ given, taken }) === written(before)) return recipes;
   try {
-    storeWithCopies(storageKeyForUser(userId), userId, next, { given, readAt });
+    storeWithCopies(storageKeyForUser(userId), userId, next, { given, taken, readAt });
     return next;
   } catch (err) {
     // The storage is full or blocked. The visitor asked for nothing here, so they keep the list they have,
@@ -261,6 +311,9 @@ export function localDeleteAllMyData(parts: readonly DataPart[]): DeleteAllResul
   if (chosen.includes('shoppingList')) openShoppingList('browser-local', userId).forget();
   if (!chosen.includes('recipes')) return { deletedCount: 0 };
   const deletedCount = readLocalRecipes(userId).length;
-  writeLocalRecipes(userId, []);
+  const record = readCopyRecord(userId);
+  // Those that the site's owner took are deleted too: they are not to come back.
+  if (record.taken.size === 0) writeLocalRecipes(userId, []);
+  else storeWithCopies(storageKeyForUser(userId), userId, [], { ...record, taken: new Map() });
   return { deletedCount };
 }

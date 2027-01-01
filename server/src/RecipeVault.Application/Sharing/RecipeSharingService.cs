@@ -159,8 +159,9 @@ public sealed class RecipeSharingService(IRecipeRepository recipes, IRecipeShare
     }
 
     /// <summary>
-    /// Whether the record is for the recipe stored now. Read the record before calling this: a recipe
-    /// never gets its old creation time back, so a record that does not match is stale for good.
+    /// Whether the record is for the recipe stored now. Read the record before calling this: one that does
+    /// not match is stale for good. Only a restore gives a recipe its old creation time back, and that ends
+    /// the links left under the id first (DeletedRecipeRestoreService).
     /// </summary>
     private async Task<bool> IsForCurrentRecipeAsync(RecipeShare share, CancellationToken cancellationToken)
     {

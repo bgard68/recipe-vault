@@ -50,16 +50,17 @@ export function sampleFor(sample: Recipe, userId: string, now: string): Recipe {
 
 /**
  * Applies a sample restore to a recipe list; returns the new list and the restored samples. `more` are
- * samples that the app does not come with.
+ * samples that the app does not come with; `leftOut` are ids of its own that are not restored.
  */
 export function restoreSamplesInList(
   current: Recipe[],
   mode: SampleRestoreMode,
   userId: string,
   now: string,
-  more: readonly Recipe[] = []
+  more: readonly Recipe[] = [],
+  leftOut: ReadonlySet<string> = new Set()
 ): { next: Recipe[]; restored: Recipe[] } {
-  const samples = [...samplesFor(userId), ...more];
+  const samples = [...samplesFor(userId).filter(({ id }) => !leftOut.has(id)), ...more];
   const sampleIds = new Set(samples.map((r) => r.id));
   const presentSampleIds = new Set(
     current.map((r) => canonicalSampleId(r.id)).filter((id) => sampleIds.has(id))

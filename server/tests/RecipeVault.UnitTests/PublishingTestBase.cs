@@ -1,3 +1,4 @@
+using System.Text.Json;
 using RecipeVault.Application.Photos;
 using RecipeVault.Application.Publishing;
 using RecipeVault.Application.Recipes;
@@ -23,15 +24,19 @@ public abstract class PublishingTestBase : SharingTestBase
     private protected readonly PublicationService _publishing;
     private protected readonly PublishedRecipeRemovalService _removal;
     private protected readonly PublicSamples _publicSamples;
+    private protected readonly InMemoryBuiltInLinkStore _linkStore = new();
+    private protected readonly BuiltInLinkService _links;
 
     protected PublishingTestBase()
     {
         _owner = new PublishingOwner(() => _configured);
-        _cache = new PublicRecipeCache(_store, _owner, _clock);
+        _cache = new PublicRecipeCache(_store, _owner, _clock, _linkStore);
         _publicPhotos = new PublicPhotoCache(_store, _cache);
         _photos = new RecipePhotoService(_recipes, new InMemoryRecipePhotoStore(_recipes), _clock);
-        _unpublishing = new PublicationRemovalService(_store, _recipes, _cache);
-        _publishing = new PublicationService(_store, _recipes, _photos, _unpublishing, new PublicationLeftovers(_recipes, _unpublishing), _cache, _clock);
+        _unpublishing = new PublicationRemovalService(_store, _recipes, _cache, _linkStore);
+        _links = new BuiltInLinkService(_linkStore, _recipes, _unpublishing, _cache);
+        _publishing = new PublicationService(
+            _store, _recipes, _photos, _unpublishing, new PublicationLeftovers(_recipes, _unpublishing), _cache, _clock, _linkStore);
         _removal = new PublishedRecipeRemovalService(
             new RecipeRemovalService(_deletion, _restore, _userData, _photos), _photos, _unpublishing);
         _publicSamples = new PublicSamples(_cache, _owner);
@@ -58,4 +63,39 @@ public abstract class PublishingTestBase : SharingTestBase
 
     private protected async Task<IReadOnlyList<string>> PublicTitlesAsync() =>
         (await _cache.GetAsync(None)).Publications.Select(p => p.Content.Title).ToList();
+
+    private protected async Task<IReadOnlyDictionary<string, BuiltInLink>> ChangeLinksAsync(params BuiltInLinkChange[] changes)
+    {
+        var result = await _links.ChangeAsync(Me, changes, None);
+        Assert.Equal((RecipeResultStatus.Ok, null), (result.Status, result.Error));
+        return result.Value!;
+    }
+
+    private protected Task LinkAsync(string builtInId, string recipeId = Id) =>
+        ChangeLinksAsync(new BuiltInLinkChange(builtInId) { RecipeId = recipeId });
+
+    private protected Task TurnOffAsync(string builtInId) => ChangeLinksAsync(new BuiltInLinkChange(builtInId) { Hidden = true });
+
+    /// <summary>
+    /// What a visitor gets: each public recipe as "title", "title instead of id" when it replaces one of the
+    /// app's, or "title for new accounts" when it is not in the demo; then the hidden ones as "- id".
+    /// </summary>
+    private protected async Task<IReadOnlyList<string>> VisitorSeesAsync()
+    {
+        using var answer = JsonDocument.Parse((await _cache.GetAsync(None)).Json);
+        var recipes = answer.RootElement.GetProperty("recipes").EnumerateArray().Select(r =>
+            r.GetProperty("title").GetString()
+            + (r.TryGetProperty("replaces", out var id) ? " instead of " + id.GetString() : string.Empty)
+            + (r.GetProperty("inDemo").GetBoolean() ? string.Empty : " for new accounts"));
+        var hidden = answer.RootElement.TryGetProperty("hidden", out var ids)
+            ? ids.EnumerateArray().Select(id => "- " + id.GetString())
+            : [];
+        return [.. recipes, .. hidden];
+    }
+
+    /// <summary>A failure as the stores report it, for the calls with this name.</summary>
+    private protected static Func<string, Task> FailOn(string name, RecipeStoreFailureKind kind = RecipeStoreFailureKind.Unavailable) =>
+        call => call == name
+            ? throw new RecipeStoreException(kind, retryAfter: null, activityId: null, new TimeoutException())
+            : Task.CompletedTask;
 }

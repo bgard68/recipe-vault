@@ -136,3 +136,28 @@ test('nothing scrolls sideways on a 320 px wide screen', async ({ page, api, ope
   await expect(shared.getByRole('img', { name: recipe.title })).toBeVisible();
   await expectFits(shared, 'shared page with its photo');
 });
+
+test('a deleted recipe with a long name fits on a 320 px wide screen, in the bar and in its window', async ({ page, api }) => {
+  const recipe = await createRecipe(api, 'E2E Rindfleischetikettierungsueberwachungssuppe with roasted vegetables', [
+    ['1', 'cup', 'stock'],
+  ]);
+  await page.setViewportSize({ width: 320, height: 640 });
+  await signIn(page);
+  const opened = await openRecipe(page, recipe.title);
+  await opened.getByRole('button', { name: 'Delete Recipe' }).click();
+  await opened.getByRole('button', { name: 'Confirm Delete' }).click();
+  const undo = page.getByRole('button', { name: 'Undo', exact: true });
+  await expect(undo).toBeInViewport({ ratio: 1 });
+  await expectFits(page, 'the bar with Undo');
+
+  await page.getByRole('button', { name: 'More', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Recently deleted' }).click();
+  const list = page.getByRole('dialog', { name: 'Recently deleted' });
+  await expect(list.getByRole('button', { name: `Restore ${recipe.title}` })).toBeVisible();
+  await expectFits(page, 'Recently deleted');
+  await list.getByRole('button', { name: `Delete ${recipe.title} forever` }).click();
+  const question = list.getByRole('group', { name: /^Delete .* forever\? This cannot be undone\.$/ });
+  await expect(question).toBeVisible();
+  await expectFits(page, 'delete forever question');
+  await expect.poll(() => questionProblems(question), { message: 'delete forever question in its window' }).toEqual([]);
+});

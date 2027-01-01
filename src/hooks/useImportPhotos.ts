@@ -19,6 +19,10 @@ interface UseImportPhotosOptions {
   notify: (message: string) => void;
   setRecipes: Dispatch<SetStateAction<Recipe[]>>;
   versions: RecipeVersions;
+  /** Asked just before each picture is sent. One that is not wanted any more is left out, which is no failure. */
+  isWanted?: (recipeId: string) => boolean;
+  /** Gets each recipe as the API answers the upload of its picture. */
+  onUploaded?: (recipe: Recipe) => void;
 }
 
 /** The import in progress: the session it belongs to, and how to stop it. */
@@ -53,7 +57,14 @@ export interface ImportPhotosState {
 }
 
 /** Adds the pictures of a backup, one at a time, once its recipes are in. */
-export function useImportPhotos({ storageMode, notify, setRecipes, versions }: UseImportPhotosOptions) {
+export function useImportPhotos({
+  storageMode,
+  notify,
+  setRecipes,
+  versions,
+  isWanted = () => true,
+  onUploaded,
+}: UseImportPhotosOptions) {
   const [view, setView] = useState<ImportPhotosView | null>(null);
   /** What "Try again" goes on with, and the session it belongs to. */
   const left = useRef<{ progress: PhotoProgress; isCurrent: () => boolean } | null>(null);
@@ -71,7 +82,11 @@ export function useImportPhotos({ storageMode, notify, setRecipes, versions }: U
     if (left.current && !left.current.isCurrent()) close();
   });
 
-  const addOne = async ({ recipeId, data }: PhotoToAdd, isCurrent: () => boolean, signal: AbortSignal) => {
+  const addOne = async (
+    { recipeId, data }: PhotoToAdd,
+    isCurrent: () => boolean,
+    signal: AbortSignal
+  ): Promise<'leftOut' | void> => {
     const file = photoFromBase64(data);
     // The API checks what an account is sent and cleans it. In the demo nothing does, so there the
     // picture is drawn anew, and only its pixels are kept.
@@ -80,6 +95,7 @@ export function useImportPhotos({ storageMode, notify, setRecipes, versions }: U
     // The abort only follows once the app has rendered the change of session. putPhoto sends as whoever
     // is signed in now, and the sample recipes have the same ids in every account.
     if (!isCurrent()) throw new SessionChangedError(false);
+    if (!isWanted(recipeId)) return 'leftOut';
     try {
       const { recipe, etag } = await trackAbortableWrite(getCurrentSession()?.userId, isCurrent, () =>
         putPhoto(recipeId, jpeg, signal)
@@ -87,6 +103,7 @@ export function useImportPhotos({ storageMode, notify, setRecipes, versions }: U
       if (!isCurrent()) return;
       versions.set(recipe.id, etag);
       setRecipes((prev) => prev.map((r) => (r.id === recipe.id ? recipe : r)));
+      onUploaded?.(recipe);
     } catch (err) {
       // It may have been saved all the same, and then the recipe has a new version: with the old one,
       // the next change to the recipe would be refused.

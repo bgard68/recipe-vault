@@ -1,19 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { captureApiSession } from '../api/authSessionStore';
-import { listPublications, removePublication, savePublication } from '../api/publicationsApi';
+import { listPublications, saveBuiltIns, savePublication } from '../api/publicationsApi';
 import { getPublicRecipes, reloadPublicRecipes } from '../api/publicRecipesStore';
-import type { Publication, PublicationChoices, PublicationList } from '../types/publicRecipe';
-import type { Recipe } from '../types/recipe';
+import type { BuiltInChange, Publication, PublicationChoices, PublicationList } from '../types/publicRecipe';
+import { ANOTHER_RUNS } from '../utils/demoActionText';
 import { reportError } from '../utils/errors';
-import {
-  failedText,
-  isOutdated,
-  needsALook,
-  notUpdatedText,
-  publicationProblem,
-  publicNowText,
-  removedText,
-} from '../utils/publicationMessages';
+import { isOutdated, notUpdatedText, publicationProblem } from '../utils/publicationMessages';
 import { stopsPhotosToo } from '../utils/photoTransfers';
 import { useSessionRuns, type SessionRun } from './useSessionRuns';
 
@@ -37,7 +29,7 @@ export type ActionResult =
   | Dropped;
 
 /** What came of "Update the demo". */
-export interface DemoUpdate {
+interface DemoUpdate {
   outcome: 'done';
   updated: readonly Publication[];
   /** Why each of the others was not updated, by recipe id. */
@@ -45,7 +37,7 @@ export interface DemoUpdate {
   /** Refused, because the notes or photo changed a moment ago: to be opened. */
   outdated: ReadonlySet<string>;
 }
-export type DemoUpdateResult = DemoUpdate | { outcome: 'notRead'; problem: string } | Dropped;
+type DemoUpdateResult = DemoUpdate | { outcome: 'notRead'; problem: string } | Dropped;
 
 /** The recipe that is being updated. `total` is 0 until it is known what there is to update. */
 export interface UpdateProgress {
@@ -54,6 +46,18 @@ export interface UpdateProgress {
   title: string;
 }
 
+/** A recipe that is to be published as it is now, with what may go out of it. */
+export interface ToPublish {
+  recipeId: string;
+  title: string;
+  choices: PublicationChoices;
+}
+
+/** How long an action waits for links that the app is saving by itself. */
+export const LINKING_WAIT_MS = 10_000;
+
+const ACTION = 'action';
+const LINKING = 'linking';
 const DROPPED: Dropped = { outcome: 'dropped' };
 const LOADING: Loaded = { status: 'loading' };
 
@@ -62,13 +66,15 @@ const LOADING: Loaded = { status: 'loading' };
  * `shown`, because an edit anywhere changes what counts as changed. One action at a time, each in the
  * session it was started in: after that ends nothing more is sent, and its result is dropped.
  */
-export function usePublications(shown: boolean, recipes: readonly Recipe[]) {
+export function usePublications(shown: boolean) {
   const [loaded, setLoaded] = useState<Loaded>(LOADING);
   const [reads, setReads] = useState(0);
   const runs = useSessionRuns(captureApiSession);
   const [progress, setProgress] = useState<UpdateProgress | null>(null);
   /** How many changes the API has confirmed: a read begun before one of them is out of date. */
   const changes = useRef(0);
+  /** What the app does by itself at the moment, or did last. */
+  const linking = useRef<Promise<unknown>>(Promise.resolve());
 
   /** Reads the list again. When that fails, what is on screen stays, and the caller says why. */
   const readAgain = useCallback(async (isCurrent: () => boolean, signal?: AbortSignal): Promise<ListRead> => {
@@ -104,9 +110,8 @@ export function usePublications(shown: boolean, recipes: readonly Recipe[]) {
     };
   }, [shown, reads, readAgain]);
 
-  /** Runs one action unless another one runs. */
-  const act = async <T>(action: (run: SessionRun) => Promise<T>): Promise<T | Dropped> => {
-    const run = runs.begin('publications');
+  const runAs = async <T>(key: string, action: (run: SessionRun) => Promise<T>): Promise<T | Dropped> => {
+    const run = runs.begin(key);
     if (!run) return DROPPED;
     try {
       const result = await action(run);
@@ -116,6 +121,32 @@ export function usePublications(shown: boolean, recipes: readonly Recipe[]) {
     } finally {
       runs.end(run);
     }
+  };
+
+  /** Runs one action of the owner's unless another one runs. It has to wait for `linkingDone` before it sends. */
+  const act = <T>(action: (run: SessionRun) => Promise<T>) => runAs(ACTION, action);
+
+  /** Runs what the app does by itself, and only while the owner does nothing. */
+  const linkByItself = async (action: (run: SessionRun) => Promise<void>): Promise<void | Dropped> => {
+    if (runs.isRunning(ACTION)) return DROPPED;
+    const running = runAs(LINKING, action);
+    linking.current = running;
+    return await running;
+  };
+
+  /** False when what the app does by itself takes too long. The owner did not ask for it, so an action waits. */
+  const linkingDone = async (): Promise<boolean> => {
+    if (!runs.isRunning(LINKING)) return true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const limit = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, LINKING_WAIT_MS);
+    });
+    try {
+      await Promise.race([linking.current, limit]);
+    } finally {
+      clearTimeout(timer);
+    }
+    return !runs.isRunning(LINKING);
   };
 
   /** Shows what the API has just confirmed. */
@@ -133,60 +164,28 @@ export function usePublications(shown: boolean, recipes: readonly Recipe[]) {
           ? all.map((one) => (one.recipeId === recipeId ? saved : one))
           : [...all, saved]
       );
+      // The API turns the app's recipe on that this one stands for.
+      if (saved.inDemo) {
+        setLoaded((now) =>
+          now.status === 'ready' && now.builtIns
+            ? { ...now, builtIns: now.builtIns.map((one) => (one.recipeId === recipeId ? { ...one, hidden: false } : one)) }
+            : now
+        );
+      }
     }
     return saved;
   };
 
-  const notesOf = (recipeId: string) => recipes.find(({ id }) => id === recipeId)?.notes;
-
-  /** Also when its public notes cannot be named in the request, because this list does not have the recipe. */
-  const mustBeOpened = (one: Publication) =>
-    needsALook(one) || (one.includesNotes && notesOf(one.recipeId) === undefined);
-
-  /**
-   * The choices it has now, to send again. Only for one that need not be opened: its notes and photo are
-   * the public ones. Should this list hold other notes, the API refuses them, and it is opened after all.
-   */
-  const choicesOf = ({ recipeId, inDemo, forNewAccounts, includesNotes, photo }: Publication): PublicationChoices => ({
-    inDemo,
-    forNewAccounts,
-    notes: includesNotes ? (notesOf(recipeId) ?? null) : null,
-    photo,
-  });
-
-  /** For the owner; the list is read again, because the request may have done its work all the same. */
-  const failure = async (title: string, doing: string, error: unknown, { isCurrent }: SessionRun): Promise<ActionResult> => {
-    // The next person must not read about this failure.
-    if (!isCurrent()) return DROPPED;
-    reportError(`Public recipes: ${doing}`, error);
-    await readAgain(isCurrent);
-    return { outcome: 'failed', text: failedText(title, doing, error), error };
+  /** Changes links, and shows them as the API answered. Throws what the request threw. */
+  const sendLinks = async (links: readonly BuiltInChange[], { isCurrent }: SessionRun) => {
+    const builtIns = await saveBuiltIns(links, { isSessionCurrent: isCurrent });
+    if (!isCurrent()) return;
+    changes.current += 1;
+    setLoaded((now) => (now.status === 'ready' ? { ...now, builtIns } : now));
   };
 
-  /** Makes a recipe public, or replaces what is public of it, with choices the owner made in the window. */
-  const publish = (recipe: Recipe, choices: PublicationChoices, isPublic: boolean) =>
-    act<ActionResult>(async (run) => {
-      try {
-        const { title } = await send(recipe.id, choices, run);
-        return { outcome: 'done', text: isPublic ? `"${title}" is updated.` : publicNowText(title) };
-      } catch (err) {
-        return await failure(recipe.title, isPublic ? 'update it' : 'make it public', err, run);
-      }
-    });
-
-  const remove = ({ recipeId, title }: Publication) =>
-    act<ActionResult>(async (run) => {
-      try {
-        await removePublication(recipeId, { isSessionCurrent: run.isCurrent });
-        if (run.isCurrent()) show((all) => all.filter((one) => one.recipeId !== recipeId));
-        return { outcome: 'done', text: removedText(title) };
-      } catch (err) {
-        return await failure(title, 'remove it', err, run);
-      }
-    });
-
   /** Sends these one after the other. Null once the session has ended. */
-  const sendEach = async (toSend: readonly Publication[], run: SessionRun) => {
+  const sendEach = async (toSend: readonly ToPublish[], run: SessionRun) => {
     const updated: Publication[] = [];
     const failures = new Map<string, string>();
     const outdated = new Set<string>();
@@ -194,7 +193,7 @@ export function usePublications(shown: boolean, recipes: readonly Recipe[]) {
       if (!run.isCurrent()) return null;
       setProgress({ done: index, total: toSend.length, title: one.title });
       try {
-        updated.push(await send(one.recipeId, choicesOf(one), run));
+        updated.push(await send(one.recipeId, one.choices, run));
       } catch (err) {
         if (!run.isCurrent()) return null;
         reportError('Update the demo', err);
@@ -211,17 +210,21 @@ export function usePublications(shown: boolean, recipes: readonly Recipe[]) {
   };
 
   /**
-   * Updates every changed one whose new content holds no notes or photo that the owner has yet to see. The
-   * list is read first: it may have changed on another device since the page was opened.
+   * Updates those that `pick` names, as it says. The list it gets is read first: it may have changed on
+   * another device since the page was opened.
    */
-  const updateAll = () =>
+  const updateAll = (pick: (list: PublicationList) => readonly ToPublish[]) =>
     act<DemoUpdateResult>(async (run) => {
       try {
         setProgress({ done: 0, total: 0, title: '' });
+        if (!(await linkingDone())) return { outcome: 'notRead', problem: ANOTHER_RUNS };
         const read = await readAgain(run.isCurrent);
         if (!read) return DROPPED;
         if ('error' in read) return { outcome: 'notRead', problem: publicationProblem(read.error) };
-        const sent = await sendEach(read.list.publications.filter((one) => one.changed && !mustBeOpened(one)), run);
+        const toSend = pick(read.list);
+        const wanted = new Map(toSend.map(({ recipeId, choices }) => [recipeId, choices]));
+        const isPublic = new Set(read.list.publications.map(({ recipeId }) => recipeId));
+        const sent = await sendEach(toSend, run);
         if (!sent) return DROPPED;
         const { updated, failures, outdated } = sent;
         if (failures.size > 0 || outdated.size > 0) {
@@ -230,7 +233,9 @@ export function usePublications(shown: boolean, recipes: readonly Recipe[]) {
           // One whose answer was lost can have been updated all the same.
           for (const recipeId of 'list' in again ? [...failures.keys()] : []) {
             const now = 'list' in again && again.list.publications.find((one) => one.recipeId === recipeId);
-            if (now && now.changed) continue;
+            // One that was not public and still is not was not updated; one that was is none to update now.
+            // Nor was one that was to come into the demo and is not there.
+            if (now ? now.changed || (wanted.get(recipeId)?.inDemo && !now.inDemo) : !isPublic.has(recipeId)) continue;
             failures.delete(recipeId);
             if (now) updated.push(now);
           }
@@ -244,14 +249,18 @@ export function usePublications(shown: boolean, recipes: readonly Recipe[]) {
   return {
     ...loaded,
     publications: loaded.status === 'ready' ? loaded.publications : [],
-    busy: runs.active.size > 0,
+    /** Null while they are not known, also because the API is too old to say. */
+    builtIns: loaded.status === 'ready' ? (loaded.builtIns ?? null) : null,
+    /** An action of the owner's runs. */
+    busy: runs.active.has(ACTION),
+    /** The app links recipes by itself. Nothing on screen has to wait for it: an action does. */
+    linking: runs.active.has(LINKING),
     /** How far updateAll is; null when it does not run. */
     progress,
     reload: () => setReads((n) => n + 1),
     readAgain,
-    mustBeOpened,
-    publish,
-    remove,
+    /** For useDemoActions: one action at a time, and its requests. */
+    requests: { act, linkByItself, linkingDone, send, sendLinks, show },
     updateAll,
     /** For the end of a session. */
     forget: () => {

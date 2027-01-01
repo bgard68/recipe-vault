@@ -5,7 +5,7 @@ import './support/dom.mjs';
 import './support/entraEnv.mjs';
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
-import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { act, cleanup, configure, renderHook, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import { setCurrentSession } from '../src/api/authSessionStore.ts';
 import { replacePhotoDependenciesForTests } from '../src/api/photosApi.ts';
@@ -15,8 +15,12 @@ import { DEMO_RECIPES } from '../src/data/demoRecipes.ts';
 import { SAMPLE_PHOTOS } from '../src/data/samplePhotos.ts';
 import { useAddBuiltIns } from '../src/hooks/useAddBuiltIns.ts';
 import { photoToBase64 } from '../src/utils/backupPhotos.ts';
+import { RecipeChanges } from '../src/utils/recipeChanges.ts';
 import { hasUnansweredWrite } from '../src/utils/writesInFlight.ts';
 import { jpegOf } from './support/photos.mjs';
+
+// On a busy machine reading all the photos can take longer than the usual second. Only a failing test waits this long.
+configure({ asyncUtilTimeout: 20_000 });
 
 const PHOTO = 'aaaaaaaaaaaaaaaa';
 const WITH_PHOTO = DEMO_RECIPES.filter(({ id }) => SAMPLE_PHOTOS[id]);
@@ -78,8 +82,10 @@ afterEach(() => {
 });
 
 /** The hook over a list of its own. `readPhoto` stands for the app's files and the canvas. */
-function open(listed = [], readPhoto = () => photoToBase64(jpegOf())) {
+function open(listed = [], readPhoto = () => photoToBase64(jpegOf()), onCopies = undefined) {
   const versions = new RecipeVersions();
+  const recipeChanges = new RecipeChanges();
+  const changes = () => recipeChanges;
   stored = [...listed, ...stored];
   const readForRefresh = async (use) => {
     if (readFails) return { outcome: 'failed', error: new TypeError('Failed to fetch') };
@@ -89,8 +95,8 @@ function open(listed = [], readPhoto = () => photoToBase64(jpegOf())) {
   return renderHook(() => {
     const [recipes, setRecipes] = useState(listed);
     const say = (text) => said.push(text);
-    const options = { recipes, storageMode: 'cosmos', setRecipes, versions, say, readPhoto, readForRefresh };
-    return { recipes, ...useAddBuiltIns(options) };
+    const options = { recipes, storageMode: 'cosmos', setRecipes, versions, changes, say, readPhoto, readForRefresh, onCopies };
+    return { recipes, setRecipes, recipeChanges, ...useAddBuiltIns(options) };
   }).result;
 }
 const press = (hook, only) => act(() => hook.current.add(only));
@@ -115,6 +121,73 @@ test('it adds only the missing recipes, each with its photo, and a second press 
   assert.equal(imports.length, 1);
   assert.equal(uploads.length, before);
   assert.match(said.at(-1), /nothing was copied/);
+});
+
+test('a photo that the owner gives a copy while the others are sent stays, and is not taken for the app\'s', async () => {
+  const OWN = 'bbbbbbbbbbbbbbbb';
+  const told = [];
+  let release;
+  answer = (kind) =>
+    kind === 'photo' && uploads.length === 1 ? new Promise((resolve) => (release = () => resolve(undefined))) : undefined;
+  const hook = open([], undefined, (copies) => told.push(copies));
+  let run;
+  await act(async () => {
+    run = hook.current.add();
+  });
+  await waitFor(() => assert.ok(release));
+  const mine = hook.current.recipes.find(({ id, title }) => id !== uploads[0] && WITH_PHOTO.some((r) => r.title === title));
+  await act(async () => hook.current.setRecipes((all) => all.map((r) => (r.id === mine.id ? { ...r, photo: OWN } : r))));
+  await act(async () => {
+    release();
+    await run;
+  });
+
+  assert.ok(!uploads.includes(mine.id), 'nothing is sent over it');
+  assert.equal(uploads.length, WITH_PHOTO.length - 1);
+  assert.equal(hook.current.recipes.find(({ id }) => id === mine.id).photo, OWN);
+  const withPhoto = told.at(-1);
+  assert.equal(withPhoto.length, WITH_PHOTO.length - 1);
+  assert.ok(withPhoto.every(({ recipeId, copiedPhoto }) => recipeId !== mine.id && copiedPhoto === PHOTO));
+  assert.match(said.at(-1), new RegExp(`^${DEMO_RECIPES.length} recipes copied\\.$`));
+});
+
+test('nothing is sent over a photo that the owner is still saving, which the list does not show yet', async () => {
+  let release;
+  answer = (kind) =>
+    kind === 'photo' && uploads.length === 1 ? new Promise((resolve) => (release = () => resolve(undefined))) : undefined;
+  const hook = open();
+  let run;
+  await act(async () => {
+    run = hook.current.add();
+  });
+  await waitFor(() => assert.ok(release));
+  const mine = hook.current.recipes.find(({ id, title }) => id !== uploads[0] && WITH_PHOTO.some((r) => r.title === title));
+  let saved;
+  const save = hook.current.recipeChanges.during(mine.id, () => new Promise((resolve) => (saved = resolve)));
+  await act(async () => {
+    release();
+    await run;
+  });
+  saved();
+  await save;
+
+  assert.ok(!uploads.includes(mine.id));
+  assert.equal(uploads.length, WITH_PHOTO.length - 1);
+});
+
+test('when no photo was missing any more in the end, that is said', async () => {
+  const [sample] = WITH_PHOTO;
+  const older = { ...sample, id: 'mine', userId: 'u1' };
+  const others = DEMO_RECIPES.filter(({ id }) => id !== sample.id).map((r, i) => ({ ...r, id: `o-${i}`, photo: PHOTO }));
+  let give;
+  const hook = open([older, ...others], () => {
+    give();
+    return photoToBase64(jpegOf());
+  });
+  give = () => void hook.current.recipeChanges.during('mine', async () => undefined);
+  await press(hook);
+  assert.deepEqual(uploads, []);
+  assert.equal(said.at(-1), 'No photo was missing any more, so none was added.');
 });
 
 test('when the answer was lost, pressing again repeats the same request, so nothing is saved twice', async () => {

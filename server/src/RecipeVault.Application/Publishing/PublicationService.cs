@@ -10,6 +10,12 @@ namespace RecipeVault.Application.Publishing;
 /// </summary>
 public sealed record PublicationChoices(bool InDemo, bool ForNewAccounts, string? Notes, string? Photo)
 {
+    /// <summary>
+    /// With the app's own photo of the recipe that this one stands for. Not together with
+    /// <see cref="Photo"/>, and only while the recipe still has that photo.
+    /// </summary>
+    public bool AppPhoto { get; init; }
+
     /// <summary>Blank notes are none, so notes written later do not count as published before.</summary>
     public bool IncludesNotes => !string.IsNullOrWhiteSpace(Notes);
 }
@@ -33,28 +39,23 @@ public sealed class PublicationService(
     PublicationRemovalService removal,
     PublicationLeftovers leftovers,
     PublicRecipeCache cache,
-    TimeProvider clock)
+    TimeProvider clock,
+    IBuiltInLinkStore links)
 {
-    /// <summary>Most recipes that can be public. A soft limit: requests at the same moment can each see room for one more.</summary>
-    public const int MaxPublications = 20;
-
-    /// <summary>Largest public recipe without its picture, as stored JSON. An ordinary one is about 2 KB.</summary>
-    public const int MaxContentBytes = 40_000;
-
-    /// <summary>All recipes for new accounts together: they are written in one batch, on somebody's very first request.</summary>
-    public const int MaxNewAccountBytes = 200_000;
+    /// <inheritdoc cref="PublicationLimits.MaxPublications"/>
+    public const int MaxPublications = PublicationLimits.MaxPublications;
 
     public const string NoPlaceMessage = "Choose the demo, new accounts or both.";
     public const string NotesChangedMessage = "The notes were changed or removed since you opened this. Look at them again, then try once more.";
     public const string PhotoChangedMessage = "The photo was changed or removed since you opened this. Look at it again, then try once more.";
     public const string ConflictMessage = "This recipe was published at the same time by another request. Reload and try again.";
-    public const string TooLargeMessage = "This recipe is too long to make public. Shorten it and try again.";
+    public const string TwoPhotosMessage = "Choose the app's photo or your own, not both.";
+    public const string NoAppPhotoMessage = "This recipe does not stand for one of the app's, so there is no photo of the app for it.";
+    public const string TooLargeMessage = PublicationLimits.TooLargeMessage;
+    public const string NewAccountsFullMessage = PublicationLimits.NewAccountsFullMessage;
+    public static readonly string FullMessage = PublicationLimits.FullMessage;
 
-    public const string NewAccountsFullMessage =
-        "The recipes for new accounts are too long together. Shorten one, or take one out, and try again.";
-
-    public static readonly string FullMessage =
-        $"You can make up to {MaxPublications} recipes public. Remove one to add another.";
+    private readonly BuiltInLinkDocument _links = new(links, cache);
 
     /// <summary>
     /// The user's public recipes, oldest first. Visitors get what the owner sees here: a removal that was
@@ -70,12 +71,17 @@ public sealed class PublicationService(
             .OrderBy(p => p.PublishedAt, StringComparer.Ordinal)
             .ThenBy(p => p.PublicId, StringComparer.Ordinal)
             .ToList();
-        return (await leftovers.TakeBackAsync(userId, published, cancellationToken)).Select(p => StateOf(p.Publication, p.Recipe)).ToList();
+        var linked = await _links.ReadAsync(userId, cancellationToken);
+        return (await leftovers.TakeBackAsync(userId, published, cancellationToken))
+            .Select(p => StateOf(p.Publication, p.Recipe, linked))
+            .ToList();
     }
 
     /// <summary>
     /// Makes the recipe public as it is now, or updates what is public. An update keeps the public id
-    /// and the first date, so copies follow it and the list keeps its order.
+    /// and the first date, so copies follow it and the list keeps its order. Put in the demo, one that the
+    /// owner had turned off is on again, and only once this version of it is there. The app's recipe does
+    /// not show in between, and if the last step fails the same request again finishes it.
     /// </summary>
     public async Task<RecipeResult<PublicationState>> PublishAsync(
         string userId, string recipeId, PublicationChoices choices, CancellationToken cancellationToken)
@@ -83,6 +89,11 @@ public sealed class PublicationService(
         if (!choices.InDemo && !choices.ForNewAccounts)
         {
             return RecipeResult<PublicationState>.Invalid(NoPlaceMessage);
+        }
+
+        if (choices is { AppPhoto: true, Photo: not null })
+        {
+            return RecipeResult<PublicationState>.Invalid(TwoPhotosMessage);
         }
 
         for (var attempt = 0; attempt < RecipeService.MaxUpdateAttempts; attempt++)
@@ -112,14 +123,21 @@ public sealed class PublicationService(
                 photo = new PublicPhoto(own.Hash, own.Jpeg);
             }
 
-            var content = PublicRecipeContent.From(found.Recipe, choices.IncludesNotes, includePhoto: photo is not null);
-            var published = (await store.ListAsync(cancellationToken)).Where(s => s.Publication.OwnerId == userId).ToList();
-            var existing = published.Find(s => s.Publication.RecipeId == recipeId);
-            if (RefusalFor(content, choices, published.Where(s => s != existing).Select(s => s.Publication).ToList()) is { } refusal)
+            if (choices.AppPhoto)
             {
-                return RecipeResult<PublicationState>.LimitReached(refusal);
+                var linked = await _links.ReadAsync(userId, cancellationToken);
+                if (linked.BuiltInIdOf(recipeId) is null)
+                {
+                    return RecipeResult<PublicationState>.Invalid(NoAppPhotoMessage);
+                }
+
+                if (!linked.HasAppPhoto(found.Recipe))
+                {
+                    return RecipeResult<PublicationState>.Conflict(PhotoChangedMessage);
+                }
             }
 
+            var (existing, others) = await PublishedAsync(userId, recipeId, cancellationToken);
             var publication = new Publication(
                 userId,
                 recipeId,
@@ -128,7 +146,15 @@ public sealed class PublicationService(
                 choices.ForNewAccounts,
                 choices.IncludesNotes,
                 existing?.Publication.PublishedAt ?? IsoTimestamp.Format(clock.GetUtcNow()),
-                content);
+                PublicRecipeContent.From(found.Recipe, choices.IncludesNotes, includePhoto: photo is not null))
+            {
+                AppPhoto = choices.AppPhoto,
+            };
+            if (PublicationLimits.RefusalFor(publication, existing?.Publication, others) is { } refusal)
+            {
+                return RecipeResult<PublicationState>.LimitReached(refusal);
+            }
+
             if (await cache.ChangeAsync(() => store.TrySaveAsync(publication, existing, photo, cancellationToken)))
             {
                 return await AfterSaveAsync(publication);
@@ -136,6 +162,62 @@ public sealed class PublicationService(
         }
 
         return RecipeResult<PublicationState>.Conflict(ConflictMessage);
+    }
+
+    /// <summary>
+    /// Changes only where the recipe is public. What is public of it stays as it is, and a recipe that is
+    /// turned off stays off: this says nothing about that. NotFound when it is not public.
+    /// </summary>
+    public async Task<RecipeResult<PublicationState>> ChangePlacesAsync(
+        string userId, string recipeId, bool inDemo, bool forNewAccounts, CancellationToken cancellationToken)
+    {
+        if (!inDemo && !forNewAccounts)
+        {
+            return RecipeResult<PublicationState>.Invalid(NoPlaceMessage);
+        }
+
+        for (var attempt = 0; attempt < RecipeService.MaxUpdateAttempts; attempt++)
+        {
+            if (await recipes.GetForUpdateAsync(userId, recipeId, cancellationToken) is not { } found)
+            {
+                // Left behind, as in PublishAsync.
+                await removal.RemoveAsync(userId, recipeId, cancellationToken);
+                return RecipeResult<PublicationState>.NotFound();
+            }
+
+            var (existing, others) = await PublishedAsync(userId, recipeId, cancellationToken);
+            if (existing is null)
+            {
+                return RecipeResult<PublicationState>.NotFound();
+            }
+
+            var wanted = existing.Publication with { InDemo = inDemo, ForNewAccounts = forNewAccounts };
+            if (PublicationLimits.RefusalFor(wanted, existing.Publication, others) is { } refusal)
+            {
+                return RecipeResult<PublicationState>.LimitReached(refusal);
+            }
+
+            var linked = await _links.ReadAsync(userId, cancellationToken);
+
+            // Nothing to look at afterwards, as after a publish: a delete meanwhile makes this write fail.
+            if (await cache.ChangeAsync(() => PublicationPlaces.TryChangeAsync(
+                    store, existing, inDemo, forNewAccounts, cancellationToken)) is { } changed)
+            {
+                return RecipeResult<PublicationState>.Ok(StateOf(changed, found.Recipe, linked));
+            }
+        }
+
+        return RecipeResult<PublicationState>.Conflict(ConflictMessage);
+    }
+
+    /// <summary>What is public of this recipe, and the user's other publications.</summary>
+    private async Task<(VersionedPublication? Existing, IReadOnlyList<Publication> Others)> PublishedAsync(
+        string userId, string recipeId, CancellationToken cancellationToken)
+    {
+        var published = (await store.ListAsync(cancellationToken)).Where(s => s.Publication.OwnerId == userId).ToList();
+        return (
+            published.Find(s => s.Publication.RecipeId == recipeId),
+            published.Select(s => s.Publication).Where(p => p.RecipeId != recipeId).ToList());
     }
 
     /// <summary>
@@ -157,22 +239,27 @@ public sealed class PublicationService(
             publication = publication with { Content = publication.Content with { Photo = null } };
         }
 
-        return RecipeResult<PublicationState>.Ok(StateOf(publication, now.Recipe));
-    }
+        // Never a 429, which would say that nothing was done: the publication is saved.
+        IReadOnlyDictionary<string, BuiltInLink> linked = BuiltInLinkDocument.None;
+        await CleanUpAfterDelete.RunAsync(deleted: true, async () =>
+        {
+            if (publication.InDemo)
+            {
+                await _links.ShowAsync(userId, recipeId, CancellationToken.None);
+            }
 
-    private static string? RefusalFor(PublicRecipeContent content, PublicationChoices choices, IReadOnlyList<Publication> others)
-    {
-        var size = content.SizeInBytes();
-        return others.Count >= MaxPublications ? FullMessage
-            : size > MaxContentBytes ? TooLargeMessage
-            : choices.ForNewAccounts && size + others.Where(p => p.ForNewAccounts).Sum(p => p.Content.SizeInBytes()) > MaxNewAccountBytes
-                ? NewAccountsFullMessage
-            : null;
+            if (publication.AppPhoto)
+            {
+                linked = await _links.ReadAsync(userId, CancellationToken.None);
+            }
+        });
+        return RecipeResult<PublicationState>.Ok(StateOf(publication, now.Recipe, linked));
     }
 
     /// <param name="publication">What is public.</param>
     /// <param name="recipe">The recipe now; null when it is gone, or could not be looked for, and the publication is still there.</param>
-    private static PublicationState StateOf(Publication publication, Recipe? recipe)
+    /// <param name="linked">The owner's links; needed only for the app's photo.</param>
+    private static PublicationState StateOf(Publication publication, Recipe? recipe, IReadOnlyDictionary<string, BuiltInLink> linked)
     {
         if (recipe is null)
         {
@@ -181,10 +268,11 @@ public sealed class PublicationService(
 
         var published = publication.Content;
         var hasPhoto = published.Photo is not null;
+        var appPhotoGone = publication.AppPhoto && !linked.HasAppPhoto(recipe);
         return new PublicationState(
             publication,
-            Changed: !PublicRecipeContent.From(recipe, publication.IncludesNotes, hasPhoto).Says(published),
+            Changed: appPhotoGone || !PublicRecipeContent.From(recipe, publication.IncludesNotes, hasPhoto).Says(published),
             NotesChanged: publication.IncludesNotes && recipe.Notes != published.Notes,
-            PhotoChanged: hasPhoto && recipe.Photo != published.Photo);
+            PhotoChanged: appPhotoGone || (hasPhoto && recipe.Photo != published.Photo));
     }
 }
