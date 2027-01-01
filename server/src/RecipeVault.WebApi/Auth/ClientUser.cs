@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Security.Claims;
+using RecipeVault.Application.Publishing;
 using RecipeVault.Application.Sharing;
 using RecipeVault.Domain.Recipes;
 
@@ -38,10 +39,10 @@ public sealed record ClientUser(
             return Anonymous;
         }
 
-        if (ShareLookup.IsPartitionName(userId))
+        if (ShareLookup.IsPartitionName(userId) || Publication.IsPartitionName(userId))
         {
             // The user id names the partition every request reads and writes, and this one would name
-            // a shared link's lookup. Entra gives out no such id; refused in case it ever did.
+            // a shared link's lookup or the public recipes. Entra gives out no such id; refused in case it ever did.
             return Anonymous;
         }
 

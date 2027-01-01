@@ -1,0 +1,654 @@
+/* The owner's "Manage demo" page (ManageDemoView.tsx: the md- classes) and "Make recipe public" window
+   (MakePublicDialog.tsx: the publish- ones). Variables and shared classes: styles.css. */
+
+/* The header's button while its page is open. */
+.icon-btn[aria-current='page'] {
+  background: var(--accent-soft);
+  color: var(--accent-hover);
+}
+
+.manage-demo .btn,
+.manage-demo .icon-btn {
+  min-height: 44px;
+}
+
+.manage-demo .icon-btn {
+  flex-shrink: 0;
+  width: 44px;
+}
+
+.manage-demo :is(.btn, .icon-btn, .md-quiet, .md-head button):focus-visible {
+  outline: 3px solid var(--accent-hover);
+  outline-offset: 2px;
+}
+
+.manage-demo ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.manage-demo p {
+  margin: 0;
+}
+
+.manage-demo .md-title {
+  margin-bottom: 20px;
+}
+
+.md-thumb {
+  flex-shrink: 0;
+  width: 72px;
+  height: 54px;
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.md-small {
+  width: 52px;
+  height: 40px;
+  border-radius: 8px;
+}
+
+/* A button among many of its kind: only its words have the colour of the accent. */
+.md-quiet {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--accent-hover);
+  font-size: 0.88rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.md-quiet:hover:not(:disabled) {
+  background: var(--accent-soft);
+}
+
+.md-quiet:disabled {
+  color: var(--text-muted);
+  cursor: not-allowed;
+}
+
+.md-place {
+  color: var(--text-muted);
+  font-size: 0.84rem;
+}
+
+.md-bad,
+.md-wait-text > .md-bad {
+  color: var(--danger);
+  font-size: 0.84rem;
+}
+
+.md-problem {
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+}
+
+/* What is waiting */
+.md-panel {
+  display: grid;
+  gap: 14px;
+  margin-bottom: 22px;
+  padding: 20px 22px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.md-panel.is-waiting {
+  border-left: 5px solid var(--accent);
+}
+
+.md-panel h3 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.4rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+/* Only programmatic focus targets: the heading after an update, a row without a button after "Show more". */
+.md-panel h3:focus,
+.md-row:focus,
+.md-card:focus {
+  outline: none;
+}
+
+.md-panel-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.manage-demo .md-panel-text p {
+  margin-top: 4px;
+  color: var(--text-muted);
+  font-size: 0.94rem;
+}
+
+.md-panel ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 10px 28px;
+}
+
+.md-panel li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+}
+
+.md-wait-text {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.9rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.md-wait-text strong {
+  display: block;
+  font-weight: 600;
+}
+
+.md-panel-go {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+
+.md-panel-go p {
+  color: var(--text-muted);
+  font-size: 0.87rem;
+}
+
+.md-look-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+.md-look-row.is-only {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.md-look-row .md-wait-text {
+  flex: 0 1 auto;
+  color: var(--text-muted);
+}
+
+.md-look-row .md-wait-text strong {
+  color: var(--text);
+}
+
+.md-look-row .btn {
+  flex-shrink: 0;
+  margin-left: 8px;
+}
+
+.md-panel.is-fine {
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  padding: 12px 18px;
+  border-color: transparent;
+  background: var(--sage-soft);
+  box-shadow: none;
+}
+
+.md-panel.is-fine h3 {
+  font-size: 1.12rem;
+}
+
+.manage-demo .is-fine .md-panel-text p {
+  margin: 0;
+  color: var(--text);
+}
+
+.md-tick {
+  display: grid;
+  color: var(--sage);
+}
+
+.md-bar {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--surface-muted);
+  overflow: hidden;
+}
+
+.md-bar span {
+  display: block;
+  height: 100%;
+  background: var(--accent-fill);
+}
+
+/* The search */
+.md-search {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  margin-bottom: 14px;
+  padding: 0 16px;
+  border: 1px solid var(--control-border);
+  border-radius: 999px;
+  background: var(--surface);
+}
+
+.md-search svg {
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+
+.md-search:focus-within {
+  outline: 3px solid var(--accent-hover);
+  outline-offset: 2px;
+}
+
+/* 16px, or a phone zooms in on it. The box around it shows the focus. */
+.md-search input {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  border: 0;
+  background: none;
+  font-size: 16px;
+  outline: none;
+}
+
+.manage-demo .md-found:not(:empty) {
+  margin-bottom: 14px;
+}
+
+/* The sections */
+.md-part {
+  border-top: 1px solid var(--border);
+}
+
+.md-part:last-child {
+  border-bottom: 1px solid var(--border);
+}
+
+.md-head {
+  background: var(--bg);
+}
+
+.md-head h3 {
+  margin: 0;
+}
+
+.md-head button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 56px;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+
+.md-head button:hover .md-name {
+  color: var(--accent-hover);
+}
+
+.md-head svg {
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+
+.md-head [aria-expanded='false'] > svg {
+  transform: rotate(-90deg);
+}
+
+.md-name {
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.md-count {
+  margin-left: auto;
+  color: var(--text-muted);
+  font-size: 0.87rem;
+  font-weight: 500;
+  text-align: right;
+}
+
+.md-body {
+  padding-bottom: 26px;
+}
+
+.md-intro {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 16px;
+  margin-left: 32px;
+}
+
+/* Below each, so that a closed section without a result has no room for one. */
+.md-intro > :not(:empty) {
+  margin-bottom: 14px;
+}
+
+/* As wide as the lists. */
+.md-intro:has(.md-problem) {
+  margin-left: 0;
+}
+
+.md-more {
+  display: flex;
+  margin: 18px auto 0;
+}
+
+.md-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 20px;
+}
+
+/* Only its buttons can be pressed, so the card does not move under the pointer. */
+.md-card:hover {
+  transform: none;
+  box-shadow: var(--shadow-sm);
+}
+
+.md-card .recipe-cover {
+  height: 150px;
+  cursor: default;
+}
+
+.md-card .recipe-card-body {
+  gap: 4px;
+  padding: 14px 16px 8px;
+}
+
+/* On a photo, which no theme changes: so its colours are the same in both. */
+.md-badge {
+  position: absolute;
+  bottom: 10px;
+  left: 10px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.94);
+  color: #a74928;
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+.md-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: auto -10px 0;
+  padding-top: 4px;
+}
+
+/* The question takes the place of the card's text, so its lines are under each other. */
+.md-card .confirm-delete {
+  display: block;
+  font-weight: 400;
+}
+
+.md-card .confirm-delete-question {
+  display: inline;
+}
+
+.md-card .confirm-delete-question strong {
+  display: block;
+  font-weight: 600;
+}
+
+.md-card .confirm-delete-actions {
+  gap: 8px;
+  margin: 10px 0 6px;
+}
+
+.md-card .confirm-delete-actions .btn {
+  flex: 0 0 auto;
+  padding: 6px 13px;
+  font-size: 0.82rem;
+}
+
+.md-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+  gap: 0 36px;
+}
+
+.md-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 74px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+
+.md-about {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.md-about h4 {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.md-have {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 4px;
+  padding-right: 10px;
+  color: var(--sage);
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+
+@media (max-width: 720px) {
+  .manage-demo .md-title {
+    margin-bottom: 14px;
+  }
+  .md-panel {
+    margin-bottom: 16px;
+    padding: 16px;
+  }
+  .md-panel h3 {
+    font-size: 1.22rem;
+  }
+  .md-panel-go .btn {
+    width: 100%;
+  }
+  .md-look-row .md-wait-text {
+    flex: 1;
+  }
+  .md-look-row .btn {
+    margin-left: 0;
+  }
+  .md-skel {
+    height: 124px;
+  }
+  .md-skel:nth-child(n + 4) {
+    display: none;
+  }
+  /* The header scrolls away here, so the heading of the list on screen can have the top. */
+  .md-part.is-open .md-head {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+  }
+  /* What gets the focus must not be under that heading. */
+  .md-body :is(button, li) {
+    scroll-margin-top: 64px;
+  }
+  .md-name {
+    font-size: 1.12rem;
+  }
+  /* A card lies down: photo left, text right. */
+  .md-cards {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+  .md-card {
+    flex-direction: row;
+  }
+  .md-card .recipe-cover {
+    flex: 0 0 112px;
+    height: auto;
+    min-height: 124px;
+  }
+  /* The cover has no height of its own here, which the photo's 100% would need. */
+  .md-card .recipe-cover > :is(.recipe-cover-img, .recipe-cover-art) {
+    position: absolute;
+    inset: 0;
+  }
+  .md-card .recipe-card-body {
+    min-width: 0;
+    padding: 12px 12px 4px 14px;
+  }
+  .md-card .recipe-card-title {
+    font-size: 1rem;
+  }
+  .md-badge {
+    right: 6px;
+    bottom: 6px;
+    left: 6px;
+    padding: 3px 6px;
+    border-radius: 8px;
+    font-size: 0.72rem;
+    line-height: 1.25;
+    text-align: center;
+  }
+  .md-thumb {
+    width: 60px;
+    height: 60px;
+  }
+  .md-small {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+@media (max-width: 359px) {
+  .md-card .recipe-cover {
+    flex-basis: 84px;
+  }
+  .md-thumb {
+    width: 48px;
+    height: 48px;
+  }
+  .md-small {
+    width: 44px;
+    height: 44px;
+  }
+  .md-count {
+    max-width: 90px;
+  }
+}
+
+/* The window */
+.publish-title,
+.publish-notice {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* The status line stays in the page to be announced; while empty it takes no room. */
+.publish-status:empty {
+  margin-top: -22px;
+}
+
+.publish-choices {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+/* The browser draws the checkboxes: dark ones on the dark theme. */
+[data-theme='dark'] .publish-choices {
+  color-scheme: dark;
+}
+
+.publish-choices .checkbox-inline {
+  min-height: 44px;
+}
+
+.publish-choices input[type='checkbox'] {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--sage);
+}
+
+.publish-choices hr {
+  width: 100%;
+  margin: 8px 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+
+/* As wide as a box and the gap after it, so each stands under the name of its box. */
+.publish-photo,
+.publish-notes {
+  margin: 0 0 8px 28px;
+}
+
+.publish-photo img {
+  display: block;
+  width: 160px;
+  max-width: 100%;
+  height: 100px;
+  border-radius: var(--radius-sm);
+  object-fit: cover;
+}
+
+/* All of them, with their line breaks: what is not read here first must not become public. */
+.publish-notes {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-muted);
+  color: var(--text);
+  font-size: 0.87rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* The line about changed notes stands under the name of its box, as the photo's does. */
+.publish-choices > .muted-copy {
+  margin: 0 0 4px 28px;
+}
+
+.publish-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+}

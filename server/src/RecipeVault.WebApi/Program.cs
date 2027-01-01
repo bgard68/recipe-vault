@@ -4,6 +4,7 @@ using Azure.Identity;
 using RecipeVault.Application.Account;
 using RecipeVault.Application.Idempotency;
 using RecipeVault.Application.Photos;
+using RecipeVault.Application.Publishing;
 using RecipeVault.Application.Recipes;
 using RecipeVault.Application.UserDocuments;
 using RecipeVault.Infrastructure;
@@ -26,6 +27,7 @@ builder.Services.AddSingleton<RecipePageService>();
 builder.Services.AddSingleton<UserDataService>();
 builder.Services.AddRecipeVaultSharing();
 builder.Services.AddRecipeVaultPhotos();
+builder.Services.AddRecipeVaultPublishing();
 builder.Services.AddSingleton(UserDocumentKinds.MealPlan);
 builder.Services.AddSingleton(UserDocumentKinds.ShoppingList);
 builder.Services.AddSingleton(typeof(UserDocumentService<,>));
@@ -46,8 +48,8 @@ builder.Services.ConfigureHttpJsonOptions(json =>
 
 var app = builder.Build();
 
-// Chooses the stores (recipes, Idempotency-Key records, share links, meal plan and shopping list, photos)
-// now rather than on the first request, so a hosted instance without Cosmos DB configured fails to
+// Chooses the stores (recipes, Idempotency-Key records, share links, meal plan and shopping list, photos,
+// public recipes) now rather than on the first request, so a hosted instance without Cosmos DB configured fails to
 // start (AddInfrastructure refuses the local file on App Service) instead of looking healthy until
 // someone saves a recipe. Built through the Application's services, which between them hold every
 // store: WebApi never takes a store port itself (ApplicationPortArchitectureTests).
@@ -55,6 +57,7 @@ app.Services.GetRequiredService<IdempotentRecipeService>();
 app.Services.GetRequiredService<RecipePageService>();
 app.Services.GetRequiredService<UserDataService>();
 app.Services.GetRequiredService<RecipePhotoService>();
+app.Services.GetRequiredService<PublicationService>();
 
 if (app.Services.GetRequiredService<LocalDevAuthGate>().IsEnabled)
 {
@@ -76,14 +79,15 @@ app.UseRecipeVaultExceptionHandler();
 // ahead of everything else that writes a body, the rate limiter's 429 included.
 app.UseRecipeVaultCompression();
 
-// API responses are per-user data: never stored by browsers or shared caches.
+// API responses are per-user data: never stored by browsers or shared caches. Except what an endpoint
+// answers the same for everybody and says so (see PublicCacheControl).
 app.Use((context, next) =>
 {
     if (context.Request.Path.StartsWithSegments("/api"))
     {
         context.Response.OnStarting(() =>
         {
-            context.Response.Headers.CacheControl = "no-store";
+            context.Response.Headers.CacheControl = PublicCacheControl.For(context);
             return Task.CompletedTask;
         });
     }
@@ -115,6 +119,8 @@ app.MapHealthAndAuthEndpoints();
 app.MapRecipeEndpoints();
 app.MapPhotoEndpoints();
 app.MapSharingEndpoints();
+app.MapPublicationEndpoints();
+app.MapPublicRecipeEndpoints();
 app.MapAccountEndpoints();
 app.MapKitchenEndpoints();
 

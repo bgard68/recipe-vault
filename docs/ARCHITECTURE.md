@@ -114,8 +114,9 @@ not.
 
 **The demo.** With Entra settings, `/?demo` (or "Try the demo" on the sign-in screen, which loads
 that address) opens the app without an account (`src/api/authDemo.ts`). Its recipes, meal plan and
-shopping list are in that browser's `localStorage`, under keys of their own. It has no sharing. It holds no token and sends nothing to the API or
-Microsoft, not even the health check that wakes the API; `useSession` fixes its storage to the browser. Linked
+shopping list are in that browser's `localStorage`, under keys of their own. It has no sharing. It holds no token and sends nothing of the visitor's to the API or
+Microsoft, not even the health check that wakes the API; `useSession` fixes its storage to the browser. All it asks
+the API for is the [public recipes](#public-recipes) and their photos, without credentials. Linked
 photos still load from their own sites; the samples' photos and the fonts (`src/fonts.css`) are part of the app. A bar says where the recipes are and offers
 sign-in. A reload stays in the demo; leaving it takes `demo` out of the address. In a tab
 that is signed in, loading `/?demo` opens the account and not the demo. Signing out, an expired session
@@ -126,7 +127,8 @@ moment, and only in the fields the user changed: another tab's changes to the ot
 recipe deleted there stays deleted (`src/api/recipesLocal.ts`). A sample recipe that the app gains later is
 added to such a list once, on the next visit, unless the user has deleted all the samples
 (`src/api/newSamples.ts`). An account gets it only through **Add back missing samples**. The demo has more
-recipes than a new account, in `src/data/demoRecipes.ts`: the API does not know them.
+recipes than a new account, in `src/data/demoRecipes.ts`: the API does not know them. The site's owner can add
+more from the app ([Public recipes](#public-recipes)).
 
 **Privacy and terms.** `privacy.html` and `terms.html` are plain pages without scripts, built as
 extra Vite inputs (`vite.config.ts`) and linked from the sign-in screen and the footer. When to
@@ -462,6 +464,37 @@ nothing in the browser. It asks search engines not to list it. It loads the phot
 visit. A share link pasted into a tab where the app is running is offered in a new tab: opening it in
 place would lose an unsaved form.
 
+## Public recipes
+
+One account, the site owner's, can put its own recipes in the demo and give them to new accounts, from the
+recipe's window ("Make public") and the "Manage demo" page. Nobody else sees either. The account is the one
+whose user ID is in `Publishing:OwnerUserId` ([setup](setup.md#public-recipes)). Empty, the default, means that
+nobody may publish, the public list is empty and new accounts get only the built-in samples; what was published
+stays stored for when it is set again.
+
+- **What is public** is a copy with a fixed list of fields, made when the owner publishes: title, description,
+  category, difficulty, times, servings, tags, ingredients, steps and source address, and the notes and the
+  owner's photo only if ticked. The user ID, the recipe's own ID, rating, favorite mark, photo link and dates
+  are left out. A later edit is not public until the owner updates it.
+- **The public ID** is `seed-pub-` and 16 random hex characters. Making a recipe public again after removing it
+  gives a new one.
+- **Reading them** needs no sign-in, with rate limits and [daily byte budgets](#daily-byte-budgets) of their own.
+  The list is served from memory, dropped after each change and read again after 10 minutes. A photo is read from
+  the store on its first request, not with the list, because 20 photos every 10 minutes would use up the free
+  throughput. After a failed read of the list the store is left alone for about 10 seconds. Only what the account
+  in the setting published is served.
+- **The demo** shows its built-in recipes at once and adds the public ones when they arrive. A copy the visitor
+  has not changed follows updates and removal; a changed one stays, and a deleted one stays deleted. If the API
+  does not answer, the demo goes on without them.
+- **A new account** gets those marked for new accounts with the samples, as recipes of its own: later updates
+  and removal do not change them. An existing account gets them only through "Restore sample recipes". Their
+  photo is shown only while it is public.
+- **Deleting the recipe,** or all recipes, in the owner's account ends its publication too, also while the setting
+  is empty. Removing the recipe's photo removes the public copy of it; replacing the photo does not, until the
+  owner updates.
+- **After Remove,** a browser that has already loaded the photo can show it for up to 24 hours, and copies in
+  accounts stay.
+
 ## API
 
 | Method | Route | Does |
@@ -484,10 +517,14 @@ place would lose an unsaved form.
 | DELETE | `/api/shares` | Turn off all of the user's links; 204 once none works, also when there were none. It works while sharing is off, is not atomic, is safe to repeat and shares the import rate limit |
 | POST | `/api/shared` | Open a shared link (anonymous): `{ "token": "..." }` in the body; returns `recipe` and `reportEmail`, or 404 if the link does not work |
 | DELETE | `/api/me/data` | Delete the user's recipes, meal plan, shopping list or several of these, chosen with `parts` (below); needs the header `X-Confirm-Delete-All` |
+| GET | `/api/publications` | The owner's [public recipes](#public-recipes) and the limit, 20. Each says whether publishing it again would change what is public (`changed`), and whether that is so for the notes or the photo (`notesChanged`, `photoChanged`). Owner only: 403 for others |
+| PUT, DELETE | `/api/recipes/{id}/publication` | Make the recipe public or update it, or remove it; DELETE is 204 also when it was not public. PUT is a 409 when the recipe's notes or photo are no longer what the owner was shown, and a 422 past a [limit](DATABASE.md#limits). Owner only |
+| GET | `/api/public/recipes` | The public recipes (anonymous), with an ETag |
+| GET | `/api/public/photos/{hash}` | The photo of a public recipe (anonymous), or 404 if it is not public now |
 
-Every route except the health check, the sign-in status and `/api/shared` requires sign-in, by a fallback policy, so a new endpoint is
+Every route except the health check, the sign-in status, `/api/shared` and `/api/public` requires sign-in, by a fallback policy, so a new endpoint is
 protected unless it opts out. Errors are `{ "error": "..." }`. Every `/api` response is
-`Cache-Control: no-store`. JSON responses are compressed with Brotli or gzip when the caller's
+`Cache-Control: no-store`, but for a 200 or 304 from the two public ones: `no-cache` for the list, a day for a photo. JSON responses are compressed with Brotli or gzip when the caller's
 `Accept-Encoding` allows, at the fastest level to spare F1's CPU quota (`CompressionSetup.cs`).
 
 **Health.** `/api/health` answers 200 whenever the API is up, so read the body, not only the code: its
@@ -565,7 +602,7 @@ three times, then it is a 409. Removing answers 200 also when there was no pictu
   file that means something else, RGB or CMYK, is refused, because its colours would change. A colour
   profile is left out too, so a picture that is not sRGB can look slightly different; one that went
   through the web app's canvas is sRGB.
-- **Who sees it:** only its owner. A shared link shows neither the picture nor that there is one. A recipe
+- **Who sees it:** only its owner, unless the site's owner includes their own in a [public recipe](#public-recipes). A shared link shows neither the picture nor that there is one. A recipe
   in a list has the `photo` name, never the picture.
 - **When one recipe is deleted,** Cosmos DB deletes it and its picture in one batch, both or neither
   (`CosmosRecipeDeletion.cs`), so an API that stops half-way leaves no picture behind.
@@ -760,8 +797,12 @@ Opening shared links has two more limits, because it needs no sign-in: 30 a minu
 the total. A burst from many addresses can still use up the total, and then shared links answer 429
 for everyone until the minute is over; the rest of the app is not held to that limit.
 
+Reading public recipes and their photos has two of the same kind: 60 a minute per address
+(`RateLimiting:PublicPermitsPerMinute`) and 600 for everyone together
+(`RateLimiting:PublicPermitsPerMinuteInTotal`). Once the total is used up, the demo shows only what it already has.
+
 Saving pictures has a limit of its own, 30 a minute per address and per user (`RateLimiting:PhotosPerMinute`,
-`UserPhotosPerMinute`), because each writes up to 133 KB to the store at once. These requests, and the ones
+`UserPhotosPerMinute`), because each writes up to 133 KB to the store at once. Making a recipe public counts towards it too. These requests, and the ones
 that load a picture, count towards the 120 a minute as well.
 
 One user can also have at most 4 recipe lists (`GET /api/recipes`, paged or not) running at the
@@ -791,7 +832,9 @@ app gets there (`DailyByteBudget.cs`):
 | Other answers to a signed-in user, per user | 15 | 20, reads (`GET`) only |
 | Shared links, per address | 3 | 5 |
 | Shared links, in total | 30 | 35 |
-| Whole app | 80 for pictures, 110 for lists and shared links, 150 for other signed-in answers | 155, all but saves |
+| [Public recipes](#public-recipes) and their photos, per address | 4 | 6 |
+| Public recipes and their photos, in total | 20, photos already at 16 | 25 |
+| Whole app | 80 for pictures, 110 for lists, shared links and public recipes, 150 for other signed-in answers | 155, all but saves |
 
 - A refusal is a JSON 429 with `Retry-After` set to the seconds until midnight UTC. A cut closes the
   connection, so the client sees a failed request, not a short answer; the next one gets the 429.
@@ -848,8 +891,9 @@ the second means something reached the app around the front end and could forge 
   may stay signed in. A tab with a sign-in of its own is left alone.
 - **Isolation:** a signed-in user's queries, reads and writes are scoped to that user's partition, so
   one user cannot reach another's recipes. The exception is a recipe its owner has shared: whoever has
-  the link can read that one recipe ([Sharing](#sharing-a-recipe-by-link)). A user id in the form of a
-  lookup's partition (`share:...`) is refused at sign-in.
+  the link can read that one recipe ([Sharing](#sharing-a-recipe-by-link)). The site's owner can also make
+  copies of their own recipes [public](#public-recipes). A user id in the form of a lookup's partition
+  (`share:...`), or that names the public recipes' partition, is refused at sign-in.
 - **No secrets:** Cosmos DB keys are disabled; the API uses its managed identity; deploys use
   GitHub OIDC; the one deploy token lives in a secret on the `production` environment, which
   only `main` can use. See the [README](../README.md#zero-plaintext-secrets-checklist).

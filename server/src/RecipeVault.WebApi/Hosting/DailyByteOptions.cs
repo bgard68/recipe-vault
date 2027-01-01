@@ -45,20 +45,35 @@ public sealed class DailyByteOptions
 
     public int SharedInTotalCutMegabytes { get; set; } = 35;
 
+    /// <summary>Public recipes and their pictures (<c>GET /api/public/...</c>), per client address.</summary>
+    public int PublicRefuseMegabytes { get; set; } = 4;
+
+    public int PublicCutMegabytes { get; set; } = 6;
+
     /// <summary>
-    /// Everything the API sends: from here on, pictures are refused. Well before the lists, which are
+    /// Public recipes and pictures sent to everyone together: from here on, the pictures are refused.
+    /// Before the recipes, which the demo can show without them.
+    /// </summary>
+    public int PublicInTotalRefusePhotosMegabytes { get; set; } = 16;
+
+    public int PublicInTotalRefuseMegabytes { get; set; } = 20;
+
+    public int PublicInTotalCutMegabytes { get; set; } = 25;
+
+    /// <summary>
+    /// Everything the API sends: from here on, pictures are refused, the public ones too. Well before the lists, which are
     /// what the app cannot do without, so that pictures cannot use up their share.
     /// </summary>
     public int AppRefusePhotosMegabytes { get; set; } = 80;
 
-    /// <summary>Everything the API sends: from here on, lists and shared links are refused.</summary>
+    /// <summary>Everything the API sends: from here on, lists, shared links and public recipes are refused.</summary>
     public int AppRefuseListsAndSharedMegabytes { get; set; } = 110;
 
     /// <summary>Everything the API sends: from here on, the other signed-in answers are refused too.</summary>
     public int AppRefuseOtherMegabytes { get; set; } = 150;
 
     /// <summary>
-    /// Everything the API sends: here, lists, pictures, other reads and shared links being sent are broken off.
+    /// Everything the API sends: here, every answer being sent but that to a save is broken off.
     /// Several accounts that start large reads together are all let in before any of it is counted.
     /// </summary>
     public int AppCutMegabytes { get; set; } = 155;
@@ -69,6 +84,8 @@ public sealed class DailyByteOptions
         && UserOtherRefuseMegabytes > 0 && UserOtherReadsCutMegabytes > 0
         && SharedRefuseMegabytes > 0 && SharedCutMegabytes > 0
         && SharedInTotalRefuseMegabytes > 0 && SharedInTotalCutMegabytes > 0
+        && PublicRefuseMegabytes > 0 && PublicCutMegabytes > 0 && PublicInTotalRefusePhotosMegabytes > 0
+        && PublicInTotalRefuseMegabytes > 0 && PublicInTotalCutMegabytes > 0
         && AppRefuseListsAndSharedMegabytes > 0 && AppRefuseOtherMegabytes > 0 && AppCutMegabytes > 0;
 
     /// <summary>A cut below its refusal would break off answers that were let in on purpose.</summary>
@@ -78,6 +95,9 @@ public sealed class DailyByteOptions
         && UserOtherReadsCutMegabytes >= UserOtherRefuseMegabytes
         && SharedCutMegabytes >= SharedRefuseMegabytes
         && SharedInTotalCutMegabytes >= SharedInTotalRefuseMegabytes
+        && PublicCutMegabytes >= PublicRefuseMegabytes
+        && PublicInTotalCutMegabytes >= PublicInTotalRefuseMegabytes
+        && PublicInTotalCutMegabytes >= PublicInTotalRefusePhotosMegabytes
         && AppCutMegabytes >= AppRefuseListsAndSharedMegabytes
         && AppCutMegabytes >= AppRefuseOtherMegabytes;
 }

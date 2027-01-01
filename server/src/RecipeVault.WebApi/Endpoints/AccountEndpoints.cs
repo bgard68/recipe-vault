@@ -1,5 +1,5 @@
 using RecipeVault.Application.Account;
-using RecipeVault.Application.Photos;
+using RecipeVault.Application.Publishing;
 using RecipeVault.WebApi.Auth;
 using RecipeVault.WebApi.Hosting;
 using RecipeVault.WebApi.Http;
@@ -46,7 +46,7 @@ internal static class AccountEndpoints
     /// </summary>
     private static async Task<IResult> DeleteAllDataAsync(
         HttpContext context,
-        RecipeRemovalService recipes,
+        PublishedRecipeRemovalService recipes,
         ILoggerFactory loggers,
         CancellationToken cancellationToken)
     {

@@ -57,6 +57,9 @@ const child = spawn(
       // the tests also check /api/health reports local-file before they change anything.
       LocalStore__FilePath: path.join(dataDir, 'recipes.json'),
       Cosmos__Endpoint: '',
+      // The one account that may make recipes public (publicRecipes.spec.ts): the local dev user, by
+      // the id in LocalDevUser.cs.
+      Publishing__OwnerUserId: 'local-dev-user',
       // Every E2E request comes from 127.0.0.1 as the one local dev user, so the whole suite shares
       // one per-address budget and one per-user budget (each 120 requests and 10 imports a minute
       // by default). Raised for this throwaway process only, so a fast run is not refused with
@@ -68,6 +71,9 @@ const child = spawn(
       // Opening a shared link has its own two budgets, 30 a minute per address and 120 in total.
       RateLimiting__SharedPermitsPerMinute: '600',
       RateLimiting__SharedPermitsPerMinuteInTotal: '600',
+      // So does reading the public recipes, which every page of the demo does: 60 and 600.
+      RateLimiting__PublicPermitsPerMinute: '6000',
+      RateLimiting__PublicPermitsPerMinuteInTotal: '6000',
     },
   }
 );

@@ -10,6 +10,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Testing;
 using RecipeVault.Application.Idempotency;
 using RecipeVault.Application.Photos;
+using RecipeVault.Application.Publishing;
 using RecipeVault.Application.Recipes;
 using RecipeVault.Application.Sharing;
 using RecipeVault.Application.UserDocuments;
@@ -92,6 +93,10 @@ internal sealed class TestApi : IDisposable
                     // The users' own pictures.
                     s.RemoveAll<IRecipePhotoStore>();
                     s.AddSingleton<IRecipePhotoStore>(PhotoStore);
+
+                    // What the site's owner made public.
+                    s.RemoveAll<IPublicationStore>();
+                    s.AddSingleton<IPublicationStore>(PublicationStore);
                 }
 
                 // No samples unless a test asks for them, so the list holds only what a test adds.
@@ -118,6 +123,8 @@ internal sealed class TestApi : IDisposable
     public InMemoryUserDocumentStore Documents { get; } = new();
 
     public InMemoryRecipePhotoStore PhotoStore { get; }
+
+    public InMemoryPublicationStore PublicationStore { get; } = new();
 
     /// <summary>The samples new accounts get; empty unless a test sets them.</summary>
     public TestSampleRecipes Samples { get; } = new();

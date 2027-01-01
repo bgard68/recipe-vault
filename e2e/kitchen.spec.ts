@@ -5,7 +5,7 @@ import type { Locator, Page } from '@playwright/test';
 import { expect, listRecipes, recipeCardTitle, SAMPLE_TITLES, signIn } from './fixtures';
 import { createRecipe, planEntry, savePlan, storedList, storedPlan } from './kitchenApi';
 import { test, WEDNESDAY } from './kitchenFixtures';
-import { apiPaths, otherHosts, watch } from './traffic';
+import { demoApiCalls, otherHosts, watch } from './traffic';
 import { deleteMyData, message, openRecipe, openView } from './views';
 import { WORDS } from './words';
 
@@ -249,6 +249,6 @@ test('the demo has the planner and the list, keeps them, offers no sharing and c
   await openView(page, 'Recipes');
   await expect(recipeCardTitle(page, title)).toBeVisible();
 
-  expect(apiPaths(seen.requests)).toEqual([]);
+  expect(await demoApiCalls(seen.requests, microsoftSite)).toEqual([]);
   expect(otherHosts(seen.requests, microsoftSite)).toEqual([]);
 });

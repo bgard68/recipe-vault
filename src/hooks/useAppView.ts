@@ -3,15 +3,16 @@ import { startBackSteps } from '../utils/backSteps';
 import { keepPageAtTop } from '../utils/keepPageAtTop';
 import { useBackStep } from './useBackStep';
 
-export type AppView = 'recipes' | 'meal-plan' | 'shopping-list';
+export type AppView = 'recipes' | 'meal-plan' | 'shopping-list' | 'manage-demo';
 
-/** In the order of the view row. */
+/** In the order of the view row. "Manage demo" is not in it: the site's owner opens it from the header. */
 export const APP_VIEWS: readonly AppView[] = ['recipes', 'meal-plan', 'shopping-list'];
 
 export const VIEW_NAMES: Record<AppView, string> = {
   recipes: 'Recipes',
   'meal-plan': 'Meal plan',
   'shopping-list': 'Shopping list',
+  'manage-demo': 'Manage demo',
 };
 
 /**

@@ -1,3 +1,4 @@
+using RecipeVault.Application.Publishing;
 using RecipeVault.Application.Sharing;
 using RecipeVault.Domain.Kitchen;
 using RecipeVault.Domain.Recipes;
@@ -52,6 +53,21 @@ internal static class StoredDefaults
         [typeof(ShoppingItem)] = new ShoppingItem(Id: "", Amount: "", Unit: "", Item: "", Checked: false, Sources: []),
         [typeof(RecipeShare)] = BlankShare,
         [typeof(VersionedRecipeShare)] = new VersionedRecipeShare(BlankShare, Version: ""),
+        [typeof(PublicRecipeContent)] = new PublicRecipeContent(
+            Title: "Untitled recipe",
+            Description: "",
+            Category: RecipeRules.DefaultCategory,
+            Difficulty: RecipeRules.DefaultDifficulty,
+            PrepTime: RecipeRules.PrepTime.Default,
+            CookTime: RecipeRules.CookTime.Default,
+            Servings: RecipeRules.Servings.Default,
+            Tags: [],
+            Ingredients: [],
+            Steps: [],
+            Notes: "",
+            SourceUrl: null,
+            Photo: null),
+        [typeof(SharedIngredient)] = new SharedIngredient(Id: "", Amount: "", Unit: "", Item: ""),
     };
 
     /// <summary>The blank of this type, or null for one that has no defaults.</summary>

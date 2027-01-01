@@ -228,6 +228,10 @@ public sealed class CosmosRecipeRepository(Container container, TimeProvider clo
     public Task<bool> SeedSamplesOnceAsync(string userId, IReadOnlyList<Recipe> samples, CancellationToken cancellationToken) =>
         _samples.SeedSamplesOnceAsync(userId, samples, cancellationToken);
 
+    public Task<bool> SeedSamplesOnceAsync(
+        string userId, Func<CancellationToken, Task<IReadOnlyList<Recipe>>> loadSamples, CancellationToken cancellationToken) =>
+        _samples.SeedSamplesOnceAsync(userId, loadSamples, cancellationToken);
+
     public Task<IReadOnlyList<VersionedRecipe>> RestoreSamplesAsync(string userId, IReadOnlyList<Recipe> samples, CancellationToken cancellationToken) =>
         _samples.RestoreSamplesAsync(userId, samples, cancellationToken);
 

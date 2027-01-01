@@ -2,6 +2,7 @@ import {
   ChefHat,
   Cloud,
   Download,
+  Globe,
   HardDrive,
   LogOut,
   Moon,
@@ -47,6 +48,8 @@ interface AppHeaderProps {
   onAccount: () => void;
   onSignOut: () => void;
   onNewRecipe: () => void;
+  /** Only for the site's owner. */
+  onManageDemo?: () => void;
   view: AppView;
   onViewChange: (view: AppView) => void;
 }
@@ -67,6 +70,7 @@ export function AppHeader({
   onAccount,
   onSignOut,
   onNewRecipe,
+  onManageDemo,
   view,
   onViewChange,
 }: AppHeaderProps) {
@@ -80,6 +84,7 @@ export function AppHeader({
     { label: 'Export recipes', icon: Download, onSelect: onExport, disabled: cannotExport },
     { label: 'Import recipes', icon: Upload, onSelect: chooseImportFile, disabled: cannotImport },
     { label: 'Restore sample recipes', icon: RotateCcw, onSelect: onRestoreSamples, disabled: listLoading },
+    ...(onManageDemo ? [{ label: 'Manage demo', icon: Globe, onSelect: onManageDemo }] : []),
     { label: 'Account', icon: ShieldCheck, onSelect: onAccount },
     { label: leaveLabel, icon: LogOut, onSelect: onSignOut },
   ];
@@ -131,6 +136,18 @@ export function AppHeader({
           >
             <RotateCcw size={18} />
           </button>
+          {onManageDemo && (
+            <button
+              type="button"
+              className="icon-btn wide-only"
+              onClick={onManageDemo}
+              title="Manage demo"
+              aria-label="Manage demo"
+              aria-current={view === 'manage-demo' ? 'page' : undefined}
+            >
+              <Globe size={18} />
+            </button>
+          )}
           <input
             name="importFile"
             aria-label="Recipe JSON file to import"

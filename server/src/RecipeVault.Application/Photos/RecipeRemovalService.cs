@@ -7,7 +7,8 @@ namespace RecipeVault.Application.Photos;
 
 /// <summary>
 /// Every way a recipe can go, with its picture: deleting it, resetting the samples and deleting "my
-/// data". The endpoints call this and none of the services below it, which know nothing of pictures.
+/// data". The services below it know nothing of pictures, and this one nothing of public copies: the
+/// endpoints call <see cref="Publishing.PublishedRecipeRemovalService"/>, which calls this.
 /// <para>
 /// The Cosmos DB store deletes one recipe and its picture in one step. What that does not cover (the
 /// local store, a reset, "my data", a picture saved at the same moment) is cleaned up here, and last:

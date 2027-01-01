@@ -40,7 +40,7 @@ public sealed record SharedRecipe(
         WebLink(recipe.SourceUrl));
 
     /// <summary>Saving a recipe already refuses other schemes; checked again because strangers open these links.</summary>
-    private static string? WebLink(string? link) =>
+    internal static string? WebLink(string? link) =>
         Uri.TryCreate(link, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp)
             ? link
             : null;

@@ -1,6 +1,6 @@
 using System.Text.Json;
 using RecipeVault.Application.Idempotency;
-using RecipeVault.Application.Photos;
+using RecipeVault.Application.Publishing;
 using RecipeVault.Application.Recipes;
 using RecipeVault.Domain.Recipes;
 using RecipeVault.WebApi.Auth;
@@ -134,8 +134,8 @@ internal static class RecipeEndpoints
         return ToResult(context, result, StatusCodes.Status200OK);
     }
 
-    /// <summary>As <see cref="UpdateAsync"/>: <c>If-Match: "tag"</c> makes it one conditional delete. Its sharing and its picture go too.</summary>
-    private static async Task<IResult> DeleteAsync(string id, HttpContext context, RecipeRemovalService recipes, CancellationToken cancellationToken)
+    /// <summary>As <see cref="UpdateAsync"/>: <c>If-Match: "tag"</c> makes it one conditional delete. Its sharing, its picture and its public copy go too.</summary>
+    private static async Task<IResult> DeleteAsync(string id, HttpContext context, PublishedRecipeRemovalService recipes, CancellationToken cancellationToken)
     {
         var user = ClientUser.SignedIn(context.User);
         var ifMatch = EntityTag.ParseIfMatch(context.Request.Headers.IfMatch);
@@ -229,7 +229,7 @@ internal static class RecipeEndpoints
     };
 
     /// <summary>A reset also removes the sharing and the pictures of the sample versions it overwrites.</summary>
-    private static async Task<IResult> RestoreSamplesAsync(HttpContext context, RecipeRemovalService recipes, CancellationToken cancellationToken)
+    private static async Task<IResult> RestoreSamplesAsync(HttpContext context, PublishedRecipeRemovalService recipes, CancellationToken cancellationToken)
     {
         var user = ClientUser.SignedIn(context.User);
         var body = await JsonBodyReader.ReadAsync(context.Request, MaxRestoreBodyBytes, cancellationToken);

@@ -240,11 +240,16 @@ public sealed class InMemoryRecipeRepository(string backend = StorageBackends.Lo
         }
     }
 
+    /// <summary>What <see cref="GetManyAsync"/> makes of a recipe, null to leave it out: for an incomplete or old answer.</summary>
+    public Func<Recipe, Recipe?>? AsReadByGetMany { get; set; }
+
     public Task<IReadOnlyList<VersionedRecipe>> GetManyAsync(string userId, IReadOnlyList<string> ids, CancellationToken cancellationToken)
     {
         ThrowIfFailing();
         IReadOnlyList<VersionedRecipe> found = ids.Distinct(StringComparer.Ordinal)
             .Select(id => _recipes.GetValueOrDefault((userId, id)))
+            .OfType<Recipe>()
+            .Select(recipe => AsReadByGetMany is { } read ? read(recipe) : recipe)
             .OfType<Recipe>()
             .Select(Versioned)
             .ToList();
@@ -282,6 +287,14 @@ public sealed class InMemoryRecipeRepository(string backend = StorageBackends.Lo
 
             return Task.FromResult(true);
         }
+    }
+
+    /// <summary>Like the real stores: the samples are only loaded when the marker is missing.</summary>
+    public async Task<bool> SeedSamplesOnceAsync(
+        string userId, Func<CancellationToken, Task<IReadOnlyList<Recipe>>> loadSamples, CancellationToken cancellationToken)
+    {
+        ThrowIfFailing();
+        return await SeedSamplesOnceAsync(userId, HasSamplesMarker(userId) ? [] : await loadSamples(cancellationToken), cancellationToken);
     }
 
     public Task<IReadOnlyList<VersionedRecipe>> RestoreSamplesAsync(string userId, IReadOnlyList<Recipe> samples, CancellationToken cancellationToken)

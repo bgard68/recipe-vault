@@ -60,7 +60,10 @@ internal sealed class FailingCosmosContainer : IDisposable
         }
     }
 
-    /// <summary>The account's own description, which the SDK reads before its first request; nothing else is served.</summary>
+    /// <summary>
+    /// What the SDK reads before its first request: the account, and for a query or a batch also the
+    /// container and its one partition range. Nothing else is served.
+    /// </summary>
     private sealed class AccountHandler : HttpMessageHandler
     {
         public const string Endpoint = "https://cosmos.invalid/";
@@ -70,18 +73,37 @@ internal sealed class FailingCosmosContainer : IDisposable
               "id": "fake",
               "writableLocations": [{ "name": "Local", "databaseAccountEndpoint": "{{Endpoint}}" }],
               "readableLocations": [{ "name": "Local", "databaseAccountEndpoint": "{{Endpoint}}" }],
-              "userConsistencyPolicy": { "defaultConsistencyLevel": "Session" }
+              "userConsistencyPolicy": { "defaultConsistencyLevel": "Session" },
+              "queryEngineConfiguration": "{\"maxSqlQueryInputLength\":262144}"
             }
             """;
 
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-            request.RequestUri?.AbsoluteUri == Endpoint
-                ? Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-                {
-                    RequestMessage = request,
-                    Content = new StringContent(Account, Encoding.UTF8, "application/json"),
-                })
-                : throw new InvalidOperationException($"Not served by this fake: {request.Method} {request.RequestUri}");
+        private const string RecipesContainer = """
+            {"id":"recipes","_rid":"1dsSAKnLKAA=","_self":"dbs/1dsSAA==/colls/1dsSAKnLKAA=/","partitionKey":{"paths":["/userId"],"kind":"Hash","version":2}}
+            """;
+
+        private const string PartitionRanges = """
+            {"_rid":"1dsSAKnLKAA=","PartitionKeyRanges":[{"id":"0","_rid":"1dsSAKnLKAACAAAAAAAAUA==","minInclusive":"","maxExclusive":"FF"}],"_count":1}
+            """;
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var body = request.RequestUri?.AbsolutePath switch
+            {
+                "/" => Account,
+                "/dbs/db/colls/recipes" => RecipesContainer,
+                { } path when path.EndsWith("/pkranges", StringComparison.Ordinal) => PartitionRanges,
+                _ => throw new InvalidOperationException($"Not served by this fake: {request.Method} {request.RequestUri}"),
+            };
+
+            // The SDK reads the ranges until it is told that nothing changed since the last answer.
+            var response = request.Headers.IfNoneMatch.Count > 0
+                ? new HttpResponseMessage(HttpStatusCode.NotModified)
+                : new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+            response.RequestMessage = request;
+            response.Headers.TryAddWithoutValidation("ETag", "\"1\"");
+            return Task.FromResult(response);
+        }
     }
 
     private sealed class FakeCredential : TokenCredential

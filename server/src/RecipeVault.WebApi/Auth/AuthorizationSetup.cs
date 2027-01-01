@@ -17,9 +17,17 @@ public static class AuthorizationSetup
         .RequireAssertion(context => ClientUser.From(context.User).IsAuthenticated)
         .Build();
 
+    /// <summary>
+    /// The name of the policy for the one account that may publish. It holds everything the fallback
+    /// policy does as well, because an endpoint that names a policy is not covered by the fallback.
+    /// </summary>
+    public const string PublishingOwnerPolicy = "publishing-owner";
+
     public static IServiceCollection AddRecipeVaultAuthorization(this IServiceCollection services)
     {
-        services.AddAuthorizationBuilder().SetFallbackPolicy(SignedInUserPolicy);
+        services.AddAuthorizationBuilder()
+            .SetFallbackPolicy(SignedInUserPolicy)
+            .AddPolicy(PublishingOwnerPolicy, policy => policy.Combine(SignedInUserPolicy).AddRequirements(new PublishingOwnerRequirement()));
         services.AddSingleton<IAuthorizationMiddlewareResultHandler, JsonAuthorizationResultHandler>();
         return services;
     }

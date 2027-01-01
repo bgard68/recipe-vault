@@ -5,7 +5,7 @@ import { expect, recipeCardTitle } from './fixtures';
 import { test } from './kitchenFixtures';
 import { readDownload } from './downloads';
 import { photoOnCard, pickBackup } from './photoSteps';
-import { apiPaths, watch } from './traffic';
+import { demoApiCalls, watch } from './traffic';
 import { message, openRecipe } from './views';
 
 const TITLE = 'E2E Photo Pie';
@@ -78,7 +78,7 @@ test('a picture goes into the demo with a backup, out with the next one, and in 
   await page.getByRole('button', { name: 'Import 1 new recipe' }).click();
   await expect(message(page, 'were skipped. 1 photo added.')).toBeVisible();
   await expectPhotoWidth(page, 960);
-  expect(apiPaths(seen.requests)).toEqual([]);
+  expect(await demoApiCalls(seen.requests, microsoftSite)).toEqual([]);
 });
 
 test('a picture in a file that is not one costs only itself, and closing the message gives the focus back', async ({

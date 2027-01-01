@@ -59,7 +59,8 @@ internal static class SharingEndpoints
         // DELETE /api/me/data does. Like turning one link off, it works while sharing is off.
         app.MapDelete("/api/shares", TurnOffAllAsync).RequireRateLimiting(RateLimitingSetup.ImportPolicy);
 
-        // The only endpoint that shows a user's data without a sign-in.
+        // Shows a user's data without a sign-in, to whoever has the link. Only the public recipes
+        // (PublicRecipeEndpoints) do so too, and to anyone.
         app.MapPost("/api/shared", OpenAsync)
             .AllowAnonymous()
             .RequireJsonBody()

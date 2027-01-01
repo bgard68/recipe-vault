@@ -20,6 +20,8 @@
         On an account that already exists the switch from periodic backup is ONE-WAY.
       * Turns off session affinity on the API web app, new or existing. App Service has it
         on by default, and it adds two cookies that the API does not need.
+      * Keeps the account that may make recipes public (Publishing__OwnerUserId), if one is set.
+        The script has no option to set it: see docs/setup.md, Public recipes.
       * Sets the repository variables the deploy workflows read, and the `production`
         environment's secrets.
 
@@ -97,16 +99,17 @@ function Read-EnvFile {
     $values
 }
 
-function Get-LiveSharing {
+function Get-LiveSettings {
     <#
-        The sharing settings the API has now: the report address ('' when none), the hashes of the
-        blocked links as they are written there ('' when none), and whether sharing is enabled,
-        which is true only when the setting is missing or says true, as the API reads it. A failed
-        or empty read stops the script: deploying without these values would clear the address, end
-        a pause or open the blocked links again.
+        The sharing and publishing settings the API has now: the report address ('' when none), the
+        hashes of the blocked links as they are written there ('' when none), whether sharing is
+        enabled, which is true only when the setting is missing or says true, as the API reads it, and
+        the user ID of the account that may publish recipes ('' when none). A failed or empty read
+        stops the script: deploying without these values would clear the address, end a pause, open
+        the blocked links again or turn public recipes off.
     #>
     param([Parameter(Mandatory)][string]$ResourceGroup)
-    $live = @{ ReportEmail = ''; Enabled = $true; BlockedLinks = '' }
+    $live = @{ ReportEmail = ''; Enabled = $true; BlockedLinks = ''; PublishingOwner = '' }
     $json = Invoke-Native az webapp list --resource-group $ResourceGroup --query '[].name' --output json
     if (-not $json) { throw "Azure did not say which web apps are in $ResourceGroup. Nothing was deployed; re-run." }
     $names = @($json | ConvertFrom-Json | Where-Object { $_ })
@@ -115,7 +118,7 @@ function Get-LiveSharing {
     # one would clear its settings.
     if ($names.Count -eq 0) { return $live }
     if ($names.Count -gt 1) { $names = @($names | Where-Object { $_ -like '*-api-*' }) }
-    if ($names.Count -ne 1) { throw "Cannot tell which web app in $ResourceGroup is the API, to keep its sharing settings. Nothing was deployed." }
+    if ($names.Count -ne 1) { throw "Cannot tell which web app in $ResourceGroup is the API, to keep its sharing and publishing settings. Nothing was deployed." }
     $json = Invoke-Native az webapp config appsettings list --resource-group $ResourceGroup --name $names[0] --output json
     if (-not $json) { throw "Azure did not return the settings of $($names[0]). Nothing was deployed; re-run." }
     $settings = $json | ConvertFrom-Json
@@ -129,8 +132,9 @@ function Get-LiveSharing {
     $emails = @($settings | Where-Object { ($_.name -replace ':', '__') -eq 'Sharing__ReportEmail' })
     $switches = @($settings | Where-Object { ($_.name -replace ':', '__') -eq 'Sharing__Enabled' })
     $blocked = @($settings | Where-Object { ($_.name -replace ':', '__') -eq 'Sharing__BlockedLinks' })
-    if ($emails.Count -gt 1 -or $switches.Count -gt 1 -or $blocked.Count -gt 1) {
-        throw 'The API has a Sharing setting twice, with its name written in two ways. Remove one in the portal, then re-run.'
+    $owners = @($settings | Where-Object { ($_.name -replace ':', '__') -eq 'Publishing__OwnerUserId' })
+    if ($emails.Count -gt 1 -or $switches.Count -gt 1 -or $blocked.Count -gt 1 -or $owners.Count -gt 1) {
+        throw 'The API has a Sharing or Publishing setting twice, with its name written in two ways. Remove one in the portal, then re-run.'
     }
     # The template would drop these, and the links in them would open again.
     if ($settings | Where-Object { ($_.name -replace ':', '__') -like 'Sharing__BlockedLinks__*' }) {
@@ -139,6 +143,7 @@ function Get-LiveSharing {
     if ($emails) { $live.ReportEmail = [string]$emails[0].value }
     if ($switches) { $live.Enabled = ([string]$switches[0].value).Trim() -eq 'true' }
     if ($blocked) { $live.BlockedLinks = [string]$blocked[0].value }
+    if ($owners) { $live.PublishingOwner = [string]$owners[0].value }
     $live
 }
 
@@ -146,7 +151,7 @@ function Hide-Text {
     <# $Text with every value in $Values replaced, for output that may quote a setting. #>
     param([AllowEmptyString()][string]$Text, [string[]]$Values)
     foreach ($value in $Values | Where-Object { $_ }) {
-        $Text = $Text.Replace($value, '<hidden sharing setting>', [StringComparison]::OrdinalIgnoreCase)
+        $Text = $Text.Replace($value, '<hidden setting>', [StringComparison]::OrdinalIgnoreCase)
     }
     $Text
 }
@@ -227,13 +232,14 @@ if (-not $EnableMonitoring) {
 }
 # The template sets every app setting, so what the API has now has to be sent again to stay.
 # Running this script never turns sharing on, except by giving -SharingReportEmail.
-$liveSharing = if ($existingGroup) { Get-LiveSharing -ResourceGroup $ResourceGroup } else { @{ ReportEmail = ''; Enabled = $true; BlockedLinks = '' } }
+$live = if ($existingGroup) { Get-LiveSettings -ResourceGroup $ResourceGroup } else { @{ ReportEmail = ''; Enabled = $true; BlockedLinks = ''; PublishingOwner = '' } }
 $keepReportEmail = -not $PSBoundParameters.ContainsKey('SharingReportEmail')
-$reportEmail = if ($keepReportEmail) { $liveSharing.ReportEmail } else { $SharingReportEmail }
+$reportEmail = if ($keepReportEmail) { $live.ReportEmail } else { $SharingReportEmail }
 $env:RV_SHARING_REPORT_EMAIL = $reportEmail
-$env:RV_SHARING_ENABLED = $liveSharing.Enabled.ToString().ToLowerInvariant()
-$env:RV_SHARING_BLOCKED_LINKS = $liveSharing.BlockedLinks
-$hidden = @($reportEmail, $liveSharing.ReportEmail, $liveSharing.BlockedLinks)
+$env:RV_SHARING_ENABLED = $live.Enabled.ToString().ToLowerInvariant()
+$env:RV_SHARING_BLOCKED_LINKS = $live.BlockedLinks
+$env:RV_PUBLISHING_OWNER_USER_ID = $live.PublishingOwner
+$hidden = @($reportEmail, $live.ReportEmail, $live.BlockedLinks, $live.PublishingOwner)
 if (-not $reportEmail) {
     Write-Info 'no report address: sharing recipes will be off (turn it on with -SharingReportEmail)'
 } elseif ($keepReportEmail) {
@@ -241,10 +247,11 @@ if (-not $reportEmail) {
 } else {
     Write-Ok 'readers will report shared recipes to the -SharingReportEmail address'
 }
-if (-not $liveSharing.Enabled) {
+if (-not $live.Enabled) {
     Write-Info 'sharing recipes is paused and stays paused (Sharing__Enabled on the API web app)'
 }
-if ($liveSharing.BlockedLinks) { Write-Ok 'the shared links that were taken down stay down' }
+if ($live.BlockedLinks) { Write-Ok 'the shared links that were taken down stay down' }
+if ($live.PublishingOwner) { Write-Ok 'the account that may make recipes public stays as it is' }
 $deployArgs = @(
     'deployment', 'group', 'create',
     '--resource-group', $ResourceGroup,
@@ -259,7 +266,7 @@ if (-not $PSCmdlet.ShouldProcess($ResourceGroup, 'deploy infra/main.bicep')) {
 try {
     $deployed = Invoke-Native az @deployArgs --query properties.outputs --output json
 } catch {
-    # Azure's message can quote what was sent, so it is shown without the address and the hashes.
+    # Azure's message can quote what was sent, so it is shown without the values in $hidden.
     throw (Hide-Text $_.Exception.Message $hidden)
 }
 $outputs = $deployed | ConvertFrom-Json

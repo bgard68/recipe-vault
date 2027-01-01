@@ -197,8 +197,9 @@ export function useSession({ notify }: UseSessionOptions) {
     stillSignedIn: notResumed
       ? { tryAgain: () => window.location.reload(), signOut: () => void endSession() }
       : null,
-    // Every recipe call picks the API or this browser by this mode, so no caller of
-    // setStorageMode can make the demo send a request.
+    // Every call for the user's own recipes picks the API or this browser by this mode, so no caller of
+    // setStorageMode can make the demo send one. What the demo does read from the API are the public
+    // recipes (usePublicRecipes), which are the same for everybody.
     storageMode: isDemo ? 'browser-local' : storageMode,
     setStorageMode,
     captureSession,

@@ -1,6 +1,8 @@
 // The public demo of a site that has Microsoft sign-in: recipes kept in this browser only, with no
-// account, no token and no API request. The address `/?demo` is the only thing that turns it on, and
-// only at start-up (initializeAuth in authApi.ts), so there is one way in and nothing else is stored.
+// account and no token. All it asks the API for are the owner's public recipes and their photos
+// (publicRecipesStore.ts), and it sends nothing of the visitor's. The address `/?demo` is the
+// only thing that turns it on, and only at start-up (initializeAuth in authApi.ts), so there is one way
+// in and nothing else is stored.
 import { DEMO_USER_ID } from '../data/demoRecipes';
 import type { AuthSessionState } from '../types/recipe';
 import { forgetEntraSignIn } from './authEntra';

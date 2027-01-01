@@ -6,7 +6,7 @@ import { expect, recipeCardTitle } from './fixtures';
 import { test } from './kitchenFixtures';
 import { pictureProblem } from '../test/support/pictureFile';
 import { look, photoOnCard, pickFile } from './photoSteps';
-import { apiPaths, watch } from './traffic';
+import { demoApiCalls, watch } from './traffic';
 
 const TITLE = 'E2E Photo Soup';
 
@@ -82,7 +82,7 @@ test('a picture picked from the phone is upright, stays with the recipe, and can
   await expect(recipeCardTitle(page, TITLE)).toBeVisible();
   await expect(cardPhoto(page)).toHaveCount(0);
 
-  expect(apiPaths(seen.requests), 'the demo sends nothing').toEqual([]);
+  expect(await demoApiCalls(seen.requests, microsoftSite), 'the demo sends nothing').toEqual([]);
 });
 
 test('a copied picture is pasted with the keyboard while typing, and copied text is pasted as text', async ({
