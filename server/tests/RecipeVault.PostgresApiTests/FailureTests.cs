@@ -283,18 +283,27 @@ public sealed class FailureTests(ITestOutputHelper output) : IAsyncLifetime
     [Fact]
     public async Task A_request_that_finds_every_connection_taken_waits_ten_seconds_and_is_a_503()
     {
+        // Not through the proxy: this test needs only the lock, and the proxy shares this process's threads.
+        using var api = Start(_database.App);
+        await api.UntilStoreCheckAsync("ok");
         List<Task<HttpResponseMessage>> writes;
-        await using (await _database.HoldWritesAsync())
+
+        // Reads too: a save counts the recipes first, and whoever is next in line would get its connection after that.
+        await using (await _database.HoldReadsAndWritesAsync())
         {
-            writes = [.. Enumerable.Range(0, 20)
-                .Select(i => Task.Run(() => _api.SendAsync("POST", "/api/recipes", Alice, RecipeJson($"SECRET-{i}"))))];
+            writes = [.. Enumerable.Range(0, 10).Select(Write)];
             await _database.UntilBlockedAsync(10);
+
+            // The others wait ten seconds for a connection, and the first ten give theirs back after nine. Sent at
+            // the same time, they would have one second to spare, which a slow machine uses up.
+            await Task.Delay(TimeSpan.FromSeconds(3));
+            writes.AddRange(Enumerable.Range(10, 10).Select(Write));
 
             // For the other ten to stand in line.
             await Task.Delay(500);
             var clock = Stopwatch.StartNew();
 
-            using var read = await _api.SendAsync("GET", "/api/meal-plan", Bob);
+            using var read = await api.SendAsync("GET", "/api/meal-plan", Bob);
 
             await read.AssertStatusAsync(HttpStatusCode.ServiceUnavailable);
             Assert.InRange(clock.Elapsed.TotalSeconds, 9, 12);
@@ -303,5 +312,9 @@ public sealed class FailureTests(ITestOutputHelper output) : IAsyncLifetime
         // The first ten gave up, and the others were served as soon as the lock was gone.
         var statuses = (await Task.WhenAll(writes)).Select(write => write.StatusCode).Order();
         Assert.Equal([.. Enumerable.Repeat(HttpStatusCode.Created, 10), .. Enumerable.Repeat(HttpStatusCode.ServiceUnavailable, 10)], statuses);
+        api.AssertLogsTellNothing();
+
+        Task<HttpResponseMessage> Write(int i) =>
+            Task.Run(() => api.SendAsync("POST", "/api/recipes", Alice, RecipeJson($"SECRET-{i}")));
     }
 }

@@ -123,7 +123,7 @@ internal sealed class TestApi : IDisposable
         });
         if (onKestrel)
         {
-            _factory.UseKestrel(0);
+            _factory.UseKestrelOnFreePort();
         }
 
         Client = _factory.CreateClient();

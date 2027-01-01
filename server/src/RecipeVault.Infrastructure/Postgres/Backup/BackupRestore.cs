@@ -72,6 +72,13 @@ internal static class BackupRestore
         {
             await backup.ReadAsync(table, cancellationToken);
         }
+        catch (NpgsqlException error) when (error.InnerException is OperationCanceledException && cancellationToken.IsCancellationRequested)
+        {
+            // Not swallowed: rethrown as the stop that was asked for, with the original inside. Stopped while it waits
+            // to send more of a copy, the driver reports a failed connection.
+            await CancelAsync(table);
+            throw new OperationCanceledException("The restore was stopped while it was sending.", error, cancellationToken);
+        }
         catch
         {
             // Not swallowed. Without this, closing the copy would tell the database that it was complete. No test can

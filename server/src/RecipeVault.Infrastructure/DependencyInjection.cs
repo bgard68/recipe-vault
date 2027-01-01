@@ -14,6 +14,7 @@ using RecipeVault.Application.Sharing;
 using RecipeVault.Application.UserDocuments;
 using RecipeVault.Infrastructure.Cosmos;
 using RecipeVault.Infrastructure.LocalFile;
+using RecipeVault.Infrastructure.Postgres;
 using RecipeVault.Infrastructure.Postgres.Backup;
 using RecipeVault.Infrastructure.Samples;
 
@@ -35,6 +36,7 @@ public static class DependencyInjection
     {
         services.AddOptions<CosmosOptions>().BindConfiguration(CosmosOptions.SectionName);
         services.AddSingleton(sp => DatabaseSelection.Choose(sp.GetRequiredService<IConfiguration>()));
+        services.AddSingleton(_ => PostgresThreads.OfThisProcess());
         services.AddSingleton<PostgresStoreHost>();
         AddBackups(services);
 

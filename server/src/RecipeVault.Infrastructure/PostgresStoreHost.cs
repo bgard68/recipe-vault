@@ -30,6 +30,9 @@ internal sealed class PostgresStoreHost : IDisposable, IAsyncDisposable
         services.AddPostgresStores(options);
         services.AddPostgresBackup(app.GetRequiredService<IConfiguration>());
         _stores = services.BuildServiceProvider();
+
+        // Here, because this is built only when PostgreSQL is chosen, and no store can be had before it.
+        app.GetRequiredService<PostgresThreads>().Reserve(_stores.GetRequiredService<ILogger<PostgresThreads>>());
     }
 
     public TStore Get<TStore>()

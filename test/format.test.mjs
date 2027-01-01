@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import {
   droppedLinksNote,
   httpLinkError,
+  makeId,
   parseIngredientLine,
   safeExternalUrl,
   withoutHttpLinks,
@@ -81,4 +82,15 @@ test('the left-out note is empty for none and counts one or more', () => {
   assert.equal(droppedLinksNote(0), '');
   assert.equal(droppedLinksNote(1), ' - 1 http link was left out (links must be https)');
   assert.equal(droppedLinksNote(3), ' - 3 http links were left out (links must be https)');
+});
+
+test('where the browser has no randomUUID, an id still comes from its secure random source', (t) => {
+  Object.defineProperty(crypto, 'randomUUID', { value: undefined, configurable: true });
+  t.after(() => delete crypto.randomUUID);
+  t.mock.method(Math, 'random', () => assert.fail('Math.random can be guessed'));
+
+  const ids = Array.from({ length: 100 }, () => makeId('recipe'));
+
+  for (const id of ids) assert.match(id, /^recipe-[0-9a-f]{32}$/);
+  assert.equal(new Set(ids).size, 100);
 });

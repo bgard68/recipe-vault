@@ -518,6 +518,9 @@ one, whose password never goes on the server.
   only if its commit had not been sent. After a commit whose answer was lost, nothing is sent again: the web app's own
   retry is safe, as with Cosmos DB.
 - One call gets its answer within 20 seconds (`PostgresCallLimit.cs`).
+- A command that gives up blocks a thread while the driver asks the server to cancel it, on a silent network for up to 10
+  seconds. So with PostgreSQL the app lets .NET start at least 32 threads at once, and other requests go on
+  (`PostgresThreads.cs`).
 - Connections: at most 10, closed after about a minute without use, so that the database can go to sleep
   (`PostgresConnections.cs`).
 
