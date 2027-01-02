@@ -18,10 +18,11 @@ internal static class PostgresConnections
     /// <summary>
     /// For each wait for the server, not for all that a command sends. When it is over, the driver asks the
     /// server on a second connection to cancel, for up to <see cref="ConnectTimeoutSeconds"/>. So both together
-    /// stay under <see cref="PostgresCallLimit.MaxTime"/>, for a network that has fallen silent. (A database on
-    /// this machine may be connected to without TLS, and then the driver tries twice: with it and without.)
+    /// stay under <see cref="PostgresCallLimit.MaxTime"/>, for a network that has fallen silent, with two seconds
+    /// to spare: once in 40 test runs the two took a second longer than they add up to. (A database on this machine
+    /// may be connected to without TLS, and then the driver tries twice: with it and without.)
     /// </summary>
-    public const int CommandTimeoutSeconds = 9;
+    public const int CommandTimeoutSeconds = 8;
 
     /// <summary>For opening a connection, which may have to wake the database, and for waiting until one of the pool is free.</summary>
     public const int ConnectTimeoutSeconds = 10;

@@ -277,7 +277,7 @@ public sealed class FailureTests(ITestOutputHelper output) : IAsyncLifetime
 
     /// <summary>
     /// All ten connections wait for a lock, so the next request waits for one of them, and then is told. Twice ten
-    /// writes, because a command gives up after nine seconds: the ten that stand in line before the read then
+    /// writes, because a command gives up after eight seconds: the ten that stand in line before the read then
     /// take the connections of the first ten.
     /// </summary>
     [Fact]
@@ -294,8 +294,8 @@ public sealed class FailureTests(ITestOutputHelper output) : IAsyncLifetime
             writes = [.. Enumerable.Range(0, 10).Select(Write)];
             await _database.UntilBlockedAsync(10);
 
-            // The others wait ten seconds for a connection, and the first ten give theirs back after nine. Sent at
-            // the same time, they would have one second to spare, which a slow machine uses up.
+            // The others wait ten seconds for a connection, and the first ten give theirs back after eight. Sent at
+            // the same time, they would have two seconds to spare, which a slow machine may use up.
             await Task.Delay(TimeSpan.FromSeconds(3));
             writes.AddRange(Enumerable.Range(10, 10).Select(Write));
 

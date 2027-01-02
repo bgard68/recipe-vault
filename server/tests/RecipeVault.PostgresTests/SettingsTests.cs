@@ -28,6 +28,7 @@ public sealed class SettingsTests(PostgresFixture fixture)
         Assert.Equal((false, false, false), (settings.IncludeErrorDetail, settings.LogParameters, settings.PersistSecurityInfo));
         Assert.Equal((SslMode.VerifyFull, ChannelBinding.Require), (settings.SslMode, settings.ChannelBinding));
         Assert.InRange(settings.CommandTimeout, 1, (int)PostgresCallLimit.MaxTime.TotalSeconds - 1);
+        Assert.InRange(settings.CommandTimeout + settings.Timeout, 2, (int)PostgresCallLimit.MaxTime.TotalSeconds - 2);
     }
 
     [Theory]

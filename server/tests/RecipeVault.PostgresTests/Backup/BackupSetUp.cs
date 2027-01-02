@@ -43,8 +43,12 @@ internal sealed class BackupSetUp : IDisposable
 
     public string Folder => Path.Combine(Disk, Options.Folder);
 
-    /// <summary>At noon, so that an hour more or less is the same day.</summary>
-    public FakeTimeProvider Clock { get; } = new(new DateTimeOffset(DateTime.UtcNow.Date.AddHours(12), TimeSpan.Zero));
+    /// <summary>
+    /// At noon, so that an hour more or less is the same day. Always the same day, long ago, so that nothing depends on
+    /// when the tests run: files get their date from the real clock, and with one that is behind this clock, a file that
+    /// is just being written would look hours old, and be swept up as left behind.
+    /// </summary>
+    public FakeTimeProvider Clock { get; } = new(new DateTimeOffset(2026, 1, 15, 12, 0, 0, TimeSpan.Zero));
 
     public BackupOptions Options { get; } = new() { PublicKey = BackupPublicKey.Export(TestKeys.Private) };
 
