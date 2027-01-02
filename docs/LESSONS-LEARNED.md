@@ -4,8 +4,8 @@
 
 What went wrong while building RecipeVault (December 2026 and January 2027), how each problem was found, what
 caused it, how it was fixed, and what stops it coming back. Every entry names the commit that
-fixed it and the code, test or gate that now guards it, so each claim can be checked. Entries 109 to 111 were
-fixed in the commit that added them here. Where an entry
+fixed it and the code, test or gate that now guards it, so each claim can be checked. Entries 109 to 112 were
+fixed in the commits that added them here. Where an entry
 says "the 22 December sweep", that is the commit that added entries 35 to 51 to this page.
 
 Where the history does not record how a problem was found, the entry says so rather than
@@ -52,7 +52,7 @@ Looking for something else? [Why the app left Cosmos DB, and how the move went](
 | Every request is slow while one waits for a silent database | [103](#103-a-silent-database-held-up-every-other-request) |
 | "address already in use" in API tests that asked for a free port | [104](#104-two-api-tests-tripped-over-their-own-set-up) |
 | Text typed while a recipe was saving was gone | [111](#111-what-was-typed-while-a-recipe-was-saving-was-lost) |
-| Tests pass on Windows or in the afternoon, and fail on Linux or at night | [106](#106-the-backup-tests-failed-before-1100-utc), [109](#109-five-tests-of-the-daily-limits-can-fail-over-midnight-utc) |
+| Tests pass on Windows or in the afternoon, and fail on Linux or at night | [106](#106-the-backup-tests-failed-before-1100-utc), [109](#109-five-tests-of-the-daily-limits-can-fail-over-midnight-utc), [112](#112-the-newest-set-up-tests-had-run-on-windows-only) |
 
 ## Security
 
@@ -1380,6 +1380,25 @@ move. Three soaks failed, each for another reason, and the fourth passed 20 of 2
 - **Still open:** when a new recipe is changed during a save whose answer never comes, saving again can make a second
   copy. The message says so. A picture pasted during a save is ignored.
 
+### 112. The newest set-up tests had run on Windows only
+
+- **Symptom:** two checks failed on GitHub, in the run of pull request 24. It was the first run of the PostgreSQL test there.
+  The other test had passed there before, without its newest cases. Nothing was live, and the app was not touched.
+- **Found by:** GitHub's Linux runner, after every review and the security check had passed.
+- **Root cause:** two faults of a test and one of the workflow that runs the tests. None was found in the app or in the
+  set-up scripts.
+  - On Linux a file whose name begins with a dot is hidden, and `Remove-Item` stops with an error there without `-Force`. The
+    test removes its own made-up `.env`, in a case that was new.
+  - The dotnet tool package of PowerShell 7.7.1 crashed on the Linux runner as soon as it started. The crash report points
+    to the code that reads Windows' group policy. The workflow had installed that package.
+  - The test looks for the text `-a` in the messages. They also show the test's folder, whose name was a fixed part with a
+    hyphen at its end and then a random part. That one began with an `a` this time. So the test could fail by chance on any
+    computer, and had passed on Linux before.
+- **Fix:** `-Force`; Microsoft's own download of PowerShell, checked against its SHA-256; a folder name without a hyphen. What
+  the tests check is unchanged.
+- **Prevention:** both tests run on Linux in `setup-scripts.yml`. From now on they are also to be run in a Linux container
+  before a change to the scripts or their tests is pushed. Nothing enforces that.
+
 ## Who did what: tags, pasted recipes and pictures
 
 The change of entries 85 to 91 was made by Claude agents, each with one job, and directed by the owner. A
@@ -1560,7 +1579,7 @@ one job for each agent. New roles are marked. The reviewers did not write what t
 | UI/UX designer | Reviewed the form's new messages | 20 pictures on phone and desktop width, and measured contrast | Messages half as long. "Delete the older one" could not be followed, because the cards show no date |
 | Rules reviewer | Checked the docs, then the whole change, against the owner's standing rules | Read the change and its evidence | Four statements in this page that went further than their proof, and two tests that the fixes had made looser. Both are strict again |
 | DevSecOps reviewer | Checked, at the owner's question, whether a file can switch off the secret scan | Tried each way in a throwaway repository | The scan was on, and its rules were never loosened. But a small added file (`.gitleaksignore`) could have hidden a finding, and no check would have said so. The scan now refuses that file, and reads the files as they are as well as the history. Still only seen in a review: a change to the scan's own settings or workflow, or a comment that exempts a line |
-| Coordinator | Split the work, joined it, wrote entry 111 and this table | Checked reports against the code and the logs | **At fault:** gave two agents folders in which the app's own guard did not let them write, which cost about 20 minutes |
+| Coordinator | Split the work, joined it, wrote entries 111 and 112 and this table | Checked reports against the code and the logs | **At fault:** gave two agents folders in which the app's own guard did not let them write, which cost about 20 minutes; did not run the newest set-up tests on Linux before the security check, and then described that wrongly in these docs ([112](#112-the-newest-set-up-tests-had-run-on-windows-only)), which cost the owner two more security checks |
 
 **The owner** asked for all of it: the older bug, the tests that depend on the time, scripts that look things up by
 themselves, and docs that say who did what. They asked for the technical writer and made that approval a condition, looked
@@ -1584,6 +1603,7 @@ at their own account after the move, and chose what the seniors recommend for th
 | The plan for the move | 96 |
 | Reading the set-up scripts before the next run | 110 |
 | Looking into another failure | 103 |
+| GitHub's Linux runner, in the run of a pull request | 112 |
 
 The commits for entries 1-3, 5, 6, 8-13, 15, 26, 28, 29, 31, 32 and 34 do not record how each
 problem was first found. How entry 111 was first seen is not recorded either.
