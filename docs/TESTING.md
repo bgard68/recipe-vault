@@ -448,7 +448,9 @@ with the shellcheck and pyflakes in its image checking every `run:` step. Any fi
 
 `setup-scripts.yml` runs only when a `scripts/*.ps1` file, something those scripts use (`infra/main.bicep` and its
 parameters, the SQL files, the key tool; [the whole list](setup.md#the-workflows)) or the workflow itself changes. One job runs `scripts/test_provision_azure.ps1`, the
-other `scripts/test_postgres_sql.ps1`, which has passed on a PC and has not run on GitHub yet. Neither is a required check.
+other `scripts/test_postgres_sql.ps1`, which needs a PowerShell on .NET 11. Both failed on GitHub, on Linux, in the run of pull request 24: the
+first run of the PostgreSQL test, and the first of the other with its newest cases. Both then passed in a Linux container
+([lesson 112](LESSONS-LEARNED.md#112-the-newest-set-up-tests-had-run-on-windows-only)). Neither is a required check.
 
 `nuget-audit.yml` runs weekly or by hand and blocks nothing: it fails when a NuGet package of any
 .NET project, the tools and the PostgreSQL and Cosmos DB tests included, has a known security advisory.

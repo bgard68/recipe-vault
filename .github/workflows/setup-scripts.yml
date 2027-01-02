@@ -87,7 +87,15 @@ jobs:
             echo "POWERSHELL=pwsh" >> "$GITHUB_ENV"
           else
             echo "The runner's own PowerShell runs on .NET $own, so Microsoft's PowerShell 7.7.1 is installed and used."
-            dotnet tool install PowerShell --version 7.7.1 --tool-path "$RUNNER_TEMP/powershell"
+            # Microsoft's own download, checked against the SHA-256 that its release page gives. Not the dotnet
+            # tool of the same version: that one crashes on Linux as soon as it starts.
+            VERSION=7.7.1
+            SHA256=a65a8c81e51dbc4d4f492c737b0a0c635444107748bfb470b04819932dde79eb
+            curl -fsSL "https://github.com/PowerShell/PowerShell/releases/download/v${VERSION}/powershell-${VERSION}-linux-x64.tar.gz" -o "$RUNNER_TEMP/powershell.tar.gz"
+            echo "${SHA256}  $RUNNER_TEMP/powershell.tar.gz" | sha256sum -c -
+            mkdir "$RUNNER_TEMP/powershell"
+            tar -xzf "$RUNNER_TEMP/powershell.tar.gz" -C "$RUNNER_TEMP/powershell"
+            chmod +x "$RUNNER_TEMP/powershell/pwsh"
             echo "POWERSHELL=$RUNNER_TEMP/powershell/pwsh" >> "$GITHUB_ENV"
           fi
 

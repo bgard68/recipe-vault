@@ -376,7 +376,8 @@ function Test-Case {
     foreach ($key in $S.Settings.Keys) { $copy[$key] = $S.Settings[$key] }
     $S.Settings = $copy
     [IO.File]::WriteAllText((Join-Path $Root '.env'), $EnvText)
-    if ($S.NoEnvFile) { Remove-Item -LiteralPath (Join-Path $Root '.env') }
+    # -Force: on Linux a name that begins with a dot is hidden, and a hidden file is not removed without it.
+    if ($S.NoEnvFile) { Remove-Item -LiteralPath (Join-Path $Root '.env') -Force }
     foreach ($name in 'RV_DEPLOY_COSMOS', 'RV_STATIC_WEB_APP_NAME', 'RV_OTHER_APP_SETTINGS') { [Environment]::SetEnvironmentVariable($name, 'left-over') }
     $env:RV_PUBLISHING_OWNER_USER_ID = 'left-over'
     $env:RV_POSTGRES_CONNECTION_STRING = 'left-over'
@@ -1078,7 +1079,8 @@ $EnvText = @(
     'VITE_ENTRA_KNOWN_AUTHORITY=rvtest.ciamlogin.com'
     'VITE_ENTRA_API_SCOPE=api://cid/recipes.access'
 ) -join "`n"
-$Root = Join-Path ([IO.Path]::GetTempPath()) "rv-provision-test-$([IO.Path]::GetRandomFileName())"
+# No hyphen in the name: errors show this path, and "-a" in it, by chance, looked like the hostile name '-a' being quoted.
+$Root = Join-Path ([IO.Path]::GetTempPath()) "rvprovisiontest$([guid]::NewGuid().ToString('N'))"
 # What the scripts set in this process, put back at the end for whoever runs this in their own shell.
 $before = @{}
 Get-ChildItem Env: | Where-Object { $_.Name -in 'PATH', 'PSModulePath' -or $_.Name -like 'RV_*' } | ForEach-Object { $before[$_.Name] = $_.Value }
