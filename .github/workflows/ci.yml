@@ -268,8 +268,8 @@ jobs:
   # made for that one container, which listens on 127.0.0.1 only. No secret is stored, and nothing here
   # reaches the live database.
   #
-  # Gates the API deploy: deploy-api needs it. The name is meant for the "Protect main" ruleset, so do not
-  # rename it. It is skipped when a change touches web files only (the changes job decides), and GitHub
+  # Gates the API deploy: deploy-api needs it. The "Protect main" ruleset requires a check with exactly this
+  # name, so do not rename it. It is skipped when a change touches web files only (the changes job decides), and GitHub
   # counts a skipped required check as passed. So it runs unless that job said "false": if that job fails,
   # it says nothing, and this runs.
   postgres:
@@ -353,9 +353,10 @@ jobs:
           retention-days: 90
           if-no-files-found: warn
 
-  # Set aside by the owner on 2027-01-01, because the app is moving to PostgreSQL. Nothing of it is removed:
+  # Set aside by the owner on 2027-01-01, because of the move to PostgreSQL. Nothing of it is removed:
   # the repository variable RUN_COSMOS_TESTS with the value `true` makes these tests run and gate the API
-  # deploy again. Until then the api job still builds them, so that they keep compiling.
+  # deploy again (the other steps: docs/setup.md, "Switch the Cosmos DB checks back on"). Until then the api
+  # job still builds them, so that they keep compiling.
   cosmos:
     name: API Cosmos DB tests (emulator, ${{ matrix.suite.name }})
     if: vars.RUN_COSMOS_TESTS == 'true'
@@ -492,29 +493,26 @@ jobs:
           retention-days: 90
           if-no-files-found: warn
 
-  # One check for all the blocking batches above. The "Protect main" ruleset requires a check with
-  # exactly this name, so do not rename it. always(): without it a failed batch would skip this
-  # job, and GitHub counts a skipped required check as passed. The large batch cannot turn the
-  # combined result red (continue-on-error). Deploy API needs the cosmos job itself, not this one,
+  # One check for all the blocking batches above. Like them, it runs only while RUN_COSMOS_TESTS is
+  # `true`. The "Protect main" ruleset does not require it now. Once the tests are back on, the
+  # ruleset has to require a check with exactly this name (docs/setup.md, "Switch the Cosmos DB
+  # checks back on"), so do not rename it. always(): without it a failed batch would skip this job,
+  # and GitHub counts a skipped required check as passed. The large batch cannot turn the combined
+  # result red (continue-on-error). No job needs this one: Deploy API needs the cosmos job itself,
   # so it does not wait for this job to start.
   cosmos-blocking:
     name: API Cosmos DB tests (emulator, blocking)
     needs: cosmos
-    if: always()
+    if: ${{ always() && vars.RUN_COSMOS_TESTS == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
     steps:
-      - name: Every blocking batch passed, or the tests are set aside
+      - name: Every blocking batch passed
         env:
           RESULT: ${{ needs.cosmos.result }}
-          RUN_COSMOS_TESTS: ${{ vars.RUN_COSMOS_TESTS }}
         run: |
           echo "Cosmos DB batches: $RESULT"
-          if [ "$RUN_COSMOS_TESTS" != true ] && [ "$RESULT" = skipped ]; then
-            echo "::warning::The Cosmos DB tests are set aside and did not run (see the cosmos job)"
-            exit 0
-          fi
           test "$RESULT" = success || { echo "::error::A blocking Cosmos DB batch did not pass; see its own job"; exit 1; }
 
   # What this run deploys: nothing on a pull request or off main; the manual choice on a manual

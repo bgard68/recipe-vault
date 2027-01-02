@@ -127,18 +127,16 @@ public sealed class BackupTriggerTests(PostgresFixture fixture)
         await database.PutPicturesAsync(5, 100_000);
         using var setUp = new BackupSetUp(database.Source);
         var begun = new TaskCompletionSource();
-        var goOn = new TaskCompletionSource();
-        var trigger = setUp.Trigger(path => new WatchedFile(path, _ =>
+        var trigger = setUp.Trigger(path => new WatchedFile(path, (_, stop) =>
         {
+            // Until the stop has reached it, as in HangAsync.
             begun.TrySetResult();
-            return goOn.Task;
+            return Task.Delay(Timeout.InfiniteTimeSpan, stop);
         }));
         trigger.AfterUse();
         await begun.Task.WaitAsync(Patience);
 
-        var stopped = trigger.DisposeAsync().AsTask();
-        goOn.SetResult();
-        await stopped.WaitAsync(Patience);
+        await trigger.DisposeAsync().AsTask().WaitAsync(Patience);
 
         Assert.True(trigger.Running.IsCompletedSuccessfully);
         Assert.Empty(setUp.Backups);
@@ -189,21 +187,21 @@ public sealed class BackupTriggerTests(PostgresFixture fixture)
         Assert.Equal(BackupReport.Failed, setUp.Status.Current.Outcome);
     }
 
-    /// <summary>A run that gets as far as the first write and then no further, until it is ended so.</summary>
+    /// <summary>
+    /// A run that gets as far as the first write and then no further, until it is ended so. The stop reaches it on
+    /// another thread, so the write waits for the stop itself: a run let go earlier may finish before it is stopped.
+    /// </summary>
     private static async Task HangAsync(BackupSetUp setUp, Func<BackupTrigger, Task> end)
     {
         var begun = new TaskCompletionSource();
-        var goOn = new TaskCompletionSource();
-        await using var trigger = setUp.Trigger(path => new WatchedFile(path, _ =>
+        await using var trigger = setUp.Trigger(path => new WatchedFile(path, (_, stop) =>
         {
             begun.TrySetResult();
-            return goOn.Task;
+            return Task.Delay(Timeout.InfiniteTimeSpan, stop);
         }));
         trigger.AfterUse();
         await begun.Task.WaitAsync(Patience);
-        var ended = end(trigger);
-        goOn.SetResult();
-        await ended.WaitAsync(Patience);
+        await end(trigger).WaitAsync(Patience);
         await trigger.Running.WaitAsync(Patience);
     }
 

@@ -401,9 +401,10 @@ Each rule is also run against code that breaks it, to prove the check can fail.
 
 ## In CI
 
-While the Cosmos DB tests are set aside, both Cosmos DB jobs are skipped, the required check
-`API Cosmos DB tests (emulator, blocking)` passes with a warning, and Deploy API waits for the other four jobs only. The
-API job still builds those tests. The table and text below describe CI with `RUN_COSMOS_TESTS` set to `true`.
+While the Cosmos DB tests are set aside, every Cosmos DB job is skipped, the "Protect main" ruleset does not require
+`API Cosmos DB tests (emulator, blocking)`, and Deploy API waits for the other jobs only. The API job still builds those
+tests. The table and text below describe CI after you
+[switch the Cosmos DB checks back on](setup.md#switch-the-cosmos-db-checks-back-on).
 
 | Job | Runs | Blocks |
 | --- | --- | --- |
@@ -419,7 +420,7 @@ CI is also the deploy pipeline: its Deploy API job runs only after Frontend, API
 Cosmos DB (blocking) pass for the same commit, and its Deploy web job after Frontend, API and
 Browser E2E, and after Deploy API succeeds if the API changed too. The PostgreSQL and Cosmos DB jobs keep
 their logs as artifacts for 90 days; the PostgreSQL job first checks that they hold no password. The PostgreSQL job has
-not run on GitHub yet, and the "Protect main" ruleset does not require it until the owner [adds it](setup.md#6-harden-a-public-repository). Why the emulator tests run in batches and why two
+run on GitHub since 2027-01-01, and the "Protect main" ruleset [requires it](setup.md#6-harden-a-public-repository). Why the emulator tests run in batches and why two
 of them do not block is in [setup](setup.md#why-the-emulator-tests-are-run-this-way) and
 [LESSONS-LEARNED.md](LESSONS-LEARNED.md#ci-and-testing).
 
@@ -427,7 +428,7 @@ of them do not block is in [setup](setup.md#why-the-emulator-tests-are-run-this-
 live app moves to PostgreSQL.
 
 `cosmos-soak.yml` (started by hand) runs the Cosmos DB tests 20 times at once to measure how
-often the emulator fails.
+often the emulator fails. It is disabled on GitHub while those tests are set aside.
 
 `actionlint.yml` runs only when a workflow file changes: actionlint 1.7.12 (pinned by digest),
 with the shellcheck and pyflakes in its image checking every `run:` step. Any finding fails it.
