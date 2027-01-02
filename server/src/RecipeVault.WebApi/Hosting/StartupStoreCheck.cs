@@ -29,6 +29,7 @@ internal sealed class StoreCheckResult
     /// <summary>One of <see cref="Pending"/>, <see cref="Ok"/> and <see cref="Failed"/>; never any detail.</summary>
     public string Value => _value;
 
+    /// <summary>Called after the log has it, so that whoever sees the new state also finds the reason.</summary>
     public void Set(string value) => _value = value;
 }
 
@@ -128,14 +129,13 @@ internal sealed class StartupStoreCheck(
         {
             if (await StoreAttempt.TryAsync(probe, schedule.AttemptTimeout, stoppingToken) is not { } error)
             {
-                result.Set(StoreCheckResult.Ok);
                 logger.LogInformation("Start-up store check: the recipe store answered (attempt {Attempt})", attempt);
+                result.Set(StoreCheckResult.Ok);
                 return;
             }
 
             if (attempt == quickAttempts)
             {
-                result.Set(StoreCheckResult.Failed);
                 if (schedule.LogsWholeErrors && !DatabaseError.IsIn(error))
                 {
                     // No user content is in it, because the probe sends none that the store could quote.
@@ -153,6 +153,8 @@ internal sealed class StartupStoreCheck(
                         DatabaseError.Describe(error),
                         schedule.SlowRetrySeconds);
                 }
+
+                result.Set(StoreCheckResult.Failed);
             }
             else
             {

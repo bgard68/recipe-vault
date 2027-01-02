@@ -19,9 +19,10 @@ internal static class PostgresCallLimit
 
     /// <summary>
     /// When the caller gets an answer even if the call has not stopped: on a silent network the driver waits
-    /// for its own request to cancel, whatever it is told. By the computer's clock, as the driver's waits are.
+    /// for its own request to cancel, whatever it is told. By the computer's clock, as the driver's waits are. With
+    /// two seconds to spare, as for those waits (<see cref="PostgresConnections.CommandTimeoutSeconds"/>).
     /// </summary>
-    private static readonly TimeSpan AnswerAfter = TimeSpan.FromSeconds(19);
+    private static readonly TimeSpan AnswerAfter = TimeSpan.FromSeconds(18);
 
     /// <summary>
     /// Runs <paramref name="call"/> with a token that is cancelled by the caller or at the limit. The call may

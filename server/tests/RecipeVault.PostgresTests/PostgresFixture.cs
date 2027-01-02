@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 using NpgsqlTypes;
 using RecipeVault.Infrastructure.Postgres;
@@ -37,6 +38,8 @@ public sealed class PostgresFixture : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
+        // As the app does before its first call. Without it, calls that wait on a silent network can hold up each other.
+        PostgresThreads.OfThisProcess().Reserve(NullLogger.Instance);
         var server = new NpgsqlConnectionStringBuilder(
             Environment.GetEnvironmentVariable(ConnectionVariable)
             ?? throw new InvalidOperationException($"{ConnectionVariable} is not set. Run scripts/postgres-tests.sh, which starts a PostgreSQL."));
