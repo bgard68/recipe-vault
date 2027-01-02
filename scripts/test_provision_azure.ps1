@@ -43,6 +43,13 @@ $HashA = 'a1' * 32
 $HashB = 'b2' * 32
 $DatabasePassword = 'made-up;"pass\word'
 $Connection = 'Host=db.example;Username=u;Password="made-up;""pass\word";SSL Mode=VerifyFull;Channel Binding=Require'
+$NeonHost = 'ep-made-up-123456.us-east-2.aws.neon.tech'
+# {Password} keeps the made-up addresses from looking like real ones to the secret scan (.gitleaks.toml).
+$MadeUpPassword = 'owner%20word'
+$NeonLine = "postgresql://neondb_owner:{Password}@$NeonHost/recipevault?sslmode=require&channel_binding=require".Replace('{Password}', $MadeUpPassword)
+$AppConnection = "Host=$NeonHost;Database=recipevault;Username=recipevault_app;Password=made-up;SSL Mode=VerifyFull;Channel Binding=Require"
+$NewConnection = $AppConnection.Replace('Password=made-up', 'Password=new-app-word')
+$PublicKey = 'MIIB' + 'a+/9' * 60 + '=='
 $Kelvin = [string][char]0x212A # .NET takes it for a k when it ignores case
 
 if (-not ('RecipeVaultTest.TestHost' -as [type])) {
@@ -146,6 +153,7 @@ $StandIns = {
             'webapp config appsettings set *' {
                 if ($S.SetFails) { Set-ExitCode 1; Write-Error "bad request: $stdin in '$(Get-Quote)'"; return }
                 if ($S.SetLies) { return }
+                if ($stdin.StartsWith('[')) { foreach ($one in $stdin | ConvertFrom-Json) { $S.Settings[$one.name] = $one.value }; return }
                 $name, $value = $stdin -split '=', 2
                 $S.Settings[$name] = $value
                 return
@@ -159,12 +167,21 @@ $StandIns = {
                 $S.Deployed.Connection = [string]$env:RV_POSTGRES_CONNECTION_STRING
                 $S.Deployed.BackupKey = [string]$env:RV_BACKUP_PUBLIC_KEY
                 $S.Deployed.Container = [string]$env:RV_COSMOS_CONTAINER_ID
+                $S.Deployed.Cosmos = $env:RV_DEPLOY_COSMOS
+                $S.Deployed.WebApp = [string]$env:RV_STATIC_WEB_APP_NAME
+                $S.Deployed.Other = [string]$env:RV_OTHER_APP_SETTINGS
+                $S.Deployed.Authority = $env:RV_ENTRA_AUTHORITY
                 if ($S.DeployFails) { Set-ExitCode 1; Write-Error "InvalidTemplate near '$($S.DeployedOwner)' '$(Get-Quote)'"; return }
                 if ($a -like '*--what-if*') { return "what-if: owner -> $($S.DeployedOwner)" }
                 $S.Site = $true
                 return '{"webAppName":{"value":"rv-api-1"},"apiUrl":{"value":"https://api.test"},"staticWebAppName":{"value":"swa"},"staticWebAppUrl":{"value":"https://web.test"},"deployClientId":{"value":"dep"}}'
             }
             'staticwebapp secrets list *' { return 'made-up-deployment-key' }
+            'staticwebapp list --resource-group * --query `[`].name --output json' { if ($S.ListFails) { return '' }; return (ConvertTo-Json @($S.WebApps)) }
+            'appservice plan list --resource-group * --query `[`].{name: name, size: sku.name} --output json' { return $S.Plans }
+            'staticwebapp show --resource-group * --name recipe-vault-web-abc --query defaultHostname --output tsv' { return 'web.test' }
+            'cosmosdb list --resource-group * --query `[`].name --output json' { return (ConvertTo-Json @($S.Accounts)) }
+            'webapp show *--query defaultHostName --output tsv' { return 'rv-api-1.azurewebsites.net' }
             default { Stop-Unexpected "az $a" }
         }
     }
@@ -184,6 +201,7 @@ $StandIns = {
             'api --paginate repos/o/r/environments/production/deployment-branch-policies[?]per_page=100 --jq *' { return $S.Branches }
             'api --method PUT repos/o/r/environments/production --field *' { return '{}' }
             'api --method POST repos/o/r/environments/production/deployment-branch-policies --raw-field name=main' { return '{}' }
+            'variable list --repo o/r --json name,value' { return $S.Variables }
             'variable set * --repo o/r --body *' { return }
             'secret set * --repo o/r --env production --body *' { return }
             'workflow run ci.yml --repo o/r --ref main --raw-field deploy=both' { return }
@@ -249,15 +267,53 @@ $StandIns = {
         Stop-Unexpected "Graph $Method $Uri"
     }
 
+    # The key tool. Building it is part of the stand-in for postgres-sql.ps1.
+    function global:dotnet {
+        $S.Sql.Add("dotnet $($args -join ' ')")
+        Set-ExitCode ([int]$S.KeyFails)
+        if (-not $S.KeyFails) { [IO.File]::WriteAllText($args[-1], 'made-up private key'); $S.NewKey }
+    }
+    function global:Set-Clipboard { param($Value, [switch]$Confirm) $S.Sql.Add('clipboard emptied') }
+    function global:Start-Sleep { param($Seconds) }
+    function global:Invoke-WebRequest {
+        param($Uri, $TimeoutSec)
+        if ($Uri -cne 'https://rv-api-1.azurewebsites.net/api/health') { Stop-Unexpected "GET $Uri" }
+        if (-not $S.Health) { throw [Net.Http.HttpRequestException]::new('503') }
+        @{ Headers = @{ 'Content-Type' = 'application/json; charset=utf-8'; 'X-Store-Check' = 'ok' }; Content = "{`"storage`":`"$($S.Health)`"}" }
+    }
+    Set-Variable -Name HOME -Value $S.Home -Scope Global -Force
+
     function global:Read-Host {
-        param($Prompt)
+        param($Prompt, [switch]$MaskInput)
         $S.Prompts.Add([string]$Prompt)
+        if ($MaskInput) { $S.Masked++ }
+        $S.SqlAtPrompt = if ($S.Sql.Count) { $S.Sql[-1] } else { '' }
         if ($S.Prompts.Count -eq $S.MeanwhilePrompt) { foreach ($name in $S.Meanwhile.Keys) { $S.Settings[$name] = $S.Meanwhile[$name] } }
         if ($S.Answers.Count -eq 0) { throw 'Read-Host: no answer' }
         $answer = $S.Answers[0]
         $S.Answers.RemoveAt(0)
         $answer
     }
+}
+
+# In place of postgres-sql.ps1, whose own test is test_postgres_sql.ps1: it needs the real driver and a real database.
+$SqlStandIn = {
+    $AppRole = 'recipevault_app'
+    function Import-DatabaseTool { param($RepoRoot, $Folder) $S.Sql.Add('build'); Join-Path $Folder 'tool.dll' }
+    function Get-DocumentCount { param($Owner) $S.Sql.Add('count'); $S.Owner = $Owner; $S.Documents }
+    function Initialize-Database { param($Owner, $RepoRoot) $S.Sql.Add('initialize'); $S.Owner = $Owner; $S.NewConnection }
+    function Set-AppPassword {
+        param($Connection)
+        if ($S.WrongRights) { throw [InvalidOperationException]::new('The app''s role does not have the rights. Nothing was changed.') }
+        $S.Sql.Add('password'); $S.Owner = $Connection
+        if ($S.OldPasswordFails -and $Connection -notlike '*neondb_owner*') { throw 'The role that changes the password could not sign in to the database (SQLSTATE 28P01).' }
+        $S.NewConnection
+    }
+}
+
+# Added to neon.ps1: the real one reads the keyboard, which no test has.
+$TypedStandIn = {
+    function Clear-TypedInput { $S.Sql.Add('typed input thrown away'); $S.ClearedAt = $S.Calls.Count }
 }
 
 $RunCase = {
@@ -309,9 +365,19 @@ function Test-Case {
         ConnectFails = $false; GraphFails = $false; LiveFails = $false; SetFails = $false; SetLies = $false; DeployFails = $false
         LiveGarbled = $false; Meanwhile = $null; MeanwhilePrompt = 0; MeanwhileAt = ''; Deployed = $null
         Connected = $false; DeployedOwner = $null; SetupEntra = $Script -eq 'setup-all.ps1'
+        Plans = '[{"name":"recipe-vault-plan-abc","size":"F1"}]'; ClearedAt = -1; SqlAtPrompt = ''
+        WebApps = @(); Accounts = @(); ListFails = $false; Variables = '[]'; NoEnvFile = $false
+        Sql = [Collections.Generic.List[string]]::new(); Owner = ''; Documents = 0; NewConnection = $NewConnection; OldPasswordFails = $false; WrongRights = $false
+        NewKey = $PublicKey; KeyFails = $false; Health = ''; Masked = 0; Home = (Join-Path $Root "home-$($script:Cases)")
     }
     foreach ($key in $State.Keys) { $S[$key] = $State[$key] }
+    # A copy: what one case changes at its Azure must not be there for the next.
+    $copy = [ordered]@{}
+    foreach ($key in $S.Settings.Keys) { $copy[$key] = $S.Settings[$key] }
+    $S.Settings = $copy
     [IO.File]::WriteAllText((Join-Path $Root '.env'), $EnvText)
+    if ($S.NoEnvFile) { Remove-Item -LiteralPath (Join-Path $Root '.env') }
+    foreach ($name in 'RV_DEPLOY_COSMOS', 'RV_STATIC_WEB_APP_NAME', 'RV_OTHER_APP_SETTINGS') { [Environment]::SetEnvironmentVariable($name, 'left-over') }
     $env:RV_PUBLISHING_OWNER_USER_ID = 'left-over'
     $env:RV_POSTGRES_CONNECTION_STRING = 'left-over'
     $env:RV_BACKUP_PUBLIC_KEY = 'left-over'
@@ -359,15 +425,25 @@ function Test-Case {
     }
     if (-not $Arguments['PublishingOwnerOnly'] -and $null -ne $S.DeployedOwner) { Check 'variable cleared' (-not $env:RV_PUBLISHING_OWNER_USER_ID) }
     if ($null -ne $S.Deployed) { Check 'connection variable cleared' (-not $env:RV_POSTGRES_CONNECTION_STRING) }
-    foreach ($secret in $Connection, $DatabasePassword, 'pass\word', 'pass\\word') {
+    if ($null -ne $S.Deployed) { Check 'variable of the other settings cleared' (-not $env:RV_OTHER_APP_SETTINGS) }
+    foreach ($secret in $Connection, $DatabasePassword, 'pass\word', 'pass\\word', 'owner%20word', 'owner word', 'new-app-word', 'unknown-setting-word') {
         Check 'no part of the connection shown' (-not $text.Contains($secret, 'OrdinalIgnoreCase')) $text
         Check 'no part of the connection in an argument' (-not $nativeCalls.Contains($secret, 'OrdinalIgnoreCase')) $nativeCalls
+    }
+    # On every way out. setup-all.ps1 goes on after the script that asked.
+    if ($Script -ne 'setup-all.ps1' -and ($S.Masked -gt 0 -or $S.Sql -like 'dotnet *')) {
+        Check 'what was pasted twice is thrown away at the end' ($S.Sql[-1] -ceq 'typed input thrown away' -and $S.ClearedAt -eq @($S.Calls -ne 'Disconnect').Count) ($S.Sql -join '; ')
     }
     # Whatever was blocked or paused a moment before has to be in what is deployed.
     $deployments = @($S.Calls | Where-Object { $_ -like 'az deployment group create*' })
     if ($deployments) {
         $last = $S.Calls[$S.Calls.IndexOf($deployments[0]) - 1]
-        Check 'settings read right before the deployment' ($last -like 'az webapp config appsettings list *' -or ($last -like 'az group create *' -and -not $State['Site'])) $last
+        if ($State.ContainsKey('Site') -and -not $State['Site'] -and $State['Group'] -ne $false) {
+            # The group is there and the site is not: there are no settings to read, and the look for a site is the last.
+            Check 'site looked for right before the deployment' ($last -like 'az webapp list *') $last
+        } else {
+            Check 'settings read right before the deployment' ($last -like 'az webapp config appsettings list *' -or ($last -like 'az group create *' -and -not $State['Site'])) $last
+        }
     }
     # A check can stop on a result it did not expect. That fails this case, and the others still run.
     try { if ($Then) { . $Then } } catch { Check 'its checks can run' $false ($_ | Out-String) }
@@ -667,6 +743,159 @@ function Invoke-AllCase {
     Test-Case 'container twice' @{ Settings = (New-LiveSetting '' @{ Cosmos__ContainerId = $container; 'Cosmos:ContainerId' = 'Recipes' }) } @{} @() 'twice, with its name written in two ways' $NoChange
     Test-Case 'container changed during -Confirm' @{ Settings = (New-LiveSetting '' @{ Cosmos__ContainerId = 'Recipes' }); Meanwhile = @{ Cosmos__ContainerId = $container }; MeanwhileAt = $DeployQuestion } @{ Confirm = $true } @() '' $ContainerKept -YesTo '.'
 
+    # ----------------------------------------------- settings that the template does not know
+    $unknown = @{ DatabaseUsage__SharedMegabytes = '45'; APPLICATIONINSIGHTS_CONNECTION_STRING = 'unknown-setting-word'; 'My:Setting' = 'a"b\c'; Some__Date = '2026-12-31T23:00:00Z' }
+    Test-Case 'other settings kept' @{ Settings = (New-LiveSetting '' ($postgres + $unknown)) } @{} @() '' {
+        # As text: ConvertFrom-Json would make a date of the last one here too.
+        Check 'the date as it is written' ($S.Deployed.Other.Contains('"Some__Date":"2026-12-31T23:00:00Z"')) $S.Deployed.Other
+        $sent = $S.Deployed.Other.Replace('2026-12-31T23:00:00Z', 'date') | ConvertFrom-Json -AsHashtable
+        Check 'all four, unchanged, and no more' ($sent.Count -eq 4 -and $sent['Some__Date'] -ceq 'date' -and -not ($unknown.Keys | Where-Object { $_ -ne 'Some__Date' -and $sent[$_] -cne $unknown[$_] })) "$($sent.Keys)"
+        Check 'named' ($text -like '*kept, though the template does not know them: *DatabaseUsage__SharedMegabytes*') $text
+        Check 'says that none goes' ($text -like '*removed: none*' -and $text -like '*own preview does not show*') $text
+    }
+    Test-Case 'other settings kept -WhatIf' @{ Settings = (New-LiveSetting '' $unknown) } @{ WhatIf = $true } @() '' {
+        . $NoChange
+        Check 'named in the preview' ($text -like '*DatabaseUsage__SharedMegabytes*' -and $text -like '*own preview does not show*') $text
+    }
+    Test-Case 'other settings, monitoring on' @{ Settings = (New-LiveSetting '' $unknown) } @{ EnableMonitoring = $true } @() '' {
+        $sent = $S.Deployed.Other | ConvertFrom-Json -AsHashtable
+        Check 'not the one that the template sends then' ($sent.Count -eq 3 -and -not $sent.ContainsKey('APPLICATIONINSIGHTS_CONNECTION_STRING')) "$($sent.Keys)"
+    }
+    Test-Case 'other settings, none' @{ Settings = (New-LiveSetting '') } @{} @() '' { Check 'an empty object, not what was left over' ($S.Deployed.Other -ceq '{}') $S.Deployed.Other }
+    Test-Case 'other settings, one without a value' @{ Settings = (New-LiveSetting '' @{ DatabaseUsage__SharedMegabytes = $null }) } @{} @() 'without its value' $NoChange
+    Test-Case 'other settings, one set during -Confirm' @{ Settings = (New-LiveSetting ''); Meanwhile = @{ Late__One = 'x' }; MeanwhileAt = $DeployQuestion } @{ Confirm = $true } @() '' {
+        Check 'kept' ($S.Deployed.Other -ceq '{"Late__One":"x"}') $S.Deployed.Other
+    } -YesTo '.'
+    Test-Case 'other settings quoted by a failed deployment' @{ Settings = (New-LiveSetting '' $unknown); DeployFails = $true } @{} @() '<hidden setting>' { Check 'the date is hidden' (-not $text.Contains('2026-12-31T23')) $text }
+
+    # ------------------------------------------------ what the template decides, whatever is there
+    $asTemplate = @{ Entra__ApiAudience = 'cid'; Entra__RequiredScope = 'recipes.access'; Cors__AllowedOrigins__0 = 'https://web.test' }
+    $others = @{ Entra__ApiAudience = 'api://other-audience'; 'Entra:RequiredScope' = 'other.scope'; Cors__AllowedOrigins__0 = 'https://other-origin.test' }
+    $site = @{ WebApps = @('recipe-vault-web-abc') }
+    Test-Case 'fixed settings, as the template has them' ($site + @{ Settings = (New-LiveSetting '' $asTemplate) }) @{} @() '' { Check 'no warning' ($text -notlike '*get the one of the template*' -and $text -notlike '*App Service plan is*') $text }
+    foreach ($a in @{}, @{ WhatIf = $true }) {
+        Test-Case "fixed settings, others [$($a.Keys)]" ($site + @{ Settings = (New-LiveSetting '' $others); Plans = '[{"name":"recipe-vault-plan-abc","size":"B1"},{"name":"another","size":"P1"}]' }) $a @() '' {
+            Check 'all three named' ($text -like '*get the one of the template: Entra__ApiAudience, Entra__RequiredScope, Cors__AllowedOrigins__0*') $text
+            Check 'no value shown' ($text -notlike '*other-audience*' -and $text -notlike '*other.scope*' -and $text -notlike '*other-origin*') $text
+            Check 'the size of the plan' ($text -like '*App Service plan is B1 now, and this sets it to F1*') $text
+        }
+    }
+    Test-Case 'plans, list without an answer' @{ Plans = '' } @{} @() 'did not say which App Service plans' $NoChange
+
+    # ------------------------------------------------ what is in the resource group already
+    $live = @{ Cosmos__Endpoint = 'https://rv.documents.azure.com:443/'; Cosmos__DatabaseId = 'RecipeVaultDb'; Cosmos__ContainerId = 'Recipes' }
+    $there = @{ WebApps = @('recipe-vault-web-abc', 'something-else'); Accounts = @('recipe-vault-cosmos-abc') }
+    Test-Case 'the live set-up of 2 January 2027' ($there + @{ Settings = (New-LiveSetting $OtherId ($postgres + $live + $sharing + @{ Backup__PublicKey = $PublicKey; DeletedRecipes__Enabled = 'true' })) }) @{} @() '' {
+        . $OnPostgres; . $PassedOn; . $DeletedOn
+        Check 'key and owner' ($S.Deployed.BackupKey -ceq $PublicKey -and $S.DeployedOwner -ceq $OtherId)
+        Check 'Cosmos DB stays in the template' ($S.Deployed.Cosmos -ceq 'true') $S.Deployed.Cosmos
+        Check 'the Static Web App is left alone' ($S.Deployed.WebApp -ceq 'recipe-vault-web-abc' -and $text -like '*stays as it is, its GitHub link included*') $S.Deployed.WebApp
+        Check 'nobody asked, no SQL' ($S.Prompts.Count -eq 0 -and $S.Sql.Count -eq 0)
+        Check 'no setting goes' ($text -like '*removed: none*') $text
+    }
+    Test-Case 'resources, new site' @{ Group = $false; Site = $false } @{} @() '' {
+        Check 'all are made' ($S.Deployed.Cosmos -ceq 'true' -and $S.Deployed.WebApp -ceq '') "$($S.Deployed.Cosmos) $($S.Deployed.WebApp)"
+    }
+    Test-Case 'resources, list without an answer' @{ ListFails = $true } @{} @() 'did not say' $NoChange
+    Test-Case 'resources, two static web apps' @{ WebApps = @('recipe-vault-web-a', 'recipe-vault-web-b') } @{} @() 'more than one Static Web App' $NoChange
+    Test-Case 'resources, Cosmos settings but no account' @{ Settings = (New-LiveSetting '' ($postgres + $live)) } @{} @() 'has no Cosmos DB account of this app' $NoChange
+    Test-Case 'resources, on Postgres without an account' @{ Settings = (New-LiveSetting '' $postgres) } @{} @() '' { . $OnPostgres; Check 'none is made' ($S.Deployed.Cosmos -ceq 'false') $S.Deployed.Cosmos }
+
+    # -------------------------------------------------- which database, when no API says it
+    $NoSql = { Check 'nothing asked, no SQL' ($S.Prompts.Count -eq 0 -and $S.Sql.Count -eq 0) ($S.Sql -join '; ') }
+    foreach ($gone in @{ Site = $false }, @{ Settings = (New-LiveSetting '') }) {
+        Test-Case "web app or its settings gone [$($gone.Keys)], account there" ($there + $gone) @{} @() 'Say which one' { . $NoChange; . $NoSql }
+        Test-Case "web app or its settings gone [$($gone.Keys)], Cosmos chosen" ($there + $gone) @{ Database = 'cosmos' } @() '' { . $OnCosmos; . $NoSql }
+    }
+    foreach ($other in @{ Database = 'Cosmos'; Settings = $postgres }, @{ Database = 'Postgres'; Settings = $live }) {
+        foreach ($script in 'provision-azure.ps1', 'setup-all.ps1') {
+            $a = @{ Database = $other.Database } + $(if ($script -eq 'setup-all.ps1') { @{ TenantId = $Tenant } } else { @{} })
+            Test-Case "$script never moves a live API to $($other.Database)" ($there + @{ Settings = (New-LiveSetting '' $other.Settings) }) $a @() 'never moves it to another database' {
+                Check 'nothing at Azure or GitHub' (-not ($changed -match '^(az|gh) ')) ($changed -join '; ')
+                . $NoSql
+            } $script
+        }
+    }
+    Test-Case 'the same database named again' ($there + @{ Settings = (New-LiveSetting '' ($postgres + $live)) }) @{ Database = 'postgres' } @() '' { . $OnPostgres; . $NoSql }
+
+    # ------------------------------------------------------------ a new site on PostgreSQL
+    $pg = @{ Database = 'postgres' }
+    $NewDatabase = {
+        Check 'Postgres, with the new connection' ($S.Deployed.Provider -ceq 'Postgres' -and $S.Deployed.Connection -ceq $NewConnection) "$($S.Deployed.Provider)"
+        Check 'the new key for the backups' ($S.Deployed.BackupKey -ceq $PublicKey) $S.Deployed.BackupKey
+        Check 'set up as the owner, with a checked certificate' ($S.Owner -like "Host=$NeonHost;*neondb_owner*owner word*SSL Mode=VerifyFull;Channel Binding=Require") ($S.Owner -replace 'owner word', '***')
+        Check 'line asked for with stars' ($S.Masked -eq 1)
+        Check 'clipboard emptied' ($S.Sql -contains 'clipboard emptied')
+    }
+    Test-Case 'new site on Postgres' @{ Group = $false; Site = $false } $pg @($NeonLine) '' {
+        . $NewDatabase
+        Check 'no Cosmos DB' ($S.Deployed.Cosmos -ceq 'false') $S.Deployed.Cosmos
+        Check 'key kept for the next time' ([IO.File]::ReadAllText((Join-Path $S.Home 'recipevault-backup/recipevault-backup-public-key.txt')) -ceq $PublicKey)
+    }
+    Test-Case 'all: new site on Postgres' @{ Group = $false; Site = $false } ($pg + @{ TenantId = $Tenant }) @($NeonLine) '' $NewDatabase 'setup-all.ps1'
+    Test-Case 'new site on Postgres, account there' ($there + @{ Site = $false }) $pg @($NeonLine) '' { . $NewDatabase; Check 'the account stays in the template' ($S.Deployed.Cosmos -ceq 'true') }
+    Test-Case 'new site on Postgres -WhatIf' @{ Site = $false } ($pg + @{ WhatIf = $true }) @() '' {
+        . $NoChange; . $NoSql
+        Check 'preview with a made-up connection' ($S.Deployed.Provider -ceq 'Postgres' -and $S.Deployed.Connection -ceq 'Host=preview.invalid')
+    }
+    Test-Case 'new site on Postgres, bad line' @{ Group = $false; Site = $false } $pg @('postgresql://x:{Password}@evil.example/recipevault'.Replace('{Password}', $MadeUpPassword)) 'not the address of a database at Neon' { . $NoChange; Check 'not sent' ($S.Sql -notcontains 'count') }
+    Test-Case 'new site on Postgres, key not made' @{ Group = $false; Site = $false; KeyFails = $true } $pg @($NeonLine) 'key for the backups was not made' { . $NoChange; . $NoLookup }
+    Test-Case 'new site on Postgres, tool gives no key' @{ Group = $false; Site = $false; NewKey = 'The private key is stored.' } $pg @($NeonLine) 'is not a public key' $NoChange
+    Test-Case 'new site on Postgres, database in use, no' @{ Site = $false; Documents = 75 } $pg @($NeonLine, 'yes') 'Not confirmed' { . $NoChange; Check 'not touched' ($S.Sql -notcontains 'initialize') }
+    Test-Case 'new site on Postgres, database in use, keep' @{ Site = $false; Documents = 75 } $pg @($NeonLine, 'keep') '' { . $NewDatabase; Check 'a second paste cannot be the answer' ($S.SqlAtPrompt -ceq 'typed input thrown away') $S.SqlAtPrompt; Check 'told how many' ($text -like '*holds 75 documents*') $text }
+    Test-Case 'new site on Postgres, deployment refused' @{ Site = $false } ($pg + @{ Confirm = $true }) @($NeonLine) '' { . $NoChange; Check 'database not touched' ($S.Sql -notcontains 'initialize') }
+    Test-Case 'new site on Postgres, deployment fails' @{ Site = $false; DeployFails = $true } $pg @($NeonLine) 'InvalidTemplate'
+
+    # ------------------------------------------------------- where the sign-in values come from
+    $variables = ConvertTo-Json @(@{ name = 'VITE_ENTRA_CLIENT_ID'; value = 'cid' }, @{ name = 'VITE_ENTRA_AUTHORITY'; value = $Authority },
+        @{ name = 'VITE_ENTRA_KNOWN_AUTHORITY'; value = 'rvtest.ciamlogin.com' }, @{ name = 'VITE_ENTRA_API_SCOPE'; value = 's' }, @{ name = 'AZURE_WEBAPP_NAME'; value = 'x' })
+    Test-Case 'sign-in values from GitHub' @{ NoEnvFile = $true; Variables = $variables } @{} @() '' { Check 'sent' ($S.Deployed.Authority -ceq $Authority); Check 'says so' ($text -like '*read from the variables of o/r*') $text }
+    Test-Case 'sign-in values nowhere' @{ NoEnvFile = $true } @{} @() 'not found. Run ./scripts/setup-entra.ps1' $NoChange
+    Test-Case 'sign-in values, a named file that is not there' @{ Variables = $variables } @{ EnvFile = (Join-Path $Root 'none.env') } @() 'not found. Run ./scripts/setup-entra.ps1' $NoChange
+    $otherApp = @{ Settings = (New-LiveSetting '' @{ Entra__ClientId = 'another-app' }) }
+    Test-Case 'sign-in of another app is not taken by accident' $otherApp @{} @() 'trusts another sign-in tenant or app' $NoChange
+    Test-Case 'sign-in of another app on purpose' $otherApp @{ EnvFile = (Join-Path $Root '.env') } @() '' { Check 'warned' ($text -like '*users then have new accounts without their recipes*') $text }
+
+    # ------------------------------------------------- setup-neon.ps1, for an API that is there
+    $neon = @{ Script = 'setup-neon.ps1' }
+    $onCosmos = $there + @{ Settings = (New-LiveSetting $OtherId ($live + @{ Database__Provider = 'Cosmos'; Late__One = 'x' })); Health = 'cosmos' }
+    $onPostgres = $there + @{ Settings = (New-LiveSetting $OtherId ($live + @{ Database__Provider = 'Postgres'; Postgres__ConnectionString = $AppConnection; Backup__PublicKey = $PublicKey })); Health = 'postgres' }
+    $OneWrite = { Check 'one write at Azure, and nothing else' ($changed.Count -eq 1 -and $changed[0] -like 'az webapp config appsettings set*--settings @-*') ($changed -join '; ') }
+    Test-Case 'neon: prepare' $onCosmos @{} @($NeonLine) '' {
+        . $OneWrite
+        Check 'connection and key stored' ($S.Settings['Postgres__ConnectionString'] -ceq $NewConnection -and $S.Settings['Backup__PublicKey'] -ceq $PublicKey)
+        Check 'still on Cosmos, the rest as it was' ($S.Settings['Database__Provider'] -ceq 'Cosmos' -and $S.Settings['Late__One'] -ceq 'x' -and $S.Settings['Publishing__OwnerUserId'] -ceq $OtherId)
+        Check 'says so' ($text -like '*The API is well, on Cosmos*') $text
+    } @neon
+    Test-Case 'neon: prepare, not empty' ($onCosmos + @{ Documents = 1 }) @{} @($NeonLine) 'holds documents already' { . $NoChange; Check 'not touched' ($S.Sql -notcontains 'initialize') } @neon
+    Test-Case 'neon: prepare, no provider named' ($there + @{ Settings = (New-LiveSetting '' $live) }) @{} @($NeonLine) 'Database__Provider is not set' { . $NoChange; . $NoSql } @neon
+    Test-Case 'neon: prepare, on Postgres already' $onPostgres @{} @($NeonLine) 'uses PostgreSQL already' { . $NoChange; . $NoSql } @neon
+    Test-Case 'neon: no API' @{ Site = $false } @{} @() 'There is no API' { . $NoChange; . $NoSql } @neon
+    Test-Case 'neon: -WhatIf' $onCosmos @{ WhatIf = $true } @() '' { . $NoChange; . $NoSql } @neon
+    $Offline = 'The API may have NO database now. Run this script again with -NewPassword, with the owner''s line ready.'
+    $SaysOffline = { Check 'the error says what it means for the API' ($thrown -like "*$Offline*") $thrown }
+    Test-Case 'neon: new password' $onPostgres @{ NewPassword = $true } @() '' {
+        . $OneWrite
+        Check 'stored, nobody asked' ($S.Settings['Postgres__ConnectionString'] -ceq $NewConnection -and $S.Prompts.Count -eq 0)
+        Check 'changed as the app itself' ($S.Owner -ceq $AppConnection)
+        Check 'says before the change what a stop means' ($text -like "*From here on*$Offline*done in the database*") $text
+        Check 'key kept' ($S.Settings['Backup__PublicKey'] -ceq $PublicKey)
+    } @neon
+    Test-Case 'neon: new password, the old one does not work' ($onPostgres + @{ OldPasswordFails = $true }) @{ NewPassword = $true } @($NeonLine) '' { . $OneWrite; Check 'changed as the owner' ($S.Owner -like '*neondb_owner*') } @neon
+    Test-Case 'neon: new password, line of another database' ($onPostgres + @{ OldPasswordFails = $true }) @{ NewPassword = $true } @($NeonLine.Replace('made-up', 'other-one')) 'another database than the one the app uses' { . $NoChange; . $SaysOffline } @neon
+    Test-Case 'neon: new password, mistyped line' ($onPostgres + @{ OldPasswordFails = $true }) @{ NewPassword = $true } @('postgresql://x') 'Nothing was sent.' { . $NoChange; . $SaysOffline } @neon
+    Test-Case 'neon: new password, wrong rights' ($onPostgres + @{ WrongRights = $true }) @{ NewPassword = $true } @() 'does not have the rights' {
+        . $NoChange
+        Check 'the owner is not asked, and the API is not said to be down' ($S.Prompts.Count -eq 0 -and $thrown -notlike "*$Offline*") $thrown
+    } @neon
+    Test-Case 'neon: new password on Cosmos' $onCosmos @{ NewPassword = $true } @() 'does not use PostgreSQL' { . $NoChange; . $NoSql } @neon
+    Test-Case 'neon: new password, not stored' ($onPostgres + @{ SetFails = $true }) @{ NewPassword = $true } @() 'has NO database until this is done' $null @neon
+    Test-Case 'neon: new password, not read back' ($onPostgres + @{ SetLies = $true }) @{ NewPassword = $true } @() 'reading them back gave something else' $null @neon
+    foreach ($health in '', 'cosmos') {
+        $state = $onPostgres.Clone(); $state.Health = $health
+        Test-Case "neon: new password, health [$health]" $state @{ NewPassword = $true } @() 'has not said for long enough that it is well' $null @neon
+    }
+
     # ---------------------------------------------- Azure's errors, which here quote every setting
     foreach ($mode in @{ Name = 'full'; Arguments = $set }, @{ Name = 'only'; Arguments = $only }) {
         $state = New-LiveSetting '' $sharing
@@ -762,7 +991,68 @@ function Test-HiddenConnection {
             Check "hidden in [$form]" ($shown -ceq 'error near <<hidden setting>>') $shown
         }
     }
+    $hidden = @(Get-HiddenSetting ($NothingLive + @{} | ForEach-Object { $_.Other = [ordered]@{ A = 'made"up-secret' }; $_ }))
+    foreach ($quoted in 'made"up-secret', 'made\"up-secret') {
+        $shown = Hide-Text "error near <$quoted>" $hidden
+        Check 'another setting, also as JSON writes it' ($shown -ceq 'error near <<hidden setting>>') $shown
+    }
     Check 'nothing to hide without one' (@(Get-HiddenConnectionPart '').Count -eq 0)
+}
+
+function Test-NeonLine {
+    <# What is taken for the line from Neon, and what is refused, without quoting it. #>
+    $CaseName = 'line from Neon'
+    if ($CaseName -notlike $Filter) { return }
+    $script:Cases++
+    . (Join-Path $Root 'scripts/common.ps1')
+    . (Join-Path $Root 'scripts/postgres-sql.ps1')
+    . (Join-Path $Root 'scripts/neon.ps1')
+    foreach ($good in $NeonLine, " psql '$NeonLine' ", $NeonLine.Replace('.us-east-2', '.c-3.us-east-2'), $NeonLine.Replace('postgresql:', 'postgres:')) {
+        $got = Get-NeonConnection $good
+        Check 'taken, with a checked certificate' ($got -match '\AHost=ep-made-up-123456\.(c-3\.)?us-east-2\.aws\.neon\.tech;Database=recipevault;Username=neondb_owner;Password="?owner word"?;SSL Mode=VerifyFull;Channel Binding=Require\z') ($got -replace 'owner word', '***')
+    }
+    $bad = [ordered]@{
+        'pooled' = $NeonLine.Replace('-123456', '-123456-pooler'); 'other host' = $NeonLine.Replace($NeonHost, "$NeonHost.evil.example")
+        'host in the user' = $NeonLine.Replace('neondb_owner', "$NeonHost%2F"); 'port' = $NeonLine.Replace('.tech/', '.tech:6432/')
+        'no password' = $NeonLine.Replace(':owner%20word', ''); 'stars' = $NeonLine.Replace('owner%20word', '****')
+        'weaker' = $NeonLine.Replace('sslmode=require', 'sslmode=disable'); 'more options' = "$NeonLine&options=-c%20x"
+        'the app''s own role' = $NeonLine.Replace('neondb_owner', 'recipevault_app'); 'no database' = $NeonLine.Replace('/recipevault', '/')
+        'database with a ;' = $NeonLine.Replace('/recipevault', '/a%3BHost=evil'); 'nothing' = ''; 'a command' = '$(calc)'; 'web address' = $NeonLine.Replace('postgresql:', 'https:')
+    }
+    foreach ($name in $bad.Keys) {
+        $message = ''
+        try { $null = Get-NeonConnection $bad[$name] } catch { $message = $_.Exception.Message }
+        Check "refused: $name" ($message -like '*Nothing was sent.') $message
+        Check "not quoted: $name" ($message -notlike '*owner%20word*' -and $message -notlike '*owner word*') $message
+    }
+}
+
+function Test-TemplateSettings {
+    <# The names in live-settings.ps1 are those that main.bicep sends. One that is missing there would be sent twice, one too many lost. #>
+    $CaseName = 'settings of the template'
+    if ($CaseName -notlike $Filter) { return }
+    $script:Cases++
+    . (Join-Path $Root 'scripts/live-settings.ps1')
+    $template = [IO.File]::ReadAllText((Join-Path (Split-Path -Parent $Scripts) 'infra/main.bicep'))
+    $sent = @([regex]::Matches($template, "(?m)^\s+name: '([A-Z][A-Za-z]*_\w+)'") | ForEach-Object { $_.Groups[1].Value } | Sort-Object)
+    $listed = @($TemplateSettings + $CosmosSettings + $MonitoringSettings | Sort-Object)
+    Check 'the same names' ($sent.Count -gt 15 -and ($sent -join ' ') -ceq ($listed -join ' ')) "template: $($sent -join ' ') / script: $($listed -join ' ')"
+    Check 'the scope and the size of the plan' ($template.Contains("param entraRequiredScope string = '$TemplateScope'") -and $template.Contains("param appServiceSkuName string = '$TemplatePlanSize'"))
+    Check 'the names of the resources' ($template.Contains("param appName string = 'recipe-vault'") -and $template.Contains('${appName}-web-') -and $template.Contains('${appName}-cosmos-') -and $template.Contains('${appName}-plan-'))
+}
+
+function Test-DeploymentVariable {
+    <# Every variable that provision-azure.ps1 sets for the deployment is read in main.bicepparam. az is a stand-in here, so nothing else would notice. #>
+    $CaseName = 'variables of the deployment'
+    if ($CaseName -notlike $Filter) { return }
+    $script:Cases++
+    $script = [IO.File]::ReadAllText((Join-Path $Root 'scripts/provision-azure.ps1'))
+    $parameters = [IO.File]::ReadAllText((Join-Path (Split-Path -Parent $Scripts) 'infra/main.bicepparam'))
+    $set = @([regex]::Matches($script, '(?m)^\s*\$env:(RV_\w+)\s*=') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
+    # Only in a param line: a comment that names it passes nothing on.
+    $read = @([regex]::Matches($parameters, "(?m)^param \w+ = .*readEnvironmentVariable\('(RV_\w+)'") | ForEach-Object { $_.Groups[1].Value })
+    $lost = @($set | Where-Object { $_ -notin $read })
+    Check 'each one is read in main.bicepparam' ($set.Count -gt 10 -and $lost.Count -eq 0) "not read: $($lost -join ', ')"
 }
 
 function Test-Source {
@@ -808,6 +1098,11 @@ try {
         Test-Source
         Test-NativeCall
         Test-HiddenConnection
+        Test-NeonLine
+        Test-TemplateSettings
+        Test-DeploymentVariable
+        [IO.File]::WriteAllText((Join-Path $Root 'scripts/postgres-sql.ps1'), $SqlStandIn.ToString())
+        [IO.File]::AppendAllText((Join-Path $Root 'scripts/neon.ps1'), $TypedStandIn.ToString())
         Invoke-AllCase
     }
 } finally {

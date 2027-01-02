@@ -1,14 +1,40 @@
-/* The form's bottom bar for a recipe that is in the demo (RecipeFormFooter.tsx). Any other recipe has the
-   plain .modal-footer of styles.css. */
+/* The form's bottom bar for a recipe that is in the demo (RecipeFormFooter.tsx), and the line above the bar.
+   Any other recipe has the plain .modal-footer of styles.css. */
 .demo-form-note {
   margin: 0 auto 0 0;
   font-size: 0.9rem;
   font-weight: 500;
 }
 
+/* Why the form is still open after a save (RecipeFormNewerNote.tsx). Without text it takes no room; it is not
+   taken out of the page, or a screen reader could miss the text. */
+.form-newer-note {
+  flex-shrink: 0;
+  margin: 0;
+  background: var(--surface-muted);
+  font-size: 0.9rem;
+  font-weight: 500;
+}
+
+.form-newer-note:not(:empty) {
+  padding: 10px 22px;
+  border-top: 1px solid var(--border);
+}
+
+/* So low, as a small window at 400%, that the line would push the buttons out of sight: the form scrolls to them, though little of its fields shows at once. */
+@media (max-height: 420px) {
+  .modal-panel:has(> .form-newer-note:not(:empty)) {
+    overflow-y: auto;
+  }
+}
+
 /* As styles.css: a phone, or a page at 200%. The one that also updates the demo is first to the eye, while
    Enter and the Tab key go by the page's own order. */
 @media (max-width: 720px) {
+  .form-newer-note:not(:empty) {
+    padding: 8px 16px;
+  }
+
   .demo-form-footer {
     flex-direction: column;
     align-items: stretch;

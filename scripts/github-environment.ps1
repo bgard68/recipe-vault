@@ -1,5 +1,14 @@
-# The GitHub environment that the deploy workflows run in. Dot-source it after common.ps1. It defines
-# a function only and changes nothing when run.
+# The GitHub environment that the deploy workflows run in, and the sign-in values stored at GitHub.
+# Dot-source it after common.ps1. It defines functions only and changes nothing when run.
+
+function Read-SignInVariable {
+    <# The VITE_ENTRA_* repository variables that an earlier run set, as Read-EnvFile returns them. #>
+    param([Parameter(Mandatory)][string]$Repository)
+    $values = @{}
+    $json = Invoke-Native gh variable list --repo $Repository --json 'name,value'
+    foreach ($variable in @($json | ConvertFrom-Json | Where-Object { $_.name -like 'VITE_ENTRA_*' })) { $values[$variable.name] = [string]$variable.value }
+    $values
+}
 
 function Confirm-ProductionEnvironment {
     <#

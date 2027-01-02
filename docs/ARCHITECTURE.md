@@ -2,9 +2,8 @@
 
 [Back to the main README](../README.md)
 
-RecipeVault is a single-page web app and an API, on Azure free tiers. The live app keeps its data in Cosmos DB, without
-a database password. A move to [PostgreSQL](DATABASE.md#postgresql) is built and tested but not live; it brings one stored
-password. This page covers how the parts fit, why each was chosen, and how the app stays
+RecipeVault is a single-page web app and an API on Azure, with its data in [PostgreSQL](DATABASE.md#postgresql) on Neon,
+all on free tiers. Until 1 January 2027 the data was in Cosmos DB, and the app can go back to it. This page covers how the parts fit, why each was chosen, and how the app stays
 correct when requests repeat, race, time out or are cancelled, and when an account is
 compromised.
 
@@ -15,7 +14,7 @@ flowchart LR
     U[Browser: React SPA] -- "sign-in pop-up (PKCE)" --> E[Entra External ID]
     E -- "tokens, kept in the tab's sessionStorage" --> U
     U -- "HTTPS + Bearer token" --> A[ASP.NET Core API<br/>App Service F1]
-    A -- "managed identity, RBAC<br/>(no keys)" --> C[(Cosmos DB for NoSQL<br/>container Recipes, /userId)]
+    A -- "password, TLS" --> C[(PostgreSQL on Neon<br/>one table)]
     S[Static Web Apps Free] -- "serves the SPA" --> U
     G[GitHub Actions] -- "OIDC, no stored Azure credential" --> A
     G -- "deploy token" --> S
@@ -26,7 +25,7 @@ flowchart LR
 | Web app | React 19, TypeScript, Vite, MSAL 5 | Static Web Apps Free |
 | Sign-in | Microsoft Entra External ID | Free up to 50,000 monthly active users |
 | API | ASP.NET Core on .NET 11 | App Service F1 |
-| Database | Azure Cosmos DB for NoSQL | Free tier: 1,000 RU/s and 25 GB |
+| Database | PostgreSQL 18 on Neon | Neon Free: 100 compute-hours and 5 GB of traffic a month, 1 GB of storage |
 | CI/CD | GitHub Actions | Free for public repositories |
 
 ## Why this stack
@@ -34,7 +33,7 @@ flowchart LR
 The goal was a personal app that costs nothing to run and holds as few secrets as possible. Each
 choice below is marked with where its reason is recorded.
 
-- **Cosmos DB for NoSQL.** It has a permanent free tier (1,000 RU/s and 25 GB), and its keys can
+- **Cosmos DB for NoSQL (used until 1 January 2027, and kept to go back to).** It has a permanent free tier (1,000 RU/s and 25 GB), and its keys can
   be switched off at the platform level (`disableLocalAuth`), so the API reaches it only with its
   managed identity and RBAC; there is no connection string to leak (README, `infra/main.bicep`).
   A recipe is naturally one JSON document - a title, lists of ingredients and steps, tags - so it
@@ -45,7 +44,7 @@ choice below is marked with where its reason is recorded.
     construction, and an import or restore can be one transactional batch, which only works
     inside a partition. (This reasoning follows from the design; it was not written down at the
     time.)
-- **PostgreSQL on Neon (built, not live).** The owner decided on the move on 2027-01-01, so that the tests run on the real database
+- **PostgreSQL on Neon (live since 1 January 2027).** The owner decided on the move on 2027-01-01, so that the tests run on the real database
   engine and not on an emulator with faults of its own. Neon's free plan needs no card and stops at its limits instead of
   billing. The price: a stored password, a company outside Azure, 6 hours of history instead of 7 days, and hard
   [monthly limits](DATABASE.md#limits-for-neons-free-plan). The Cosmos DB code stays, so that the app can go back.
@@ -204,6 +203,12 @@ this, or refuses, lets the screen go dark as usual, and the user is not told.
 text in the "Quick paste list" or paste-a-recipe box included. While that is so, the browser also asks
 before a reload, Back or closing the tab (`src/hooks/useLeaveWarning.ts`). Save adds the lines left in
 the "Quick paste list" box to the ingredients.
+
+**Typing during a save.** The fields stay open while a save runs; only the photo cannot be changed. When the save
+succeeds, the app compares the form with what was sent (`src/hooks/useUnsavedChanges.ts`). If nothing is newer, the form
+closes. Otherwise it stays open and says above the buttons that the newest changes are not saved yet
+(`RecipeFormNewerNote.tsx`); the next save changes the recipe just saved, a new one included. One gap is left: if a new
+recipe is changed during a save whose answer never comes, saving again can make a second copy, and the message says so.
 
 **Your own photo.** In the recipe form a picture can be picked, pasted or dropped
 (`src/hooks/usePhotoInput.ts`). What the API does with it is under [Pictures of a recipe](#pictures-of-a-recipe).
@@ -495,7 +500,8 @@ stays stored for when it is set again.
   asked when they could go out for the first time or have changed since (`questionFor` in `demoRows.ts`, the one rule
   for the page, the recipe's window and the form).
 - **Save and Update Demo** is in the form of a recipe that is in the demo. It saves first and then updates, or asks
-  about new notes or a new photo. Enter in a field only saves. If the update fails, the recipe stays saved, and a bar
+  about new notes or a new photo. Enter in a field only saves. If the form stays open for something typed during the
+  save, the update waits until that is saved with the same button. If the update fails, the recipe stays saved, and a bar
   says so and offers to try again.
 - **Two devices.** The API stores all places of a recipe as they are sent. So an action that publishes, updates or moves
   one reads the list again first (`latestAction.ts`, `useDemoUpdate.ts`). Nothing is sent when what the owner ticked was
@@ -1009,10 +1015,10 @@ the second means something reached the app around the front end and could forge 
   the link can read that one recipe ([Sharing](#sharing-a-recipe-by-link)). The site's owner can also make
   copies of their own recipes [public](#public-recipes). A user id in the form of a lookup's partition
   (`share:...`), or that names the public recipes' partition, is refused at sign-in.
-- **Secrets:** with Cosmos DB, which the live app uses, the API has none: the account's keys are disabled and the API uses its
-  managed identity. Deploys use GitHub OIDC; the one deploy token lives in a secret on the `production` environment, which
-  only `main` can use. **With PostgreSQL there is one more:** the connection string with the database password, in the API's app
-  settings. Neon's free plan can limit no addresses, so that password is all that keeps others out. No secret is in the
+- **Secrets:** the API has one, the connection string with the database password, in its app settings. Neon's free plan can
+  limit no addresses, so that password is all that keeps others out. With Cosmos DB it has none: that account's keys are
+  disabled and the API uses its managed identity. Deploys use GitHub OIDC; the one deploy token lives in a secret on the
+  `production` environment, which only `main` can use. No secret is in the
   repository. See the [README](../README.md#secrets-checklist) and
   [what to do when the password leaks](#when-the-database-password-leaks).
 - **Input:** sizes, counts, ranges and link schemes are checked at the API boundary; request
@@ -1067,14 +1073,14 @@ removed there too or there were more than it keeps.
    days, **into a new account**. Then:
    - Create the restored account in the app's one resource group (`rg-recipevaultapp`), never a
      second group.
-   - It is billed: a subscription gets only one free-tier account, and the live app's has it.
+   - It is billed: a subscription gets only one free-tier account, and the app's own Cosmos DB account has it.
    - Copy back **only that user's partition**, so other users' changes since then are not rolled
      back.
    - Delete the restored account once the copy is done.
 
-   The delete lock stops the live database itself being deleted.
+   The delete lock stops the Cosmos DB database itself being deleted.
 
-   This step is for Cosmos DB. On PostgreSQL, restore the app's
+   All of this step is for Cosmos DB. On PostgreSQL, which the live app uses, restore the app's
    [own backup](RESTORE.md#restore-the-postgresql-database-from-the-apps-own-backup) into a new, empty database, and copy back
    only that user's rows (`partition` is the user's ID). There is no tool for copying one user's rows.
 4. **Contain abuse while it happens.** Per-address and per-user rate limits, the 1,000-recipe cap and the
@@ -1086,17 +1092,20 @@ to rotate.
 
 ## When the database password leaks
 
-*For PostgreSQL, which is not live. Not rehearsed.* Whoever has the connection string can read, change and delete every user's
+*Not rehearsed.* Whoever has the connection string can read, change and delete every user's
 data, from anywhere. They cannot change or drop the table, but they can change the password of the app's role. Act at the
-first suspicion:
+first suspicion. The same steps with every button named: [NEON-SETUP.md, part 7](NEON-SETUP.md#7-change-the-password-or-act-on-a-leak).
 
 1. **Set a new password** for the role, as the database's set-up user: `ALTER ROLE recipevault_app LOGIN PASSWORD '...'`. Use a
-   long random one. Keep it out of the repository, logs, chats and your SQL tool's history. The old one stops working for new
-   connections, and the API answers 503 until step 2 if it has to connect again.
-2. **Put the new connection string** into `Postgres__ConnectionString` on the API web app, in the Azure portal. Saving restarts the
+   long random one. Keep it out of the repository, logs, chats and your SQL tool's history. Neon's **Reset password** does
+   the same without the command (*not tried* for this role). The old one stops working for new
+   connections, and the API answers 503 until step 3 when it has to connect again.
+2. **Restart the compute in Neon's console at once.** A new password does not end sessions that are already open; this does. Until then
+   an intruder's open session could still change data, and even the password.
+3. **Put the new connection string** into `Postgres__ConnectionString` on the API web app, in the Azure portal. Saving restarts the
    API.
-3. **Restart the compute in Neon's console.** A new password does not end sessions that are already open; this does.
-4. **Check** that `/api/health` says `X-Store-Check: ok` (up to 77 seconds after the restart), then sign in and open a recipe.
+4. **Check** that `/api/health` says `X-Store-Check: ok` (up to 77 seconds after the restart), then sign in and open a recipe. If the API's log
+   says `28P01` (wrong password), somebody may have changed the password between steps 1 and 2, or the string has a slip in it: do steps 1 to 3 once more.
 5. **Find out how it leaked,** and what was done with it. Users' recipes and IDs must be taken as read. If data was changed, see
    [RESTORE.md](RESTORE.md#restore-the-postgresql-database-from-the-apps-own-backup). People with the Owner or Contributor
    role in Azure, and the GitHub deploy identity, can read the setting, so check those too.
@@ -1111,9 +1120,10 @@ If the password of the **set-up user** or the Neon account itself leaked, change
 | Web code (`src/`, `public/`, the HTML pages, build files) | CI once, CodeQL and secret scan; CI's Deploy web job runs after its checks pass (and after Deploy API, if the API changed too), then smoke-checks the live site |
 | Tests, `e2e/`, `server/tools/`, `ci.yml`, `backup-alert.yml` | CI, CodeQL and secret scan (the two workflows also run actionlint); nothing deploys |
 | Docs, `LICENSE`, `.gitignore` | Secret scan only |
-| Bicep templates, `infra/bicepconfig.json` | Bicep lint and secret scan (lint fails on any warning, or if a pinned Cosmos DB value changed: no default expiry, partition key `/userId`, 1,000 RU/s cap) |
+| Bicep templates, `infra/bicepconfig.json` | Bicep lint and secret scan (lint fails on any warning, or if a pinned Cosmos DB value changed: no default expiry, partition key `/userId`, 1,000 RU/s cap); for `main.bicep`, the Setup script tests too |
+| `infra/main.bicepparam` | Setup script tests, and what the row above says |
 | `infra/cosmos-indexing-policy.json` | CI, Bicep lint and secret scan; nothing deploys |
-| PowerShell scripts | Setup script tests (`setup-scripts.yml`) and secret scan |
+| PowerShell scripts | Setup script tests (`setup-scripts.yml`) and secret scan. The same tests also run when the PostgreSQL SQL files, `server/tools/RecipeVault.Restore/`, `server/Directory.Build.props`, `server/global.json` or `scripts/postgres-tests.sh` change |
 | Local-only config, `dependabot.yml` | Secret scan only |
 | `scripts/*.sh`, `scripts/*.py` | CI and secret scan (CodeQL does not scan them) |
 | `deploy-api.yml` / `deploy-web.yml` | CI, CodeQL, actionlint and secret scan; that deploy runs after CI's checks |

@@ -72,6 +72,16 @@ param backupPublicKey string = ''
 @maxLength(255)
 param cosmosContainerId string = 'Recipes'
 
+@description('Create or update the Cosmos DB account, its database, container, lock and the API\'s role. False only for an installation on PostgreSQL that has no Cosmos DB account (scripts/provision-azure.ps1 finds that out). It never deletes an account that is there, but the API then loses its Cosmos settings.')
+param deployCosmos bool = true
+
+@secure()
+@description('App settings of the API that this template does not know, as an object of names and values. A deployment replaces all app settings, so what is left out is removed: pass the live ones to keep them (scripts/provision-azure.ps1 does). Secure, because a value can be a secret.')
+param otherAppSettings object = {}
+
+@description('Name of the Static Web App that is there already. It is then left as it is, its GitHub link included. Empty: one is created.')
+param existingStaticWebAppName string = ''
+
 @description('Put a CanNotDelete lock on the Cosmos DB account, so neither it nor its database and container can be deleted until the lock is removed. See docs/setup.md for teardown.')
 param enableCosmosDeleteLock bool = true
 
@@ -84,7 +94,8 @@ var hostingPlanName = toLower('${appName}-plan-${uniqueSuffix}')
 var webAppName = toLower('${appName}-api-${uniqueSuffix}')
 // Free and Shared tiers cannot keep the app loaded (Always On needs Basic or higher).
 var isFreeOrSharedSku = contains(['F1', 'D1'], toUpper(appServiceSkuName))
-var swaName = toLower('${appName}-web-${uniqueSuffix}')
+var createStaticWebApp = empty(existingStaticWebAppName)
+var swaName = createStaticWebApp ? toLower('${appName}-web-${uniqueSuffix}') : existingStaticWebAppName
 var logAnalyticsName = toLower('${appName}-logs-${uniqueSuffix}')
 var appInsightsName = toLower('${appName}-ai-${uniqueSuffix}')
 var healthTestName = toLower('${appName}-health-${uniqueSuffix}')
@@ -99,7 +110,7 @@ var createDeployIdentity = !empty(githubRepository)
 
 // 1. Azure Cosmos DB for NoSQL — Free Tier (1,000 RU/s & 25 GB free)
 // Local key-based authentication is DISABLED (`disableLocalAuth: true`).
-resource cosmosAccount 'Microsoft.DocumentDB/databaseAccounts@2024-05-15' = {
+resource cosmosAccount 'Microsoft.DocumentDB/databaseAccounts@2024-05-15' = if (deployCosmos) {
   name: cosmosAccountName
   location: location
   kind: 'GlobalDocumentDB'
@@ -146,7 +157,7 @@ resource cosmosAccount 'Microsoft.DocumentDB/databaseAccounts@2024-05-15' = {
 // affected, nor are PUTs such as creating the API's Cosmos role assignment or a redeploy.
 // Teardown must remove the lock first (docs/setup.md). Turning the param off later does NOT
 // remove an existing lock: deployments are incremental.
-resource cosmosDeleteLock 'Microsoft.Authorization/locks@2020-05-01' = if (enableCosmosDeleteLock) {
+resource cosmosDeleteLock 'Microsoft.Authorization/locks@2020-05-01' = if (deployCosmos && enableCosmosDeleteLock) {
   name: 'cosmos-cannot-delete'
   scope: cosmosAccount
   properties: {
@@ -155,7 +166,7 @@ resource cosmosDeleteLock 'Microsoft.Authorization/locks@2020-05-01' = if (enabl
   }
 }
 
-resource cosmosDatabase 'Microsoft.DocumentDB/databaseAccounts/sqlDatabases@2024-05-15' = {
+resource cosmosDatabase 'Microsoft.DocumentDB/databaseAccounts/sqlDatabases@2024-05-15' = if (deployCosmos) {
   parent: cosmosAccount
   name: databaseName
   properties: {
@@ -168,7 +179,7 @@ resource cosmosDatabase 'Microsoft.DocumentDB/databaseAccounts/sqlDatabases@2024
   }
 }
 
-resource cosmosContainer 'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers@2024-05-15' = {
+resource cosmosContainer 'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers@2024-05-15' = if (deployCosmos) {
   parent: cosmosDatabase
   name: containerName
   properties: {
@@ -214,7 +225,9 @@ resource hostingPlan 'Microsoft.Web/serverfarms@2024-04-01' = {
 }
 
 // 4. Azure Static Web Apps — Free Tier (frontend hosting + SSL)
-resource staticWebApp 'Microsoft.Web/staticSites@2023-12-01' = {
+// Created once, then left alone. The live one shows a link to the GitHub repository that this template
+// does not send, and deploying it again could remove that link; whether it would is not known.
+resource newStaticWebApp 'Microsoft.Web/staticSites@2023-12-01' = if (createStaticWebApp) {
   name: swaName
   location: location
   sku: {
@@ -229,6 +242,10 @@ resource staticWebApp 'Microsoft.Web/staticSites@2023-12-01' = {
       outputLocation: 'dist'
     }
   }
+}
+
+resource existingStaticWebApp 'Microsoft.Web/staticSites@2023-12-01' existing = {
+  name: swaName
 }
 
 // 4b. Monitoring, part 1: Log Analytics (daily-capped) + Application Insights. Only with
@@ -291,7 +308,9 @@ resource webApp 'Microsoft.Web/sites@2024-04-01' = {
         }
         {
           name: 'Database__Provider'
-          value: databaseProvider
+          value: databaseProvider == 'Cosmos' && !deployCosmos
+            ? fail('databaseProvider is Cosmos, but deployCosmos is false.')
+            : databaseProvider
         }
         {
           name: 'Postgres__ConnectionString'
@@ -302,23 +321,6 @@ resource webApp 'Microsoft.Web/sites@2024-04-01' = {
         {
           name: 'Backup__PublicKey'
           value: backupPublicKey
-        }
-        {
-          // The Cosmos settings stay whichever database is used, so that going back takes one
-          // setting. The API goes by Database__Provider, not by these.
-          name: 'Cosmos__Endpoint'
-          value: cosmosAccount.properties.documentEndpoint
-        }
-        {
-          name: 'Cosmos__DatabaseId'
-          value: databaseName
-        }
-        {
-          name: 'Cosmos__ContainerId'
-          // The characters that Cosmos DB refuses in a container's name.
-          value: contains(cosmosContainerId, '/') || contains(cosmosContainerId, '\\') || contains(cosmosContainerId, '#') || contains(cosmosContainerId, '?')
-            ? fail('cosmosContainerId is not the name of a Cosmos DB container.')
-            : cosmosContainerId
         }
         {
           name: 'Entra__Authority'
@@ -338,7 +340,7 @@ resource webApp 'Microsoft.Web/sites@2024-04-01' = {
         }
         {
           name: 'Cors__AllowedOrigins__0'
-          value: 'https://${staticWebApp.properties.defaultHostname}'
+          value: 'https://${createStaticWebApp ? newStaticWebApp!.properties.defaultHostname : existingStaticWebApp.properties.defaultHostname}'
         }
         {
           name: 'Sharing__ReportEmail'
@@ -360,7 +362,25 @@ resource webApp 'Microsoft.Web/sites@2024-04-01' = {
           name: 'Publishing__OwnerUserId'
           value: publishingOwnerUserId
         }
-      ], enableMonitoring ? [
+      ], deployCosmos ? [
+        {
+          // The Cosmos settings stay whichever database is used, so that going back takes one
+          // setting. The API goes by Database__Provider, not by these.
+          name: 'Cosmos__Endpoint'
+          value: cosmosAccount!.properties.documentEndpoint
+        }
+        {
+          name: 'Cosmos__DatabaseId'
+          value: databaseName
+        }
+        {
+          name: 'Cosmos__ContainerId'
+          // The characters that Cosmos DB refuses in a container's name.
+          value: contains(cosmosContainerId, '/') || contains(cosmosContainerId, '\\') || contains(cosmosContainerId, '#') || contains(cosmosContainerId, '?')
+            ? fail('cosmosContainerId is not the name of a Cosmos DB container.')
+            : cosmosContainerId
+        }
+      ] : [], enableMonitoring ? [
         {
           // Connection string identifies the component only; ingestion is authorized by the identity below
           name: 'APPLICATIONINSIGHTS_CONNECTION_STRING'
@@ -370,7 +390,10 @@ resource webApp 'Microsoft.Web/sites@2024-04-01' = {
           name: 'APPLICATIONINSIGHTS_AUTHENTICATION_STRING'
           value: 'Authorization=AAD'
         }
-      ] : [])
+      ] : [], map(items(otherAppSettings), setting => {
+        name: setting.key
+        value: setting.value
+      }))
     }
   }
 }
@@ -396,7 +419,7 @@ resource scmBasicAuth 'Microsoft.Web/sites/basicPublishingCredentialsPolicies@20
 
 // 6. RBAC Role Assignments (Passwordless Managed Identity -> Cosmos DB; the Application Insights
 // one is in modules/alerts.bicep)
-resource cosmosRoleAssignment 'Microsoft.DocumentDB/databaseAccounts/sqlRoleAssignments@2024-05-15' = {
+resource cosmosRoleAssignment 'Microsoft.DocumentDB/databaseAccounts/sqlRoleAssignments@2024-05-15' = if (deployCosmos) {
   parent: cosmosAccount
   name: guid(cosmosAccount.id, webApp.id, cosmosDataContributorRoleId)
   properties: {
@@ -458,10 +481,10 @@ resource deployRoleAssignment 'Microsoft.Authorization/roleAssignments@2022-04-0
   }
 }
 
-output staticWebAppName string = staticWebApp.name
-output staticWebAppUrl string = 'https://${staticWebApp.properties.defaultHostname}'
+output staticWebAppName string = swaName
+output staticWebAppUrl string = 'https://${createStaticWebApp ? newStaticWebApp!.properties.defaultHostname : existingStaticWebApp.properties.defaultHostname}'
 output webAppName string = webApp.name
 output apiUrl string = 'https://${webApp.properties.defaultHostName}'
-output cosmosAccountName string = cosmosAccount.name
-output cosmosEndpoint string = cosmosAccount.properties.documentEndpoint
+output cosmosAccountName string = deployCosmos ? cosmosAccount.name : ''
+output cosmosEndpoint string = deployCosmos ? cosmosAccount!.properties.documentEndpoint : ''
 output deployClientId string = createDeployIdentity ? deployIdentity!.properties.clientId : ''

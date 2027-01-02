@@ -70,9 +70,9 @@ internal sealed class BackupTrigger(BackupRun run, BackupStatus status, TimeProv
         {
             // Everything, because nobody waits for this and an error that got out would be lost. It is tried
             // again in an hour at the soonest (BackupAttempts). The type and code only: an error's text can
-            // hold a path, or quote a document.
-            status.SetFailed();
+            // hold a path, or quote a document. Logged first: whoever sees the state then finds the reason.
             logger.LogError("The backup failed ({Cause}, {Code})", error.GetType().Name, ErrorCode.Of(error));
+            status.SetFailed();
         }
     }
 }

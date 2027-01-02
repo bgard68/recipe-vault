@@ -12,8 +12,8 @@ In scope: the API under `server/`, the frontend under `src/`, the infrastructure
 
 These endpoints answer without a sign-in, by design; any other that does is a vulnerability: `/api/health`, `/api/auth/status`, `/api/shared` (one recipe, for whoever has its link), and `/api/public/recipes` and `/api/public/photos/{hash}` (what the site's owner made public).
 
-This repository holds no credentials. The API now uses Cosmos DB, which it reaches through a managed identity with key access disabled, so it has no database password. Deployments sign in to Azure with short-lived OIDC tokens; the Static Web Apps deployment token is a secret of the `production` environment on GitHub.
+This repository holds no credentials. The API uses PostgreSQL on Neon with a database password: it is in the API's app settings in Azure, never in this repository, and belongs to a role that can read and change the rows of the app's one table, and can create, change or drop no table. Deployments sign in to Azure with short-lived OIDC tokens; the Static Web Apps deployment token is a secret of the `production` environment on GitHub.
 
-A move to PostgreSQL is prepared but not made. From then on there is a database password: it is in the API's app settings in Azure, never in this repository, and belongs to a role that can read and change the rows of the app's one table, and can create, change or drop no table.
+The app can go back to Cosmos DB, which it used until 1 January 2027. It reaches that through a managed identity with key access disabled, without a password.
 
 A secret found in the repository or its history is itself a vulnerability; please report it the same way.

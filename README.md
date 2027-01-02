@@ -1,12 +1,12 @@
 # RecipeVault
 
 A personal recipe book: React on Azure Static Web Apps, an ASP.NET Core API on App Service and
-Azure Cosmos DB, all on free tiers. The live app reaches its database **without a password or key**, and no
-password, API key, connection string or token is stored in docs, `.env`, `appsettings*.json` or
+PostgreSQL on Neon, all on free tiers. The running app stores **one secret**, its database password, in the API's
+app settings, and no password, API key, connection string or token is stored in docs, `.env`, `appsettings*.json` or
 Bicep templates.
 
-A move from Cosmos DB to **PostgreSQL** (on Neon) is built and tested, but **not live**. It brings one stored secret: the
-database password, in the API's app settings ([docs/DATABASE.md](docs/DATABASE.md#postgresql)).
+Until 1 January 2027 the live app used Azure Cosmos DB. That code, its template and its tests stay, so that the app can
+[go back](docs/setup.md#go-back-to-cosmos-db).
 
 **[Try it live](https://yellow-flower-0913ee710.4.azurestaticapps.net/?demo)**: the demo needs no account and
 keeps its recipes only in your browser.
@@ -65,7 +65,7 @@ keeps its recipes only in your browser.
 | --- | --- |
 | Web app | React 19, TypeScript 6, Vite 8, MSAL 5 (`@azure/msal-browser`) |
 | API | ASP.NET Core on .NET 11, Clean Architecture |
-| Database | Azure Cosmos DB for NoSQL (free tier), Cosmos DB .NET SDK; PostgreSQL 18 with Npgsql, built but not live |
+| Database | PostgreSQL 18 on Neon Free, with Npgsql; Azure Cosmos DB for NoSQL (free tier) is kept to go back to |
 | Sign-in | Microsoft Entra External ID |
 | Hosting | Azure Static Web Apps Free, Azure App Service F1 |
 | Infrastructure | Bicep, PowerShell setup scripts |
@@ -78,7 +78,7 @@ keeps its recipes only in your browser.
 flowchart LR
     U[Browser: React SPA] -- "sign-in pop-up" --> E[Entra External ID]
     U -- "Bearer token" --> A[ASP.NET Core API<br/>App Service F1]
-    A -- "managed identity, no keys" --> C[(Cosmos DB<br/>Recipes, /userId)]
+    A -- "password, TLS" --> C[(PostgreSQL on Neon<br/>one table)]
     S[Static Web Apps] -- "serves" --> U
 ```
 
@@ -87,20 +87,20 @@ compromised account: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Security: as few secrets as possible
 
-This is the live app, on Cosmos DB.
+This is the live app, on PostgreSQL. On Cosmos DB the API has no secret at all, because that account's keys are disabled.
 
 | Layer | Service | How secrets are avoided |
 | --- | --- | --- |
 | **User login and token rotation** | **Microsoft Entra External ID** (50,000 MAU/month free) | Handles sign-up, email passcode/password/social login, MFA, and auto-rotated RS256 signing keys. No password is stored in the app or the database. |
 | **Browser token handling** | **MSAL (`@azure/msal-browser`)** | `cacheLocation: 'sessionStorage'`: tokens stay in **that tab's `sessionStorage`**, as plain text, until sign-out or until the tab is closed, never in `localStorage` or a cookie. The CSP allows only the app's own scripts. Why, and what removes them: [ARCHITECTURE.md](docs/ARCHITECTURE.md#why-this-stack). |
 | **Frontend hosting** | **Azure Static Web Apps (Free)** | Static assets and TLS only; holds only public OAuth identifiers (no client secret). |
-| **API runtime** | **ASP.NET Core (.NET 11) on Azure App Service, Linux F1 (Free)** | A **system-assigned managed identity** (`DefaultAzureCredential`). Validates Entra RS256 tokens with the framework's JWT bearer handler, which fetches, caches and rotates the signing keys. |
-| **Database** | **Azure Cosmos DB for NoSQL (free tier)** | `disableLocalAuth: true` **disables the account keys at the platform level**. Access is only through Cosmos DB RBAC (**Built-in Data Contributor**) for the API's managed identity. One container: `Recipes` (`/userId`). |
+| **API runtime** | **ASP.NET Core (.NET 11) on Azure App Service, Linux F1 (Free)** | Validates Entra RS256 tokens with the framework's JWT bearer handler, which fetches, caches and rotates the signing keys. |
+| **Database** | **PostgreSQL on Neon (Free)** | This is the **one stored secret**: the password is in the API's app settings, never in the repository. Its role can read and change the rows of one table, and can create, change or drop none. The connection is encrypted and the server's certificate is checked. |
 | **Deploys** | **GitHub Actions** | Sign in to Azure with **OIDC**, so no Azure credential is stored. The one deploy token is a secret on the `production` environment, which only `main` can use. |
 | **Monitoring (optional, off by default)** | **Application Insights, Log Analytics, availability test, alerts** | Deployed only with `enableMonitoring=true` (`provision-azure.ps1 -EnableMonitoring`), because it is billed. Local (instrumentation-key) ingestion is disabled; the API sends telemetry with its managed identity. Off, the app stays at \$0, and App Service's free log stream (`az webapp log tail`) and metrics remain. |
 
-> **Cost:** Static Web Apps Free, Entra External ID (up to 50k MAU), Cosmos DB free tier (1,000
-> RU/s and 25 GB) and App Service F1 are **\$0/month**. Monitoring is off by default to keep it
+> **Cost:** Static Web Apps Free, Entra External ID (up to 50k MAU), Neon Free (100 compute-hours and
+> 5 GB of traffic a month, 1 GB of storage) and App Service F1 are **\$0/month**. Monitoring is off by default to keep it
 > that way, which means no Azure alerts. Instead a free uptime monitor asks for `/api/health`
 > every 5 minutes: it is the main outage alert and keeps the free API awake
 > ([how to set one up](docs/setup.md#8-set-up-the-uptime-monitor)). The GitHub check
@@ -123,7 +123,7 @@ This is the live app, on Cosmos DB.
   one for reports of shared recipes, the hashes of blocked links, the user ID of who may make recipes public, and
   the PostgreSQL connection string, which is the only one that holds a password. Their values are passed in at
   deploy time and never written to a file in the repository.
-- **The API's app settings**: no secret with Cosmos DB. With PostgreSQL, `Postgres__ConnectionString` holds the database
+- **The API's app settings**: no secret with Cosmos DB. With PostgreSQL, as on the live app, `Postgres__ConnectionString` holds the database
   password, and whoever may manage the web app can read it.
 - **Browser storage**: a signed-in user's own tokens are in that tab's `sessionStorage` until sign-out
   or until the tab is closed. They are **never** in `localStorage` or a cookie.
@@ -194,8 +194,8 @@ recipe-vault/
 
 ## Testing
 
-Eighteen suites: API unit tests, API tests over HTTP, three on a real PostgreSQL, one for the restore tool, Cosmos DB
-emulator tests, web tests, Playwright end-to-end tests, eight for the CI scripts and one for the setup scripts. The Cosmos DB
+Nineteen suites: API unit tests, API tests over HTTP, three on a real PostgreSQL, one for the restore tool, Cosmos DB
+emulator tests, web tests, Playwright end-to-end tests, eight for the CI scripts and two for the setup scripts. The Cosmos DB
 tests and two of the CI script suites are set aside for now. Architecture tests enforce the server's layers, the web app's layers, no silent
 `catch`, and no HTML-injection sinks. Counts, commands and CI gates:
 [docs/TESTING.md](docs/TESTING.md).
@@ -211,7 +211,8 @@ in `centralus` by default):
 
 It creates the Entra External ID tenant, sets up sign-in, deploys the Azure resources and
 configures the GitHub deploy workflows, without storing an Azure sign-in credential (the one
-stored secret is the Static Web Apps deployment token, which the site's deploy needs). Read
+secret it stores is the Static Web Apps deployment token, which the site's deploy needs). A new installation uses Cosmos DB,
+or [PostgreSQL](docs/NEON-SETUP.md) with `-Database Postgres`, which then also stores the database password in Azure. Read
 **[docs/setup.md](docs/setup.md)** first: prerequisites, the one-time tenant admin, what setup
 stores and where, the deploy workflows, troubleshooting, the manual steps, cost and tear-down.
 
@@ -225,27 +226,28 @@ The web deploy then smoke-checks the live site.
 | Doc | Covers |
 | --- | --- |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Parts, why this stack, layers, API, idempotency, concurrency, cancellation, security, compromised accounts |
-| [docs/DATABASE.md](docs/DATABASE.md) | Cosmos DB container, documents and fields, PostgreSQL, limits, indexing, local file store, recovery |
+| [docs/DATABASE.md](docs/DATABASE.md) | PostgreSQL and Cosmos DB: documents and fields, limits, backups, indexing, local file store, recovery |
 | [docs/TESTING.md](docs/TESTING.md) | Every suite, counts, how to run them, CI gates, what is not covered |
 | [docs/setup.md](docs/setup.md) | Azure and Entra setup, choosing the database, workflows, Cosmos DB emulator tests, cost, tear-down |
+| [docs/NEON-SETUP.md](docs/NEON-SETUP.md) | PostgreSQL on Neon step by step: account, database, backup key, app settings, changing the password, common errors |
 | [docs/RESTORE.md](docs/RESTORE.md) | Backup policy, point-in-time restore, pointing the API back, restore cost, per-user restore from an export, the app's own backups of PostgreSQL |
-| [docs/LESSONS-LEARNED.md](docs/LESSONS-LEARNED.md) | What went wrong, how it was found and fixed, and what prevents it now |
+| [docs/LESSONS-LEARNED.md](docs/LESSONS-LEARNED.md) | What went wrong, how it was found and fixed, what prevents it now, why the app left Cosmos DB, and which agents did what |
 | [SECURITY.md](SECURITY.md) | Reporting a vulnerability |
 
 ## Compromise recovery
 
 - **Revoke a user on every device:** Microsoft Entra External ID > Users > Revoke sessions (or
   Microsoft Graph `POST /users/{id}/revokeSignInSessions`). An access token already issued works
-  until it expires. Recipes stay in Cosmos DB under the user's `/userId`. Full steps:
+  until it expires. Recipes stay in the database under the user's ID. Full steps:
   [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#when-an-account-is-compromised).
 - **Signing key rotation:** automatic, through Entra's published keys; the API fetches a new key
   when it sees an unknown `kid`.
 - **No Cosmos DB keys exist** to leak or rotate, because `disableLocalAuth` is on, and there is no
   storage account.
-- **The PostgreSQL password,** once the app uses it, is the one that can leak:
+- **The PostgreSQL password** is the one that can leak:
   [what to do then](docs/ARCHITECTURE.md#when-the-database-password-leaks).
-- **Data:** on Cosmos DB, continuous backup restores to any point in the last 7 days; a delete lock protects
-  the database. Runbook: [docs/RESTORE.md](docs/RESTORE.md).
+- **Data:** the app makes an encrypted backup of its own at most once a day and keeps them for up to 30 days. On
+  Cosmos DB, continuous backup restores to any point in the last 7 days. Runbook: [docs/RESTORE.md](docs/RESTORE.md).
 
 ## Lessons learned
 

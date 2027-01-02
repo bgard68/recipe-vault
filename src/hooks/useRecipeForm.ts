@@ -21,5 +21,14 @@ export function useRecipeForm(startEditing: (recipe: Recipe | null) => void) {
     setEditingRecipe(null);
   };
 
-  return { showForm, editingRecipe, openForm, closeForm };
+  /**
+   * Closes the form after a save; or, given the recipe just saved, a new one included, goes on with it: the
+   * next save is an update of it. Without `startEditing`, as useRecipeSave has noted the saved version itself.
+   */
+  const endSave = (continueWith?: Recipe) => {
+    if (continueWith) setEditingRecipe(continueWith);
+    else closeForm();
+  };
+
+  return { showForm, editingRecipe, openForm, closeForm, endSave };
 }

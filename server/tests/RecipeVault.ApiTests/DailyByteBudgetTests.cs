@@ -205,7 +205,8 @@ public sealed class DailyByteBudgetTests
     public async Task One_user_out_of_budget_leaves_the_others_theirs()
     {
         using var tenant = new FakeEntraTenant();
-        using var api = TestApi.WithEntra(
+        using var api = TestApi.WithEntraAt(
+            new MovableClock(LateEvening),
             tenant,
             settings: [("DailyBytes:Enabled", "true"), ("DailyBytes:UserListsRefuseMegabytes", "1")]);
         AddRecipe(api, "r-1", 1_100, "user-1");
@@ -303,7 +304,8 @@ public sealed class DailyByteBudgetTests
     {
         const int Accounts = 4;
         using var tenant = new FakeEntraTenant();
-        using var api = TestApi.WithEntra(
+        using var api = TestApi.WithEntraAt(
+            new MovableClock(LateEvening),
             tenant,
             settings:
             [
@@ -370,7 +372,7 @@ public sealed class DailyByteBudgetTests
     public async Task Health_and_auth_status_answer_with_every_budget_used_up(string method, string url, bool signedIn)
     {
         using var tenant = new FakeEntraTenant();
-        using var api = TestApi.WithEntra(tenant, settings: [("DailyBytes:Enabled", "true")]);
+        using var api = TestApi.WithEntraAt(new MovableClock(LateEvening), tenant, ("DailyBytes:Enabled", "true"));
         var token = tenant.Token(new Dictionary<string, object> { ["oid"] = "user-1", ["name"] = "Test User" });
         var budget = api.Services.GetRequiredService<DailyByteBudget>();
         foreach (var kind in Enum.GetValues<DailyByteKind>())
@@ -453,7 +455,8 @@ public sealed class DailyByteBudgetTests
     public async Task Health_is_limited_only_where_the_budgets_hold(string siteName, string? enabled, string expected)
     {
         using var tenant = new FakeEntraTenant();
-        using var api = TestApi.WithEntra(tenant, settings: [("WEBSITE_SITE_NAME", siteName), ("DailyBytes:Enabled", enabled)]);
+        using var api = TestApi.WithEntraAt(
+            new MovableClock(LateEvening), tenant, ("WEBSITE_SITE_NAME", siteName), ("DailyBytes:Enabled", enabled));
 
         // Also what is left of a count when the budgets are turned off while the API runs.
         api.Services.GetRequiredService<DailyByteBudget>().TryCount(null, 110_000_000);
@@ -465,7 +468,8 @@ public sealed class DailyByteBudgetTests
     public async Task Without_a_sign_in_it_is_still_the_401_when_the_app_is_out_of_budget()
     {
         using var tenant = new FakeEntraTenant();
-        using var api = TestApi.WithEntra(
+        using var api = TestApi.WithEntraAt(
+            new MovableClock(LateEvening),
             tenant,
             settings:
             [
@@ -562,7 +566,8 @@ public sealed class DailyByteBudgetTests
     public async Task On_app_service_they_are_on_unless_turned_off(string? enabled, HttpStatusCode expected)
     {
         using var tenant = new FakeEntraTenant();
-        using var api = TestApi.WithEntra(
+        using var api = TestApi.WithEntraAt(
+            new MovableClock(LateEvening),
             tenant,
             settings:
             [

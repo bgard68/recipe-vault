@@ -44,7 +44,7 @@ public sealed class ResponseByteMeterTests : IAsyncDisposable
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Production" });
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Logging.ClearProviders();
-        builder.Services.AddSingleton(TimeProvider.System);
+        builder.Services.AddSingleton<TimeProvider>(new MovableClock(DailyByteApi.LateEvening));
         builder.Services.AddRecipeVaultDailyByteBudget();
         builder.Services.Configure<DailyByteOptions>(o => (o.Enabled, o.SharedRefuseMegabytes, o.SharedCutMegabytes) = (true, 1, 2));
         _app = builder.Build();

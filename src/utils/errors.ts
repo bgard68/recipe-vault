@@ -249,11 +249,26 @@ export const NEW_NOT_RENEWED_MAY_BE_SAVED_MESSAGE =
 const newMayBeSaved = (cause: string, first = 'Check your connection') =>
   `${cause}, so this recipe may or may not be saved. What you typed is still here. ${first}, then save it again without changes: that cannot make a second copy.`;
 
+/** In place of that promise once the recipe was changed during the save: Save then sends it with a new key. */
+const CHANGED_MAY_BE_TWICE = 'If your list then shows it twice, delete the one without your newest changes.';
+
 /**
  * The message the recipe form shows when saving fails. A 409 means "still saving" only for a
  * new recipe (a keyed POST); for an update it is an edit conflict and keeps its own message.
+ * `changedSince`: the form is no longer what that save sent.
  */
-export function formSaveErrorMessage(err: unknown, creating: boolean): string {
+export function formSaveErrorMessage(err: unknown, creating: boolean, changedSince = false): string {
+  if (!creating || !changedSince) return saveErrorMessage(err, creating);
+  if (isKeyedSaveStillRunning(err)) {
+    return `Still saving - wait a moment, then press Create Recipe again. ${CHANGED_MAY_BE_TWICE}`;
+  }
+  return saveErrorMessage(err, creating).replace(
+    / without changes: that cannot make a second copy\.$/,
+    `. ${CHANGED_MAY_BE_TWICE}`
+  );
+}
+
+function saveErrorMessage(err: unknown, creating: boolean): string {
   if (creating && isKeyedSaveStillRunning(err)) return STILL_SAVING_RETRY_MESSAGE;
   if (err instanceof SignInNotRenewedError) {
     if (!err.mayHaveApplied) return NOT_RENEWED_IN_FORM_MESSAGE;

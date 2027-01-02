@@ -4,19 +4,38 @@ name: Setup scripts
 # stand-ins: az, gh, git and Microsoft Graph are replaced, and a call the test does not know fails
 # it. Deploys nothing, signs in to nothing and needs no secret.
 #
-# Only when one of those scripts, their test or this file can change. ci.yml and codeql.yml skip
-# the scripts, so without this nothing checks them. Not a required check: it does not run on
-# other changes, and a required check that never runs would hold them up.
+# The SQL side runs on a real PostgreSQL in a container of its own, with a password made for the run.
+#
+# Only when one of these changes: a PowerShell script or its test, the image that postgres-tests.sh
+# names, main.bicep or main.bicepparam (their names are compared with the scripts), the .NET version,
+# the two SQL files, the key tool's own folder, or this file. The tool is also built from the API's
+# projects in server/src. A change there does not start this: ci.yml builds and tests the tool then.
+# ci.yml and codeql.yml skip the scripts, so without this nothing checks them. Not a required check:
+# it does not run on other changes, and a required check that never runs would hold them up.
 on:
   push:
     branches: [main]
     paths:
       - 'scripts/*.ps1'
+      - 'scripts/postgres-tests.sh'
+      - 'infra/main.bicep'
+      - 'infra/main.bicepparam'
+      - 'server/Directory.Build.props'
+      - 'server/global.json'
+      - 'server/src/RecipeVault.Infrastructure/Postgres/Sql/**'
+      - 'server/tools/RecipeVault.Restore/**'
       - '.github/workflows/setup-scripts.yml'
   pull_request:
     branches: [main]
     paths:
       - 'scripts/*.ps1'
+      - 'scripts/postgres-tests.sh'
+      - 'infra/main.bicep'
+      - 'infra/main.bicepparam'
+      - 'server/Directory.Build.props'
+      - 'server/global.json'
+      - 'server/src/RecipeVault.Infrastructure/Postgres/Sql/**'
+      - 'server/tools/RecipeVault.Restore/**'
       - '.github/workflows/setup-scripts.yml'
 
 permissions:
@@ -41,3 +60,38 @@ jobs:
       # The runner image ships PowerShell. No module is installed.
       - name: Test provision-azure.ps1 and setup-all.ps1
         run: pwsh -NoProfile -File scripts/test_provision_azure.ps1
+
+  postgres:
+    name: Test the PostgreSQL set-up
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: server/global.json
+
+      # The app's database driver is built for .NET 11, so PowerShell has to run on it too. The image's
+      # own is used when it does. Only when it is older, Microsoft's package of a version that does is
+      # installed, pinned. Nothing is skipped: without a PowerShell that fits, the job fails.
+      - name: Find a PowerShell on .NET 11 or newer
+        run: |
+          own="$(pwsh -NoProfile -Command '[Environment]::Version.Major')"
+          if [ "$own" -ge 11 ]; then
+            echo "The runner's own PowerShell is used: it runs on .NET $own. Nothing is installed."
+            echo "POWERSHELL=pwsh" >> "$GITHUB_ENV"
+          else
+            echo "The runner's own PowerShell runs on .NET $own, so Microsoft's PowerShell 7.7.1 is installed and used."
+            dotnet tool install PowerShell --version 7.7.1 --tool-path "$RUNNER_TEMP/powershell"
+            echo "POWERSHELL=$RUNNER_TEMP/powershell/pwsh" >> "$GITHUB_ENV"
+          fi
+
+      # Starts a PostgreSQL 18 of its own. Without Docker it fails.
+      - name: Test postgres-sql.ps1 on a real PostgreSQL
+        run: |
+          "$POWERSHELL" -NoProfile -File scripts/test_postgres_sql.ps1
