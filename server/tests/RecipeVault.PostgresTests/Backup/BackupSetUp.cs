@@ -95,9 +95,14 @@ internal sealed class BackupSetUp : IDisposable
 }
 
 /// <summary>A real file, and something that happens before each write to it, which is told how much is there already.</summary>
-internal sealed class WatchedFile(string path, Func<long, Task> beforeWrite) : Stream
+internal sealed class WatchedFile(string path, Func<long, CancellationToken, Task> beforeWrite) : Stream
 {
     private readonly FileStream _file = BackupFolder.CreateFile(path);
+
+    public WatchedFile(string path, Func<long, Task> beforeWrite)
+        : this(path, (length, _) => beforeWrite(length))
+    {
+    }
 
     public override bool CanRead => false;
 
@@ -115,7 +120,7 @@ internal sealed class WatchedFile(string path, Func<long, Task> beforeWrite) : S
 
     public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
     {
-        await beforeWrite(_file.Length);
+        await beforeWrite(_file.Length, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         await _file.WriteAsync(buffer, cancellationToken);
     }

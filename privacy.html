@@ -15,7 +15,7 @@
 
     <main>
       <h1>Privacy</h1>
-      <p class="effective">Effective 1 January 2027</p>
+      <p class="effective">Effective 2 January 2027</p>
 
       <p>
         RecipeVault is a free hobby project for keeping your own recipes. It has no ads, no
@@ -52,7 +52,9 @@
           <strong>Small housekeeping records.</strong> One notes when the sample recipes were added
           to your account, so they are not added again. Others stop a repeated save, import or restore from
           adding recipes twice. They hold scrambled codes (hashes) and recipe IDs, not the
-          recipe text, and expire after 24 hours. The one for a restore holds only recipe IDs.
+          recipe text, and are not used after 24 hours. They are deleted the next time the app cleans
+          up, usually within a day, but up to about four weeks later when nobody uses it. The one for a
+          restore holds only recipe IDs.
         </li>
         <li>
           <strong>Your IP address.</strong> Your browser sends it with every request. The recipe
@@ -118,11 +120,28 @@
 
       <h2>Where it is stored, and who handles it</h2>
       <p>
-        The recipe service and the database run on Microsoft Azure, in its Central US region. The
+        The recipe service runs on Microsoft Azure, in its Central US region. The
         website's own files, which hold none of your data, are also on Azure and are served from
         Microsoft locations around the world. The sign-in directory is also Microsoft's, with its
         data location set to the United States. Microsoft handles this data to provide those services. Connections to the recipe
         service are encrypted (HTTPS).
+      </p>
+      <p>
+        Until 2 January 2027, the database is also on Microsoft Azure. From that date it is run by Neon,
+        which is part of Databricks, on Amazon computers in Ohio, in the United States. It holds your
+        user ID, recipes, photos, meal plan, shopping list, sharing records, the small housekeeping
+        records, and what is under “Recently deleted”. The data is encrypted on its way to the database
+        and where it is stored.
+      </p>
+      <p>
+        Neon, Databricks and the companies that work for them handle this data to run the database. A
+        limited number of their employees can get access to it, for example for support, security,
+        development or research.
+      </p>
+      <p>
+        The old database on Azure is kept until 1 February 2027, in case the move has to be undone,
+        and is then deleted. Anything you delete after the move stays in the old database until then,
+        also with “Delete My Data”. After that, Microsoft can still restore it for about 7 days.
       </p>
       <p>
         The app can also use Microsoft's Application Insights for monitoring. That is optional, off
@@ -220,14 +239,25 @@
           sample recipes also deletes the sharing records of those samples. If that is
           interrupted, a record can stay until you repeat it or delete all your recipes. A link does
           not work once its recipe is deleted. If making a link is interrupted, a temporary record
-          of it can stay for up to about an hour, and the recipe may show as shared until you turn
-          sharing off.
+          of it stops working after about an hour and is deleted at the next cleanup, and the recipe
+          may show as shared until you turn sharing off.
         </li>
         <li>
-          <strong>Deleted data stays in backups for up to 7 days.</strong> The database is backed
-          up continuously so it can be put back to any moment in the last 7 days. If a backup has to be
-          restored to repair data, that temporary copy can last until the repair is finished.
-          For a recipe, this counts from when it leaves “Recently deleted”.
+          <strong>Deleted data usually stays in the app's backups for up to 30 days, sometimes
+          longer.</strong> From 2 January 2027, the app makes an encrypted backup at most once a day and keeps it on
+          Microsoft Azure. The newest one stays until there is a newer one. The person who runs the app
+          may also keep copies on their own computer, usually for up to about 60 days. Neon makes
+          backups of its own, and we do not know how long it keeps them.
+        </li>
+        <li>
+          <strong>For a recipe, this counts from when it is removed from the database.</strong> That is
+          at once if you delete it forever. After its 30 days under “Recently deleted” it can take up to
+          about four weeks more when nobody uses the app.
+        </li>
+        <li>
+          <strong>A backup can only put back the whole site.</strong> If that is ever needed, data you
+          deleted after the backup was made can come back. The person who runs the app then deletes it
+          again, as far as they know of it.
         </li>
         <li>
           Your sign-in account stays until it is deleted, which is a separate step (see below).
@@ -262,8 +292,8 @@
         </li>
         <li>
           <strong>What deleting everything leaves:</strong> your Microsoft sign-in account for RecipeVault; the
-          record, stored under your user ID, of when the sample recipes were added; and, for up to 7
-          days, the backups described above.
+          record, stored under your user ID, of when the sample recipes were added; the
+          backups described above; and, until 1 February 2027, the old database.
         </li>
       </ul>
 
