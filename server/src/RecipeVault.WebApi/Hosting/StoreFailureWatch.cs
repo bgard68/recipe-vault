@@ -38,18 +38,17 @@ internal sealed class StoreFailureWatch(
 
             if (await StoreAttempt.SeveralAsync(probe, schedule, clock, logger, stoppingToken) is { } error)
             {
-                result.Set(StoreCheckResult.Failed);
-
                 // Types and codes only: what the driver says can name the server and the role.
                 logger.LogError(
                     "The recipe store stopped answering ({Attempts} attempts failed, the last with {Error}); asking again every {IntervalSeconds} s until it does",
                     schedule.RetryDelays.Count + 1,
                     DatabaseError.Describe(error),
                     schedule.SlowRetrySeconds);
+                result.Set(StoreCheckResult.Failed);
 
                 await UntilAnsweredAsync(stoppingToken);
-                result.Set(StoreCheckResult.Ok);
                 logger.LogInformation("The recipe store answers again");
+                result.Set(StoreCheckResult.Ok);
             }
 
             // Requests that go on failing although the database answers must not make this ask all the time.

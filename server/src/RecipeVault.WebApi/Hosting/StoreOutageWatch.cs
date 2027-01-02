@@ -26,16 +26,16 @@ internal sealed class StoreOutageWatch(
                 && await StoreAttempt.SeveralAsync(probe, schedule, TimeProvider.System, logger, stoppingToken) is { } error)
             {
                 // Safe to log whole: the probe sends no user content the store could quote.
-                result.Set(StoreCheckResult.Failed);
                 logger.LogError(
                     error,
                     "The recipe store stopped answering ({Attempts} attempts failed); asking again every {IntervalSeconds} s until it does",
                     schedule.RetryDelays.Count + 1,
                     schedule.SlowRetryInterval.TotalSeconds);
+                result.Set(StoreCheckResult.Failed);
 
                 await UntilAnsweredAsync(stoppingToken);
-                result.Set(StoreCheckResult.Ok);
                 logger.LogInformation("The recipe store answers again");
+                result.Set(StoreCheckResult.Ok);
             }
         }
     }
