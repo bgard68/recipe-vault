@@ -13,7 +13,8 @@ guessing.
 
 Looking for something else? [Why the app left Cosmos DB, and how the move went](#from-cosmos-db-to-postgresql) ·
 [Which agents did what in the move](#who-did-what-the-move-to-postgresql),
-[after it](#who-did-what-after-the-move) and [before it](#who-did-what-tags-pasted-recipes-and-pictures) · [What caught what](#what-caught-what) ·
+[after it](#who-did-what-after-the-move) and [before it](#who-did-what-tags-pasted-recipes-and-pictures) ·
+[How the agents work, attack the app, and what they found in public recipes and Recently deleted](HOW-THE-AGENTS-WORK.md) · [What caught what](#what-caught-what) ·
 [The rules we follow now](#rules-we-follow-now)
 
 ## Top gotchas
@@ -1416,6 +1417,9 @@ reviewer did not write the code it reviewed.
 | Senior UI/UX designer | Reviewed what the user sees, in a browser | The help text of the paste box, and the size of a tag to tap |
 | Security reviewer | Sent hostile and damaged pictures through every way in | 89. No way for a picture to run code |
 | Photo builder | Limited the pixels of a picture | Corrected 89 |
+
+The next work, on public recipes, the sign-in fix and Recently deleted, is in
+[How the agents work](HOW-THE-AGENTS-WORK.md#who-did-what-public-recipes-sign-in-and-recently-deleted).
 
 ## From Cosmos DB to PostgreSQL
 

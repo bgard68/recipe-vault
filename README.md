@@ -232,6 +232,7 @@ The web deploy then smoke-checks the live site.
 | [docs/NEON-SETUP.md](docs/NEON-SETUP.md) | PostgreSQL on Neon step by step: account, database, backup key, app settings, changing the password, common errors |
 | [docs/RESTORE.md](docs/RESTORE.md) | Backup policy, point-in-time restore, pointing the API back, restore cost, per-user restore from an export, the app's own backups of PostgreSQL |
 | [docs/LESSONS-LEARNED.md](docs/LESSONS-LEARNED.md) | What went wrong, how it was found and fixed, what prevents it now, why the app left Cosmos DB, and which agents did what |
+| [docs/HOW-THE-AGENTS-WORK.md](docs/HOW-THE-AGENTS-WORK.md) | The agents that build and check the app: their roles, process and commands, how they attack it, and what they found |
 | [SECURITY.md](SECURITY.md) | Reporting a vulnerability |
 
 ## Compromise recovery
