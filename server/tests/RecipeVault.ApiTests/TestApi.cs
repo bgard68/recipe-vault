@@ -214,6 +214,21 @@ internal sealed class TestApi : IDisposable
             tenant,
             null);
 
+    /// <summary>As <see cref="WithEntra"/> in Production, with a clock of its own. Sign-in tokens keep the real time.</summary>
+    public static TestApi WithEntraAt(TimeProvider clock, FakeEntraTenant tenant, params (string Key, string? Value)[] settings) =>
+        new(
+            Environments.Production,
+            new[] { ("Entra:Authority", (string?)FakeEntraTenant.Authority), ("Entra:ClientId", FakeEntraTenant.ClientId) }
+                .Concat(settings)
+                .ToDictionary(s => s.Item1, s => s.Item2),
+            null,
+            tenant,
+            services =>
+            {
+                services.RemoveAll<TimeProvider>();
+                services.AddSingleton(clock);
+            });
+
     public static TestApi HostSettings(string environment, params (string Key, string Value)[] hostSettings) =>
         new(environment, new Dictionary<string, string?>(), hostSettings.ToDictionary(s => s.Key, s => s.Value), null, null);
 

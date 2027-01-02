@@ -39,6 +39,10 @@
     Region for a new resource group. Default: centralus. Must offer Static Web Apps, and
     the subscription needs free (F1) App Service quota there.
 
+.PARAMETER Database
+    Cosmos (the default) or Postgres: the database of a new API. Passed to provision-azure.ps1, which
+    with Postgres asks for the line from Neon's Connect window and for a passphrase.
+
 .PARAMETER EnableMonitoring
     Also deploy Application Insights, a /api/health availability test and outage alerts.
     Off by default to keep the app at $0: they are billed (see docs/setup.md, Cost).
@@ -84,6 +88,9 @@ param(
 
     [ValidateNotNullOrEmpty()]
     [string]$Location = 'centralus',
+
+    [ValidateSet('Cosmos', 'Postgres')]
+    [string]$Database,
 
     [switch]$EnableMonitoring,
 
@@ -137,11 +144,13 @@ if ($whatIf) {
 
 # --------------------------------------------------------------- 3. Azure
 Write-Step '[3/4] Azure resources and GitHub configuration'
-# Only when given: left out means "keep the live address", and '' means "remove it".
-$sharing = @{}
-if ($PSBoundParameters.ContainsKey('SharingReportEmail')) { $sharing.SharingReportEmail = $SharingReportEmail }
+# Only when given: left out means "keep what the live API has", and '' removes the address.
+$given = @{}
+foreach ($name in 'SharingReportEmail', 'Database') {
+    if ($PSBoundParameters.ContainsKey($name)) { $given[$name] = $PSBoundParameters[$name] }
+}
 $provisioned = & (Join-Path $PSScriptRoot 'provision-azure.ps1') -ResourceGroup $ResourceGroup `
-    -Location $Location -EnableMonitoring:$EnableMonitoring -AlertEmail $AlertEmail @sharing `
+    -Location $Location -EnableMonitoring:$EnableMonitoring -AlertEmail $AlertEmail @given `
     -SetPublishingOwner:$SetPublishingOwner -UseDeviceCode:$UseDeviceCode |
     Where-Object { $_ -and $_.PSObject.Properties['StaticWebAppUrl'] } | Select-Object -Last 1
 if (-not $provisioned) { throw 'provision-azure.ps1 returned no Static Web App address.' }

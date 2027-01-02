@@ -2,13 +2,19 @@
 
 [Back to the main README](../README.md)
 
-What went wrong while building RecipeVault (December 2026), how each problem was found, what
+What went wrong while building RecipeVault (December 2026 and January 2027), how each problem was found, what
 caused it, how it was fixed, and what stops it coming back. Every entry names the commit that
-fixed it and the code, test or gate that now guards it, so each claim can be checked. Where an entry
+fixed it and the code, test or gate that now guards it, so each claim can be checked. Entries 109 to 111 were
+fixed in the commit that added them here. Where an entry
 says "the 22 December sweep", that is the commit that added entries 35 to 51 to this page.
 
 Where the history does not record how a problem was found, the entry says so rather than
 guessing.
+
+Looking for something else? [Why the app left Cosmos DB, and how the move went](#from-cosmos-db-to-postgresql) ·
+[Which agents did what in the move](#who-did-what-the-move-to-postgresql),
+[after it](#who-did-what-after-the-move) and [before it](#who-did-what-tags-pasted-recipes-and-pictures) · [What caught what](#what-caught-what) ·
+[The rules we follow now](#rules-we-follow-now)
 
 ## Top gotchas
 
@@ -39,6 +45,14 @@ guessing.
 | Random browser tests timed out while the app was fine | [74](#74-the-app-waited-for-googles-fonts) |
 | Importing a backup doubled the recipes | [58](#58-importing-a-backup-made-copies-without-asking) |
 | A database fault left the user waiting instead of "try again" | [60](#60-a-database-fault-took-longer-than-the-app-waits) |
+| A 500 instead of a 401 for a sign-in token that cannot be read | [92](#92-an-unreadable-sign-in-token-was-logged-as-a-server-fault) |
+| A free database that should sleep stays awake | [96](#96-the-health-check-would-have-kept-the-database-awake) |
+| The database's monthly traffic runs out faster than the use explains | [97](#97-a-refused-change-read-the-whole-recipe) |
+| "Exception while writing to stream" after something was stopped | [102](#102-a-restore-that-was-stopped-said-the-connection-was-lost) |
+| Every request is slow while one waits for a silent database | [103](#103-a-silent-database-held-up-every-other-request) |
+| "address already in use" in API tests that asked for a free port | [104](#104-two-api-tests-tripped-over-their-own-set-up) |
+| Text typed while a recipe was saving was gone | [111](#111-what-was-typed-while-a-recipe-was-saving-was-lost) |
+| Tests pass on Windows or in the afternoon, and fail on Linux or at night | [106](#106-the-backup-tests-failed-before-1100-utc), [109](#109-five-tests-of-the-daily-limits-can-fail-over-midnight-utc) |
 
 ## Security
 
@@ -1107,6 +1121,265 @@ Entries 85 to 91 were fixed in the commit that added them to this page.
 - **Fix:** the preview was stopped. The lock was not bypassed.
 - **Prevention:** stop your own `npm run dev` before `npm run test:e2e`.
 
+## Sign-in, set-up and Recently deleted
+
+Entries 92 to 109 cover the work from public recipes to the move to PostgreSQL on 1 January 2027. Each says whether
+the fault was in the app, in a tool or only in the tests.
+
+### 92. An unreadable sign-in token was logged as a server fault
+
+- **Symptom:** none reported. A request with a sign-in token that is not readable text got a 500 and an error in the
+  log, on every endpoint, also `/api/health`. It should be a plain 401, or no matter at all where no sign-in is needed.
+- **Found by:** a red team review. It also found that the first version of the fix missed tokens of five parts.
+- **Root cause:** a fault of the app, and it was live. The sign-in library reports such a token with a general
+  `ArgumentException` or `FormatException`, and the app took both for a fault of its own.
+- **Fix:** after such a failure the app reads the token once more, to tell a bad token from a real fault
+  (`AuthenticationSetup.cs`, `b15d2cd`). Refusing one took 2.2 to 2.5 ms of processor time before and 1.0 to 1.1 ms
+  after, on a busy development computer. The free plan has 60 processor minutes a day.
+- **Prevention:** `UnreadableTokenTests`. An outage of the sign-in service is still a logged 500, and a test holds that.
+
+### 93. Some browsers got IDs from `Math.random`
+
+- **Symptom:** none reported.
+- **Found by:** CodeQL (`js/insecure-randomness`), on `main` after a release.
+- **Root cause:** a fault of the app, and it was live. Where the browser has no `crypto.randomUUID`, `makeId` fell
+  back to `Math.random`, which can be guessed and can repeat.
+- **Fix:** the fallback uses `crypto.getRandomValues` (`src/utils/format.ts`, `b0ca742`). The alert closed as fixed,
+  not dismissed.
+- **Prevention:** a test in `format.test.mjs` takes `randomUUID` away. "CodeQL passed" means no open alert, not a
+  green run.
+
+### 94. The set-up script could open a blocked link again
+
+- **Symptom:** none reported. A shared link that was blocked while the script waited for an answer would have worked
+  again after the deployment.
+- **Found by:** independent QA, by changing the live settings during each question.
+- **Root cause:** a fault of the script, not of the app. A deployment sets every setting, so the script sends the live
+  ones again. It had read them before its questions, and they could be old by the time it deployed.
+- **Fix:** the settings are read again right before the deployment (`provision-azure.ps1`, `live-settings.ps1`,
+  `43d926c`). The same review found that checks that ignore case took the Kelvin sign for a `k`; they no longer do.
+- **Prevention:** `test_provision_azure.ps1` changes the live settings at each question, and has the Kelvin sign.
+
+### 95. Delete My Data left links open while it erased
+
+- **Symptom:** none reported; found before release. Erasing the recipes kept for Undo can take most of a minute. Until
+  it was done, shared links and public copies still worked.
+- **Found by:** a senior database engineer's review.
+- **Root cause:** a fault of the app. The slow step came before the one that ends what others can see.
+- **Fix:** links and public copies end first (`43d926c`). The erasing is also paced, because emptying 100 kept recipes
+  cost 6,355 request units on the Cosmos DB emulator and would have left nothing for other users
+  (`CosmosErasePace.cs`).
+- **Prevention:** `DeletedRecipeServiceTests` lets the erasing fail, and checks that nothing is public or shared by
+  then. `CosmosErasePaceTests` covers the pace.
+
+## PostgreSQL, before it went live
+
+### 96. The health check would have kept the database awake
+
+- **Symptom:** none; found before any code was written.
+- **Found by:** the plan for the move, which went through the limits of Neon's free plan one by one.
+- **Root cause:** the app asked its database every five minutes whether it was there. That costs nothing on Cosmos DB,
+  but Neon sleeps only after five quiet minutes. Awake all month is about 180 compute-hours, and the plan has 100.
+- **Fix:** on PostgreSQL nothing is asked on a timer while all is well. A request that fails because of the database
+  starts the checks, which get rarer until it answers (`StoreFailureWatch.cs`, `8b19cc0`).
+- **Prevention:** `StoreFailureWatchTests`, and `IdleAndStartTests`, which asks the health check all the while and
+  counts what reaches the database.
+
+### 97. A refused change read the whole recipe
+
+- **Symptom:** none reported; found before release. Ten deletes with an outdated version read 3,007,580 bytes from the
+  database for one recipe of about 300 kB.
+- **Found by:** the security engineer's second review of the daily limits.
+- **Root cause:** a fault of the app. It loaded the recipe to compare its version. Neon's free plan allows 5 GB of
+  traffic a month, and deletes are never refused for a daily limit, so their cost had no end.
+- **Fix:** only the version is read first (`DocumentSql.LockAt`, `IRecipeRepository.GetVersionAsync`, `8b19cc0`). The
+  same ten deletes read 1,310 bytes, and a refused save 346 instead of 300,793. Removing a photo that is not there
+  answered with the whole recipe, also without a limit; it now counts as a save.
+- **Prevention:** `BytesReadTests`, `RecipeVersionReadTests` and `DeleteUsageTests` count the bytes.
+  `NeverRefusedRoutesTests` keeps the list of every route that deletes.
+
+### 98. Answers that nobody read kept others waiting
+
+- **Symptom:** none reported; found before release. While some answers were not being read, other requests of the same
+  user, or other visitors of shared links, got a 429.
+- **Found by:** the security engineer's third review of the daily limits.
+- **Root cause:** a fault of the app's new daily limits. A request kept its turn until its answer was sent, though it
+  had long finished with the database.
+- **Fix:** the turn is given back once nothing more is read from the database (`CallerTurns.cs`, `8b19cc0`).
+- **Prevention:** `StalledDownloadTests`; both tests failed without the fix.
+
+### 99. A wrong PostgreSQL setting would have blocked the way back
+
+- **Symptom:** none; found before release. With a wrong value in a setting for the limits or backups, the app failed
+  also when it ran on Cosmos DB. Going back would have failed at the moment it was needed.
+- **Found by:** the senior engineer's review of the whole change.
+- **Root cause:** a fault of the app. Settings that only PostgreSQL uses were checked whatever the database.
+- **Fix:** they count only with PostgreSQL (`8b19cc0`).
+- **Prevention:** `DatabaseTrafficTests.The_way_back_to_Cosmos_is_open_with_a_bad_setting`, and
+  `BackupHeaderTests.A_setting_that_is_no_number_does_not_stop_it`.
+
+### 100. One call to a silent database took 26 seconds
+
+- **Symptom:** none reported; found before release. The limit for one call is 20 seconds, so that the API gives up
+  before the web app does.
+- **Found by:** measuring against a network that falls silent.
+- **Root cause:** a fault of the app. The driver's time limit starts anew with each command, and one call can send
+  several.
+- **Fix:** the whole call has a limit of its own (`PostgresCallLimit.cs`, `8b19cc0`).
+- **Prevention:** `SilentNetworkTests`. See [107](#107-one-answer-came-after-2004-seconds) for what was left.
+
+### 101. Two guards did not guard
+
+- **Symptom:** none; the code was right, but the tests would not have noticed if it were not. With the user filter
+  taken out of the delete of many documents, all 369 PostgreSQL storage tests of that time still passed. And the test
+  that reads the Cosmos DB queries in the code did not see a query with a value put into its text.
+- **Found by:** a senior review, by taking the filter out, and a database engineer, by reading the code.
+- **Root cause:** faults of the tests. No test had a second user's documents beside that delete, and the search for
+  queries compared the wrong part of such a text.
+- **Fix:** `DeleteManyTests` and a case in `IsolationTests` (`8b19cc0`). The search looks at the contents (`43d926c`).
+- **Prevention:** 18 guards in the PostgreSQL store were taken out one by one, and a test failed each time.
+  `CosmosIndexingPolicyTests.The_search_finds_an_interpolated_query` tests the search itself.
+
+## The first run on Linux
+
+The PostgreSQL tests had always passed on Windows. Their first run on GitHub, on Linux, failed 2 of 1,049 tests. One
+had found a fault in a tool, the other was a fault of the test, and looking into that one found a fault in the app.
+
+### 102. A restore that was stopped said the connection was lost
+
+- **Symptom:** stopping a restore while it was sending gave "Exception while writing to stream". Nothing was restored,
+  as intended, but the message named the wrong reason.
+- **Found by:** the first CI run on Linux (`BackupRestoreFaultTests`).
+- **Root cause:** a fault of the restore code. The driver wraps a stop that comes while it writes in an error of its
+  own.
+- **Fix:** if a stop was asked for, it is reported as a stop, with the driver's error inside (`BackupRestore.cs`,
+  `b0ca742`). About 38,000 stopped calls of the app's own stores were tried too, and none was wrapped.
+- **Prevention:** the test that failed, `One_that_is_stopped_while_it_sends_says_so_and_leaves_nothing`, unchanged. It
+  is a weak guard: a review took the fix out, and the test still passed every time.
+
+### 103. A silent database held up every other request
+
+- **Symptom:** none reported; found before the move. On one processor, one stuck command held up other work for 0.81
+  to 0.93 seconds.
+- **Found by:** looking into the other failure of that run ([104](#104-two-api-tests-tripped-over-their-own-set-up)).
+- **Root cause:** a fault of the app. When a command gives up, the driver cancels it over a second connection, and a
+  thread waits for that, for up to ten seconds. A small server starts with few threads.
+- **Fix:** with PostgreSQL the app lets .NET start at least 32 threads at once when they are needed. None is kept
+  waiting (`PostgresThreads.cs`, `b0ca742`). The same measurement then gave 0.00 seconds.
+- **Prevention:** `PostgresThreadsTests` and `ThreadTests` hold the setting. There is no test of the stall itself: the
+  one that was tried passed 4 of 4 times without the fix, so it proved nothing.
+
+### 104. Two API tests tripped over their own set-up
+
+- **Symptom:** a test that takes every connection got 503 where it expected 201, on GitHub. Another failed once on
+  Linux on the developer's computer with "address already in use".
+- **Found by:** the first CI run on Linux, and a local run on Linux.
+- **Root cause:** faults of the tests only. The first had about a second to spare, and its stand-in for the network
+  shared its threads with the app. The second asked for any free port, but `UseKestrel(0)` takes port 5000, which
+  another test was most likely using.
+- **Fix:** the first holds the database itself back and has more time; its assertions are the same. The others ask the
+  system for a free port (`FreePort.cs`). Both in `b0ca742`.
+- **Prevention:** the first passed 12 of 12 times on two processors.
+
+## The soaks before the move
+
+All PostgreSQL tests (stores, whole API, copy tool and restore tool) ran on 20 machines at once on GitHub before the
+move. Three soaks failed, each for another reason, and the fourth passed 20 of 20. No assertion was loosened.
+
+### 105. A stopped backup sometimes finished first
+
+- **Symptom:** 1 of 20 runs failed, in `BackupTriggerTests.One_that_was_stopped_with_the_app_is_no_failed_try`.
+- **Found by:** the first soak.
+- **Root cause:** a fault of the tests only. Two tests let the backup go on before the stop had reached it, so now and
+  then it was done before it could be stopped.
+- **Fix:** the held write waits for the stop itself (`BackupSetUp.cs`, `a046600`).
+- **Prevention:** a test waits for the event it needs, not for the moment before it.
+
+### 106. The backup tests failed before 11:00 UTC
+
+- **Symptom:** 20 of 20 runs failed, in `BackupRunTests.Two_at_once_make_one`, and after it a test that found no free
+  connection, most likely because the first had left one in use.
+- **Found by:** the second soak, which ran at 01:00 UTC. All runs before it had been later in the day.
+- **Root cause:** a fault of the tests only. Their clock stood at noon of the current day, but the system dates a file
+  by the real clock. Before 11:00 UTC a file still being written looked over an hour old, and was cleared away as left
+  behind. Windows refuses to delete a file in use, so only Linux showed it. The app uses one clock for both.
+- **Fix:** the tests have a fixed day, long past, so a new file never looks old (`BackupSetUp.cs`, `d09abdb`).
+- **Prevention:** checked on Linux at the hour that failed: the old tests fail there and the new ones pass.
+
+### 107. One answer came after 20.04 seconds
+
+- **Symptom:** 1 of the same 20 runs also failed in `SilentNetworkTests`: the answer came after 20.04 seconds, and the
+  limit is 20.
+- **Found by:** the second soak.
+- **Root cause:** not known. The waits that the app and the driver set add up to 19 seconds. Why an answer can come up
+  to a second later was not found.
+- **Fix:** more room, not a cure. A command gives up after 8 seconds instead of 9 (`d09abdb`), and the whole call is
+  answered after 18 instead of 19 (`622b8f7`). The limit in the test is still 20.
+- **Prevention:** `SettingsTests` holds the two seconds of room for the driver's waits. No test holds the 18 seconds.
+- **Still open:** the cause. In the third soak, 2 of 20 runs still took about 0.6 seconds longer than the others.
+
+### 108. The health check showed a failure before the log did
+
+- **Symptom:** 1 of 20 runs failed, in
+  `LogTests.A_database_that_is_missing_at_start_up_is_logged_without_its_address_or_its_words`. The health check said
+  that the database had failed, and the log had no reason yet.
+- **Found by:** the third soak.
+- **Root cause:** a small fault of the app, and it was live. It set the state first and wrote the log entry after it.
+- **Fix:** it writes the log entry first, in all three places (`StartupStoreCheck.cs`, `StoreFailureWatch.cs`,
+  `StoreOutageWatch.cs`, `622b8f7`).
+- **Prevention:** the test that failed, unchanged, and a comment where the state is set. The fourth soak passed 20 of
+  20.
+
+### 109. Five tests of the daily limits can fail over midnight UTC
+
+- **Symptom:** none yet. A run that is going on at 00:00 UTC could fail in five tests of the daily limits.
+- **Found by:** the senior engineer, reading the tests for more faults like 105 to 108.
+- **Root cause:** a fault of the tests only. The app counts anew each day, as it should, and these tests used the real
+  clock. If midnight fell between two requests, the count they expected was gone. With a clock that passes midnight on
+  purpose, all five failed, and so did three tests of the daily byte budgets that were not on the list.
+- **Fix:** these tests have a clock of their own that starts at a fixed time on a fixed day (`DaytimeClock.cs`, and
+  `TestApi.WithEntraAt`). What they check is the same. The app itself is unchanged.
+- **Prevention:** every PostgreSQL test of the whole API that starts the app in process gets this clock. Not tried: a
+  run over a real midnight.
+
+## After the move
+
+### 110. The set-up script could have brought the old database back
+
+- **Symptom:** none. It did not happen. If the API's web app had been deleted and put up again with the script, the app
+  would have come back on Cosmos DB, with the recipes as they were before the move. And each run on the live app would
+  have removed app settings that the template does not know, such as a changed daily limit, without saying so.
+- **Found by:** the DevOps and provisioning agents, reading the scripts.
+  Reviews of the new scripts then found five more faults before anyone used those; the worst, shown by a run against a
+  local PostgreSQL, was that the app's password was changed before its role's rights were checked, so that a stop there
+  would have lost the only password that worked.
+- **Root cause:** two faults of the scripts, not of the app. With no web app to ask, the script took Cosmos DB for
+  granted, although the old account was still there with old data. And a deployment replaces the whole list of app
+  settings, while the script sent back only those it had been taught. `setup.md` named a few that would go; the script
+  named none.
+- **Fix:** when a Cosmos DB account is there and no API says which database it uses, the script stops and asks for
+  `-Database`. It never moves a live API to the other database. It reads every app setting, sends back those that the
+  template does not know, and names what it keeps and removes (`provision-azure.ps1`, `live-settings.ps1`, `main.bicep`).
+- **Prevention:** `test_provision_azure.ps1` has a case for each, and compares the script's list of settings with the
+  template's. Not tried: the new scripts against real Azure.
+
+### 111. What was typed while a recipe was saving was lost
+
+- **Symptom:** none reported. After Save, the recipe form stays open until the answer comes. With a bad connection that
+  can take about a minute and a half, because the app tries three times for 30 seconds each, and longer with a new
+  picture. What was typed, tagged or removed in that time was gone when the save succeeded and the form closed.
+- **Found by:** noted as a follow-up of the release before the move. How it was first seen is not recorded.
+- **Root cause:** a fault of the app, and it was live. The form closed after every successful save, without comparing
+  what it held with what had been sent.
+- **Fix:** the form compares the two. With something newer in it, it stays open and says so above the buttons ("Your recipe
+  is saved, but your newest changes aren't. Press Save Changes."). The next save changes the recipe that was just saved
+  (`useUnsavedChanges.ts`, `useRecipeSave.ts`). Updating the demo waits
+  until the newer changes are saved too.
+- **Prevention:** `typedWhileSaving.test.mjs` and `typedWhileSaving.spec.ts`. 15 of the first 16 unit tests and all 3
+  browser tests failed without the fix; the 16th checks that the form still closes when nothing is newer.
+- **Still open:** when a new recipe is changed during a save whose answer never comes, saving again can make a second
+  copy. The message says so. A picture pasted during a save is ignored.
+
 ## Who did what: tags, pasted recipes and pictures
 
 The change of entries 85 to 91 was made by Claude agents, each with one job, and directed by the owner. A
@@ -1125,24 +1398,195 @@ reviewer did not write the code it reviewed.
 | Security reviewer | Sent hostile and damaged pictures through every way in | 89. No way for a picture to run code |
 | Photo builder | Limited the pixels of a picture | Corrected 89 |
 
+## From Cosmos DB to PostgreSQL
+
+The live app has run on PostgreSQL, hosted by Neon, since 20:18 on 1 January 2027. Times in this section are
+local time (UTC-6). In UTC it was already 2 January, the date on the privacy page. The single faults found on the way are in the entries from 92 on.
+
+### Why
+
+- **The emulator kept failing, not the live database.** The tests ran against Microsoft's Linux emulator of Cosmos DB.
+  It crashed, cut connections and timed out on large requests (entries 15 to 19 and 66). No fault of the live
+  database was behind the move.
+- **What it cost:** tests in batches on fresh emulators, a retry rule with tests of its own, a check that reports but
+  cannot block, and a workflow that runs everything 20 times. In the first such round only 8 of 20 runs passed.
+  In the last full run before the decision, 280 of 281 tests passed; the one that failed had failed in about half
+  of that day's runs.
+- **What we wanted:** tests on the real database engine. PostgreSQL's official Docker image is the engine itself, in the
+  same major version as live (18).
+
+### What else was compared
+
+Prices and limits as read on the vendors' pages on 1 January 2027.
+
+| Option | Why not |
+| --- | --- |
+| Azure SQL Database, free offer | No password needed, but about 41 hours awake a month. The app's use was estimated at 25 to 106 |
+| PostgreSQL or MySQL on Azure | Free for 12 months and for new customers only, then about $14 a month plus storage |
+| SQLite on the API's own disk | That disk is network storage, where SQLite's authors warn of damaged files, and the free hosting plan has no backup |
+| Supabase, free | Pauses after a week without use, and has no backups |
+| MongoDB Atlas or Azure DocumentDB, free | A password too; Atlas pauses after 30 days without use, and DocumentDB has no backup |
+| Cosmos DB, with Microsoft's new emulator in the tests | The least work, and the fallback. Still an emulator, with an open report of lost requests |
+
+### What was chosen, and its limits
+
+Neon's Free plan: $0, no card, and it stops at a limit instead of billing. In return:
+
+- **Monthly limits:** 100 compute-hours, 5 GB of traffic, 1 GB of storage. At the compute or traffic limit the database stops
+  until the next month. So the app has [daily limits of its own](DATABASE.md#limits-for-neons-free-plan), and nothing
+  asks a healthy database on a timer, because each question keeps it awake.
+- **A stored password,** where Cosmos DB needed none. The app's role can only read, add, change and delete rows of one table.
+- **6 hours of history** instead of 7 days. So the app makes [encrypted backups of its own](DATABASE.md#backups).
+- **Another company,** outside Azure. The privacy page and the terms had to say so before any data went there.
+
+### How the move was made safe
+
+1. **Both databases in one app.** PostgreSQL was added beside Cosmos DB, behind the same interfaces and the same contract tests.
+   One setting chooses, and the API stops instead of falling back to the other database.
+2. **A trial on Neon with made-up recipes:** every store, a backup and its restore, falling asleep and waking up, a wrong
+   password, cut connections. It passed and removed what it had made. The first request after a sleep took about 1.6 seconds.
+3. **A trial copy of the real data,** into a throwaway PostgreSQL in memory: 75 of 75 documents the same. Nothing
+   real went to Neon at that point.
+4. **The move itself:** publish the new privacy page, stop the site, copy, compare every document, switch only after
+   "No differences."
+5. **A way back at every step,** written down before the start. Two reviewers, for security and for engineering, had
+   accepted the runbook.
+
+### The evening
+
+| Time | What happened |
+| --- | --- |
+| 17:53 to 19:55 | Four rounds of the 20-run check, with fixes, reviews and approvals in between |
+| 18:58 | Trial copy: 75 documents, no differences |
+| 19:56 | The owner gave the word for the move |
+| 20:01 | Pull request 23 merged, with every check green and no open CodeQL alert |
+| 20:10 | API and web app live, still on Cosmos DB. The site was stopped |
+| 20:15 | Confirmed twice that it no longer answered |
+| 20:16 | 75 documents copied and 75 compared: all the same |
+| 20:18 | Live on PostgreSQL, healthy, with its first backup made |
+
+The site was down for about 8 minutes. The plan had said 15 to 20.
+
+### The 20-run rule
+
+The plan said that the PostgreSQL tests had to pass 20 times out of 20 on GitHub before any real data moved. **The agents
+set that rule, not the owner.** It was copied from the check that had been made for the emulator.
+
+| Round | Actions run | Passed | What failed |
+| --- | --- | --- | --- |
+| 1 | 53219192670 | 19 of 20 | A backup test that let the backup finish before its stop arrived |
+| 2 | 53226017702 | 0 of 20 | Backup tests whose clock said noon today. On Linux, before 11:00 UTC, a backup still being written then looked old and was removed. One run also took 20.04 seconds where the limit is 20 |
+| 3 | 53228857964 | 19 of 20 | The health check showed a failure just before its reason was in the log |
+| 4 | 53231650391 | 20 of 20 | Nothing |
+
+- **What it found:** mostly faults in the tests. In the app it found two small things: the order of a log entry, and too little
+  room before a time limit. Nothing it found would have lost a recipe.
+- **What it cost:** the evening. Each fix meant new reviews, another approval by the owner and a new round.
+- **What was wrong:** the owner was not told at the start that the agents had set the rule, what it could cost, and that they could
+  waive it. They had to ask.
+
+### What stays of Cosmos DB
+
+- **The old database** is kept until 1 February 2027, the day the privacy page names. Deleting it needs the owner's own yes.
+- **The code, the template and the tests** stay. CI still builds the Cosmos DB tests but does not run them; the repository variable
+  `RUN_COSMOS_TESTS` brings them back.
+- **Going back** is described in [setup](setup.md#go-back-to-cosmos-db). Recipes saved since the move have to be copied back
+  first, into a new, empty container: the copy tool refuses one that holds data. The tool was tested in both directions with
+  made-up data. Going back was never rehearsed on the live app.
+
+### What we would do differently
+
+- **Say whose rule it is.** A gate that the agents add is presented as theirs, with its cost and the choice to waive it.
+- **Run a repeated check early,** while the code is being written, not on the evening of the move.
+- **Keep the date out of tests from the start.** A test clock starts on a fixed day. Tests of the daily limits could
+  still fail across midnight UTC until after the move; that is fixed now ([109](#109-five-tests-of-the-daily-limits-can-fail-over-midnight-utc)).
+- **Run everything on Linux early and often.** The first run of the pull request on GitHub failed two tests, and round 2
+  failed on a fault that Windows does not show.
+- **Look for the whole kind.** Only after round 3 did three agents search all tests for the same kinds of fault. That
+  search belonged after round 1.
+
+## Who did what: the move to PostgreSQL
+
+Claude agents did the work, each with one job, and the owner directed it. Nobody gave the final approval for code they had
+written. Several agents had the same role at different times; they share a row here.
+
+| Agent | Did | How | Found or corrected |
+| --- | --- | --- | --- |
+| Researchers | Compared the databases and read Neon's terms | Read the vendors' own pages | The limits and prices above. One data-processing document could not be read, and they said so |
+| Database engineer | Challenged the plan; built the base and the first stores; prepared and practised the Neon trial; searched the store tests | Races with two real connections; broke the code on purpose to see the tests fail | In the plan, expired rows would have blocked new ones; in the code, a thread stall on a silent network; a refused save read the whole recipe. **Wrong guess:** it gave missing threads as the probable cause of the late answers, and said it was not proven. 8 further tries, 4 with and 4 without them, showed no difference. The cause is still not known |
+| Store and settings builders | Wrote the stores for sharing, public and deleted recipes, and the setting that chooses the database | The existing contract tests, unchanged, on real PostgreSQL | A lookup of a link without an owner failed instead of finding nothing |
+| Copy tool builder | Built the tool that copies and compares, both ways | 91 tests against real PostgreSQL and an imitated Cosmos DB | Going back needs a new, empty container, which the plan had missed |
+| Backup engineer | Built the backups and the restore tool | Made-up data, deliberate faults, simulated days | Fixed what the security engineer had found in the backups. One failing test was its own wrong arithmetic |
+| Whole-app tester | Tested the API on PostgreSQL | Real requests, a proxy that cuts or silences the network, a full disk, an idle app | Database errors were logged whole; a question every 5 minutes would have kept Neon awake |
+| Performance | Kept the app inside the free plan; checked the Neon project | Counted the bytes read; left an app idle for 330 seconds | 0 statements while idle. Neon could grow to 8 times the smallest size, which would use up the compute-hours faster; now fixed at the smallest. **Its first limits had gaps,** which the security engineer found. Its visit to the console probably woke the databases |
+| DevOps | Wrote the CI job, the 20-run workflow, the backup alert, the guides and the move runbook | Linux containers; followed the restore guide word for word; 23 cases with stand-ins for Azure | Deleting one user by the old guide left 6 records behind. **Its first runbook** could have lost a recipe on the way back; the reviews corrected it |
+| Senior engineer | Reviewed the stores, each release, the set-up script and the runbook | Read the code, broke it in 16 ways, measured 60 test runs | A delete across all users would have passed every test (the code was right, the test was missing); a bad setting could have blocked the way back. **Missed:** it approved the release whose tests then failed 20 of 20 |
+| Security engineer | Reviewed the plan, the limits, the backups, the set-up script and the runbook | Attacked copies on its own computer with made-up data | One account could shut out everybody; a cut-off backup counted as good and pushed out real ones; a new deployment could have gone back to the old database without a word. Corrected before the move; what is left of the first is a [known risk](DATABASE.md#limits-for-neons-free-plan) |
+| Rules reviewer | Checked each change against the owner's standing rules | Read the exact staged change and the logs | Claims that went further than their proof: in commit messages, in comments, and the thread explanation. No weakened test. **Missed:** the clock fault of round 2 |
+| DevSecOps commit gate | Decided on each of the five commits | Scanned for secrets, ran tests of its own, approved one exact tree | Accepted all five. It noted that a stopped restore can hang now and then; the cause was not found |
+| UI/UX designer | Reviewed the wording and look of the privacy page and the terms | Read the text, looked at 16 pictures in phone and desktop width | The draft contradicted itself about where the data is, and about 30 days |
+| Coordinator | Split the work, joined the parts, corrected the last test faults, made the move, kept the record | Ran the joined tests, then the runbook step by step | The log order and the last time limit. **At fault:** told the owner too late that the agents, not the owner, had set the 20-run rule |
+
+**The owner** asked for the move, agreed to Neon and chose the project there. They decided that the Cosmos DB tests are set aside and not
+deleted, and that the way back stays. They approved the text of the privacy page, entered the secrets themselves, started the
+security check of each commit, and gave the word for the trial copy and the move. They also asked the two
+questions that mattered most: why tests depend on the time, and why there have to be 20 runs.
+
+What to take from it:
+
+- **Attack the limits, not only the features.** The security engineer needed three rounds on the daily limits, and each
+  round found something.
+- **An approval is not a proof.** The senior engineer and the commit gate approved the release that failed 20 of 20 in
+  round 2, and the rules reviewer objected only to its wording. The tests had passed on Windows, where that fault does not show.
+- **A cause that is not proven is called that.** The late answers are covered by more room before the limit, and the
+  commit says that the cause is not known.
+
+## Who did what: after the move
+
+The fixes of entries 109 to 111, the set-up scripts for PostgreSQL and these docs were made on the same evening, again with
+one job for each agent. New roles are marked. The reviewers did not write what they reviewed.
+
+| Agent | Did | How | Found or corrected |
+| --- | --- | --- | --- |
+| Form engineer (new) | Fixed the text lost during a save | 16 tests with the real app first, 15 of them failing; then the fix, and the browser tests | Chose to keep the form open instead of locking its fields, because a save can take long and a locked field loses the cursor |
+| Provisioning engineer (new) | Made the set-up scripts work for PostgreSQL: look up what is there, create what is missing, keep every setting | Stand-ins for Azure and Neon, and a real PostgreSQL in a container; broke the SQL part in three ways | A new web app would have come back on the old database, and unknown settings were removed without a word. **Its first version** had five faults, which the two reviews found |
+| Senior technical writer (new) | Read all the docs as the owner would. The owner made this approval a condition for publishing them | Read each guide in order, compared messages and time limits with the code, and checked the links between the pages. Carried out none of the guides, and opened no outside page | One step would have thrown the new database password away before it was needed; "ask" without saying whom; no way from the top of this page to these tables. **Missed at first:** the tear-down guide had no warning that it is final |
+| Senior front-end engineer (new) | Reviewed the form fix | Repeated the cases in a copy; took single lines out to see whether a test failed | Text in the "Paste a recipe" box was still lost, and the new message led straight to it. Two lines had no test |
+| Performance | Gave the tests of the daily limits a clock of their own | A clock that passes midnight on purpose | The five known tests failed with it, and three that nobody had listed. **At fault:** one of its changes made a check of the waiting time pass always; the rules reviewer saw it |
+| DevOps | Brought the guides up to date; wrote entry 110 | Checked what it changed against the code and the scripts | If the Cosmos DB account were deleted and not only its database, the script would make no new one for an app on PostgreSQL |
+| Database engineer | Wrote entries 92 to 109; advised on the old database | Git history, test logs, Microsoft's pages | Azure has no pause for Cosmos DB that it could find |
+| Security engineer | Wrote [NEON-SETUP.md](NEON-SETUP.md); reviewed the set-up scripts | Tried the SQL and the faults in a throwaway container | A new password was set before the role's rights were checked, so a wrong right could have left the app without its database |
+| Senior engineer | Wrote the story of the move; reviewed the guides, the clock and the scripts | Read the code and ran the script tests again | Going back to Cosmos DB had no rule for a comparison that cannot run. A setting that holds a date would have been changed while the script said "kept" |
+| UI/UX designer | Reviewed the form's new messages | 20 pictures on phone and desktop width, and measured contrast | Messages half as long. "Delete the older one" could not be followed, because the cards show no date |
+| Rules reviewer | Checked the docs, then the whole change, against the owner's standing rules | Read the change and its evidence | Four statements in this page that went further than their proof, and two tests that the fixes had made looser. Both are strict again |
+| DevSecOps reviewer | Checked, at the owner's question, whether a file can switch off the secret scan | Tried each way in a throwaway repository | The scan was on, and its rules were never loosened. But a small added file (`.gitleaksignore`) could have hidden a finding, and no check would have said so. The scan now refuses that file, and reads the files as they are as well as the history. Still only seen in a review: a change to the scan's own settings or workflow, or a comment that exempts a line |
+| Coordinator | Split the work, joined it, wrote entry 111 and this table | Checked reports against the code and the logs | **At fault:** gave two agents folders in which the app's own guard did not let them write, which cost about 20 minutes |
+
+**The owner** asked for all of it: the older bug, the tests that depend on the time, scripts that look things up by
+themselves, and docs that say who did what. They asked for the technical writer and made that approval a condition, looked
+at their own account after the move, and chose what the seniors recommend for the old database.
+
 ## What caught what
 
 | Gate | Caught |
 | --- | --- |
-| CodeQL | 4 |
-| CI failures and kept logs | 16, 18, 21, 22, 64, 66, 72, 73 |
-| Manual 20-run soak | 19 |
-| Local runs | 17, 20, 33, 65, 74, 75, 77 |
+| CodeQL | 4, 93 |
+| CI failures and kept logs | 16, 18, 21, 22, 64, 66, 72, 73, 102, 104 |
+| Manual 20-run soak | 19, 105-108 |
+| Local runs | 17, 20, 33, 65, 74, 75, 77, 100, and the port in 104 |
 | Dependabot | 23 |
 | Azure deployment and sign-in errors | 24, 25, 27 |
 | Infrastructure what-if | 14 |
 | The owner | 30, 85 |
-| Senior reviews of the released code | 35-48, 57-61, 67-71, 78-84, 89, and the later parts of 10 and 12 |
-| Reviews of a change before release | 49, 51, 76, 86-88, 90, and the faults in the first fixes of 12, 37, 38, 40, 43, 45, 52 and 53 |
+| Senior reviews of the released code | 35-48, 57-61, 67-71, 78-84, 89, 92, 109, and the later parts of 10 and 12 |
+| Reviews of a change before release | 49, 51, 76, 86-88, 90, 94, 95, 97-99, 101, and the faults in the first fixes of 12, 37, 38, 40, 43, 45, 52, 53 and 92 |
 | A test run on the combined change | 33, 50, 62, 63, 91 |
+| The plan for the move | 96 |
+| Reading the set-up scripts before the next run | 110 |
+| Looking into another failure | 103 |
 
 The commits for entries 1-3, 5, 6, 8-13, 15, 26, 28, 29, 31, 32 and 34 do not record how each
-problem was first found.
+problem was first found. How entry 111 was first seen is not recorded either.
 
 ## Rules we follow now
 
@@ -1177,3 +1621,12 @@ problem was first found.
 - Anything billed is opt-in. One-way and destructive infrastructure changes are warned about and
   locked.
 - Run a what-if before redeploying infrastructure over live resources.
+- What is never refused, such as a delete, reads next to nothing from the database.
+- A setting for one database never stops the app on the other.
+- A time limit covers the whole call, not each step, and keeps seconds to spare. Exceptions are named in the code.
+- A failure is logged before it is shown.
+- What others can see ends first, and the slow erasing comes after it.
+- Settings that a script sends again are read right before it sends them.
+- A test uses one clock for everything, and passes at any hour. Tests that depend on time or files also run on Linux.
+- After a fix, the fix is attacked too, not only the fault.
+- When a cause is not known, the entry says so, and more room is not called a fix.

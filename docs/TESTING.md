@@ -2,18 +2,21 @@
 
 [Back to the main README](../README.md)
 
-**6,728 tests** in fifteen suites, and three more suites that are set aside (below). CI runs ten of the fifteen on
+**6,843 tests** in sixteen suites, and three more suites that are set aside (below). CI runs ten of the sixteen on
 every change to code, tests or its own workflow. It runs the four PostgreSQL suites too, unless only the web app's files
-changed. A workflow of its own runs the setup scripts' suite when one of those scripts changes.
+changed. A workflow of its own runs the setup scripts' two suites when one of those scripts, or something they use, changes.
 Tests are the specification: a failing test means the code is wrong until shown otherwise, and
 no test is weakened, skipped or moved out of a blocking check without the owner's approval.
 
-**Set aside by the owner on 2027-01-01, until the move to PostgreSQL is done.** Nothing is deleted:
+**Set aside by the owner on 2027-01-01, for the move to PostgreSQL.** Nothing is deleted. The Cosmos DB tests stay off
+after the move, and [can be switched back on](setup.md#switch-the-cosmos-db-checks-back-on):
 
 - **The Cosmos DB tests**, and with them the tests of their own scripts (`test_trx_only_connection_errors.py`,
   `test_cosmos_batches.py`). CI builds them but runs them only while the repository variable `RUN_COSMOS_TESTS` is `true`.
   So nothing now checks the Cosmos DB store against a database.
-- **Older tests that describe the app as it was.** Newer tests cover what the app does now:
+- **Older tests that describe the app as it was.** They were set aside until the move was done, and it was done on 1 January 2027. So they are
+  to be looked at again now, and the owner decides about each: correct it, take it out, or leave it set aside. Until then they stay as they are.
+  Newer tests cover what the app does now:
 
 | Set aside | Why it does not match | Covered now by |
 | --- | --- | --- |
@@ -42,8 +45,8 @@ no test is weakened, skipped or moved out of a blocking check without the owner'
 | `server/tests/RecipeVault.DataCopyTests` | xUnit | 91 | PostgreSQL 18 (Docker) | The tool that copies the data from Cosmos DB to PostgreSQL and back, with a stand-in for Cosmos DB |
 | `server/tools/RecipeVault.Restore/Tests` | xUnit | 46 | nothing | The command line of the tool that opens the app's backups, and its clean-up of old copies on your PC |
 | `server/tests/RecipeVault.CosmosTests` | xUnit | set aside | Cosmos DB emulator (Docker) | The Cosmos DB store against the real emulator: contract, versions, keeping what a newer version stored, limits, idempotency, sample seeding, the cap's count charge, paging, deleting all of a user's data, the meal plan and shopping list, shared links |
-| `test/*.test.mjs` | Node test runner | 2,614 | nothing | Web app: API client, sign-in, staying signed in after a reload, the Back button, retries, timeouts, idempotency keys, import, conflicts, holidays, dragging ingredients, the meal plan, the shopping list, sharing, scaling amounts, hooks, components, accessibility, architecture rules |
-| `e2e/*.spec.ts` | Playwright (Chromium) | 64 | nothing (starts its own API and sites) | The real UI against the real API, end to end, the browser's Back button, and dragging with a mouse and a finger |
+| `test/*.test.mjs` | Node test runner | 2,635 | nothing | Web app: API client, sign-in, staying signed in after a reload, the Back button, retries, timeouts, idempotency keys, import, conflicts, holidays, dragging ingredients, the meal plan, the shopping list, sharing, scaling amounts, hooks, components, accessibility, architecture rules |
+| `e2e/*.spec.ts` | Playwright (Chromium) | 67 | nothing (starts its own API and sites) | The real UI against the real API, end to end, the browser's Back button, and dragging with a mouse and a finger |
 | `scripts/test_deploy_targets.py` | Python unittest | 13 | Python | Which part of the app a push deploys (`scripts/deploy-targets.py`) |
 | `scripts/test_deploy_guard.py` | Python unittest | 16 | Python, git | That a deploy never replaces newer code that already succeeded (`scripts/deploy-guard.py`) |
 | `scripts/test_runtime_guard.py` | Python unittest | 14 | Python | That an API build for another .NET version than the web app runs is not deployed (`scripts/runtime-guard.py`) |
@@ -52,7 +55,8 @@ no test is weakened, skipped or moved out of a blocking check without the owner'
 | `scripts/test_restore_guide.py` | Python unittest | 4 | Python | That every message which the [restore guide](RESTORE.md#restore-the-postgresql-database-from-the-apps-own-backup) quotes is still in the code |
 | `scripts/test_trx_only_connection_errors.py` | Python unittest | 31, set aside | Python | That a Cosmos DB test batch is retried only for an emulator fault (`scripts/trx-only-connection-errors.py`) |
 | `scripts/test_cosmos_batches.py` | Python unittest | 8, set aside | Python, bash | That CI's Cosmos DB jobs together run every test class exactly once, and a failed or empty batch fails its job (`scripts/cosmos-tests-in-batches.sh`, `ci.yml`) |
-| `scripts/test_provision_azure.ps1` | PowerShell, no test framework | 263 | PowerShell 7.2 or later | The setup scripts `provision-azure.ps1` and `setup-all.ps1` against stand-ins for `az`, `gh`, `git` and Microsoft Graph: finding the publishing owner, what stops before a change, the settings a deployment keeps, also when they change while the script waits, `-WhatIf` and `-Confirm`, the `production` environment, and that no ID, email address or key is shown |
+| `scripts/test_provision_azure.ps1` | PowerShell, no test framework | 324 | PowerShell 7.4 or later | The setup scripts `provision-azure.ps1`, `setup-all.ps1` and `setup-neon.ps1` against stand-ins for `az`, `gh`, `git`, Microsoft Graph and the database: finding the publishing owner, what stops before a change, which database is chosen, the settings a deployment keeps, also when they change while the script waits, `-WhatIf` and `-Confirm`, the `production` environment, and that no ID, email address or key is shown |
+| `scripts/test_postgres_sql.ps1` | PowerShell, no test framework | 30 | PowerShell on .NET 11 (7.7.1 has it), the .NET 11 SDK, Docker | The SQL side of those scripts (`postgres-sql.ps1`) with the app's own driver on a real PostgreSQL 18: making the table and the role, its rights, changing its password, throwing out whoever is signed in; and the key tool |
 
 Counts are the tests each suite ran and passed locally on 2027-01-01, without the older tests that are set aside. A
 test with several inputs counts once per input.
@@ -70,7 +74,7 @@ test with several inputs counts once per input.
 | Restore tool tests | `dotnet test server/tools/RecipeVault.Restore/Tests -c Release` |
 | Cosmos DB tests | see [setup](setup.md#run-the-cosmos-db-tests) |
 | CI script tests | `python3 -I scripts/test_runtime_guard.py`, and the same for each `scripts/test_*.py`; on Windows, `python` |
-| Setup script tests | `pwsh -NoProfile -File scripts/test_provision_azure.ps1`; reaches nothing outside this computer |
+| Setup script tests | `pwsh -NoProfile -File scripts/test_provision_azure.ps1`, and the same for `scripts/test_postgres_sql.ps1` (Docker needed); neither reaches Azure or Neon |
 
 The PostgreSQL and Cosmos DB tests are not in `server/RecipeVault.slnx`, so the normal run needs neither Docker nor an
 emulator. Without their database they **fail** with instructions; they never skip, so a missing one can
@@ -144,6 +148,10 @@ Logs go to `postgres-test-logs/<UTC time>/`, which git ignores, and are never de
 
 The API tests that stop a fake store at some point cannot run on a real one, and neither can `StorageLimitEndpointTests`, which starts
 from one recipe of 20 MB; `JourneyTests` has that limit instead.
+
+The daily limits start again at midnight UTC, so the tests that start the API in process give it a clock of their own, which
+starts at six in the morning of a fixed day (`DaytimeClock.cs`). The tests of the daily byte budgets in `RecipeVault.ApiTests` do
+the same with `TestApi.WithEntraAt`. So these can run at any time of day (*not tried over a real midnight*).
 
 The test of the unused app watches for 30 seconds. What happens only every few minutes needs
 `RECIPEVAULT_IDLE_SECONDS=330` with `POSTGRES_TEST_FILTER=FullyQualifiedName~An_app_that_nobody_uses`; CI does not run
@@ -246,6 +254,7 @@ The demo, pasting a recipe, and the legal pages:
 | `quickPasteIngredients` | The form's quick paste list: an amount is read whole or left in the item as written, and a bullet or check box in front is taken off |
 | `recipeFormTags` | With more than 12 tags the form says how many to remove, and saves nothing until then |
 | `recipeFormUnsaved` | Text still in a paste box: Save includes the quick paste lines, and closing the form or leaving the page asks first |
+| `typedWhileSaving` | The real app: what is typed, tagged or pasted while a recipe is saving stays in the form and goes to the same recipe with the next save, the demo waits for it, and without anything newer the form closes |
 | `recipeFormFocus` | Focus after removing a row, after Add to ingredients and on a refused link, and a held Enter key does not go on to the next button |
 
 The meal plan, the shopping list, sharing and deleting data:
@@ -321,6 +330,9 @@ reload; clearing the photo and source links; favourite and rating saved; search 
 tag; importing a JSON file; restoring a deleted sample; and a save from a stale page not
 overwriting a newer edit.
 
+`typedWhileSaving.spec.ts`: text typed while a slow save runs stays in the form, and the next save puts it in the same
+recipe: a new one, at computer and at phone size, and an edit, without a conflict.
+
 `kitchen.spec.ts`:
 
 - a recipe planned from its window, changed and removed, each surviving a reload;
@@ -375,7 +387,7 @@ and is still the same one on the card; the site neither keeps nor sends it.
 `playwright.config.ts` starts the API with a made-up report address, because sharing is off without
 one, and `e2e/start-api.mjs` raises the shared-link rate limits and makes the local dev user the one who may
 publish recipes. In every file but `recipes.spec.ts`,
-`photosApi.spec.ts`, `searchBar.spec.ts` and `ingredientDrag.spec.ts` the browser's clock is set to a fixed day, and photos are answered by the
+`photosApi.spec.ts`, `searchBar.spec.ts`, `ingredientDrag.spec.ts` and `typedWhileSaving.spec.ts` the browser's clock is set to a fixed day, and photos are answered by the
 test (`e2e/kitchenFixtures.ts`). The demo and Microsoft checks need a site with sign-in configured, so they
 start a second Vite server on port 5184 with a made-up tenant; nobody signs in to it.
 
@@ -424,8 +436,9 @@ run on GitHub since 2027-01-01, and the "Protect main" ruleset [requires it](set
 of them do not block is in [setup](setup.md#why-the-emulator-tests-are-run-this-way) and
 [LESSONS-LEARNED.md](LESSONS-LEARNED.md#ci-and-testing).
 
-`postgres-soak.yml` (started by hand) runs the PostgreSQL job's tests 20 times at once. All 20 have to pass before the
-live app moves to PostgreSQL.
+`postgres-soak.yml` (started by hand) runs the PostgreSQL job's tests 20 times at once. All 20 had to pass before the
+live app moved to PostgreSQL, and did. That was this project's own rule for that one move: for an ordinary change, the
+PostgreSQL job in CI is enough.
 
 `cosmos-soak.yml` (started by hand) runs the Cosmos DB tests 20 times at once to measure how
 often the emulator fails. It is disabled on GitHub while those tests are set aside.
@@ -433,8 +446,9 @@ often the emulator fails. It is disabled on GitHub while those tests are set asi
 `actionlint.yml` runs only when a workflow file changes: actionlint 1.7.12 (pinned by digest),
 with the shellcheck and pyflakes in its image checking every `run:` step. Any finding fails it.
 
-`setup-scripts.yml` runs only when a `scripts/*.ps1` file or the workflow itself changes: it runs
-`scripts/test_provision_azure.ps1`. It is not a required check.
+`setup-scripts.yml` runs only when a `scripts/*.ps1` file, something those scripts use (`infra/main.bicep` and its
+parameters, the SQL files, the key tool; [the whole list](setup.md#the-workflows)) or the workflow itself changes. One job runs `scripts/test_provision_azure.ps1`, the
+other `scripts/test_postgres_sql.ps1`, which has passed on a PC and has not run on GitHub yet. Neither is a required check.
 
 `nuget-audit.yml` runs weekly or by hand and blocks nothing: it fails when a NuGet package of any
 .NET project, the tools and the PostgreSQL and Cosmos DB tests included, has a known security advisory.
@@ -442,8 +456,10 @@ with the shellcheck and pyflakes in its image checking every `run:` step. Any fi
 ## What is not covered, and why
 
 - **Neon.** Tests run against the official PostgreSQL image, not against Neon's service: how it wakes, what it answers
-  at its own limits, and its set-up user without superuser rights are not tested there. Nor has the copy tool met a real
-  Cosmos DB, only a stand-in.
+  at its own limits, and its set-up user without superuser rights are not tested there. Before the move, a trial by hand ran the app and the
+  restore tool once on Neon itself, set-up user and waking included; its limits were never reached. The copy tool's
+  tests use a stand-in for Cosmos DB; it met the real one in the move on 1 January 2027.
+- **The setup scripts against real Azure, GitHub and Neon.** Stand-ins take their place, so a test does not show what a deployment really does.
 - **The live Cosmos DB service.** Tests run against Microsoft's emulator, which has failures the
   service does not. The two large-batch tests are checked against the emulator in a non-blocking
   job, and the same rules are checked without it.

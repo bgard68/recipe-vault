@@ -16,7 +16,7 @@ import {
 } from './recipeMutationContext';
 import type { PhotoChange } from './recipePhotoSave';
 import { useDuplicateRecipe, type DuplicateRecipeContext } from './useDuplicateRecipe';
-import { useRecipeSave } from './useRecipeSave';
+import { useRecipeSave, type CloseForm } from './useRecipeSave';
 import { useSessionRuns } from './useSessionRuns';
 
 /** Asked before deleting a recipe that changed since it was loaded. */
@@ -211,7 +211,7 @@ export function useRecipeMutations(options: UseRecipeMutationsOptions) {
     handleSave: (
       input: RecipeInput,
       editing: Recipe | null,
-      closeForm: () => void,
+      closeForm: CloseForm,
       photo?: PhotoChange | null,
       onSaved?: (recipe: Recipe) => void
     ) => changes.during(editing?.id, () => save.handleSave(input, editing, closeForm, photo, onSaved)),

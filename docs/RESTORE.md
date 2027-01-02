@@ -4,7 +4,8 @@
 
 How RecipeVault's data is backed up, and how to get it back: the whole Cosmos DB account from
 Azure's backup, the PostgreSQL database from the app's own backup, or one user's recipes from a JSON
-file they exported in the app. Which database the app uses is in `Database__Provider` on the API web app.
+file they exported in the app. The live app has used PostgreSQL since 1 January 2027; which database an app uses
+is in `Database__Provider` on its API web app. For Cosmos DB, "live account" below means the one the app uses.
 
 Anything marked *unverified* below was not confirmed by the Microsoft or GitHub docs linked
 next to it, or by this repository's code. Check it before relying on it.
@@ -45,6 +46,9 @@ when `infra/main.bicep` is deployed, and that cannot be undone; see the warning 
 account uses periodic backup: see [If the account uses periodic backup](#if-the-account-uses-periodic-backup).
 
 ## Choose a way back
+
+The rows that say 7 days are for Cosmos DB. The live app uses PostgreSQL: there, use
+[the app's own backup](#restore-the-postgresql-database-from-the-apps-own-backup) instead of them.
 
 | What happened | Do this |
 | --- | --- |
@@ -119,23 +123,33 @@ Permissions: the portal's restore pane needs
 
 ## Give yourself access to the data
 
-Owning the subscription does not by itself let you read the recipes. Keys are switched off on the live
+This is for Cosmos DB. Owning the subscription does not by itself let you read the recipes. Keys are switched off on the
 account (`disableLocalAuth`), and `infra/main.bicep` gives a data role to the API only. If Data Explorer
-or a copy tool is refused, give yourself a data role on that account: Built-in Data Reader, as below, to read
-or export, or Built-in Data Contributor (the same id ending in `2`) on the account you write to. *The options
-were checked against `--help`; the command has not been run.*
+or a copy tool is refused, give yourself a data role: Built-in Data Reader, as below, to read
+or export, or Built-in Data Contributor (the same id ending in `2`) to write. Never give either on the whole account (`/`):
+
+- **Reader:** on the one database, as below.
+- **Contributor:** only on the one container you write to, with `--scope "/dbs/RecipeVaultDb/colls/<container>"`. When you
+  [go back from PostgreSQL](setup.md#go-back-to-cosmos-db), that is the new container. So the old one, `Recipes`, which is the only
+  untouched copy then, never becomes writable for you.
+
+*The reader role was given this way for the move to PostgreSQL, and was enough for
+`RecipeVault.DataCopy` to read everything. The contributor role, and Data Explorer with either, were not tried.* It can take some
+minutes until it works.
 
 ```powershell
 $rg = "rg-recipevaultapp"
 $me = az ad signed-in-user show --query id --output tsv
 az cosmosdb sql role assignment create --account-name "<account>" --resource-group $rg `
-  --role-definition-id 00000000-0000-0000-0000-000000000001 --scope "/" --principal-id $me
+  --role-definition-id 00000000-0000-0000-0000-000000000001 --scope "/dbs/RecipeVaultDb" --principal-id $me
 ```
 
 Either role can read every user's recipes, and the second can change and delete them, so remove it when you
 are done: list the assignments
 with `az cosmosdb sql role assignment list`, and pass yours to `az cosmosdb sql role assignment delete`.
-Leave the API's own.
+Leave the API's own. A restored account has no delete lock, so nothing should stand in the way there. On the app's own
+account the lock `cosmos-cannot-delete` covers the role assignments too ([why](setup.md#tear-down)), so Azure will probably refuse. *Not
+tried.* Then the role stays until the lock is off, for example on the day the old database is deleted.
 
 ## Point the API at the data again
 
@@ -160,7 +174,8 @@ then delete the restored account.
 - **One or a few users:** use the per-user route in
   [Restore one user from an exported file](#restore-one-user-from-an-exported-file), with a file
   built from the restored account (step 2 there).
-- **Everyone:** this repository has no bulk copy tool. Microsoft's options include
+- **Everyone:** this repository has no tool that copies from one Cosmos DB account to another (`RecipeVault.DataCopy`
+  copies only between Cosmos DB and PostgreSQL). Microsoft's options include
   [container copy jobs](https://learn.microsoft.com/azure/cosmos-db/container-copy) (preview;
   they copy a whole container into a target container you create first, with the source's
   writes stopped) and
@@ -323,7 +338,7 @@ backups of its own (`server/src/RecipeVault.Infrastructure/Postgres/Backup`), an
 | Where | The folder `recipevault-backups` on the API's own disk: `/home/recipevault-backups` on App Service. It is not a second place: if the web app is deleted, they are gone, so copy one to your PC now and then |
 | When | At most once a day, set off by the first use of the day, and only when something changed; once a week above 60 MB. Nearly 30 days after the newest one, a new one is made in any case |
 | How many | Up to 30, and fewer when they take more than 300 MB together. None older than 30 days, with [some exceptions](#what-can-stay-longer-than-30-days) |
-| How far back they go | With a backup every day, 30 days while one is under about 10 MB. At 20 MB it is about 15 days, at 40 MB about 7. So look at the size of the first one after the move, and again now and then |
+| How far back they go | With a backup every day, 30 days while one is under about 10 MB. At 20 MB it is about 15 days, at 40 MB about 7. At the move the data was about 2.7 MB, nearly all of it pictures. Look at the size of the newest backup now and then |
 | Azure's own copies | None on the free plan. On a paid App Service plan (Basic or higher) Azure copies everything in `/home` every hour, these backups too, keeps the copies for 30 days, and that [cannot be stopped](https://learn.microsoft.com/azure/app-service/manage-backup#automatic-vs-custom-backups). What a user deleted could then be in a copy for up to 30 days longer than the app keeps it. They are as locked as the backups themselves. Mend the [privacy page](setup.md#7-set-the-privacy-and-terms-links) before you move to such a plan |
 | Locked with | The public key in `Backup__PublicKey`. Only the private key on your PC opens them, and only with its passphrase. **Without both, nobody can open a backup, and there is no way around that** |
 | How they are doing | The header `X-Backup` on `/api/health`, such as `ok; age-hours=12; checked-hours-ago=3`. `off`: no key is set. `failed`: the log says with what. `smaller`: the newest holds less than half of an older one, so look whether recipes got lost. Only then it ends with `; full-copy-days-left=9`, the whole days until the newest full one is deleted |
@@ -484,7 +499,8 @@ stays as it is.
    ALTER ROLE recipevault_app LOGIN PASSWORD '<new password>';
    ```
 
-   The editor keeps what you ran in its history, where anybody with your Neon account can read it.
+   The editor keeps what you ran in its history, where anybody with your Neon account can read it. [Neon's **Reset password**](NEON-SETUP.md#give-the-role-its-password)
+   avoids that, but was not tried for this role.
 6. **Check:**
 
    ```sql
@@ -498,9 +514,12 @@ stays as it is.
 
 1. **Stop the API web app,** so that nobody writes meanwhile: in the Azure portal, **Overview > Stop**. The site does not work until
    step 6.
-2. **Write down the connection string of the new database,** in a text window that you do not save. Sign in as `recipevault_app`, the app's own
-   role, and not as the database's owner: so you find out now whether the app will get in. In the same project it is what
-   `Postgres__ConnectionString` on the API web app says, with the new database's name in it. It is one line, in this form (everything in this one is invented):
+2. **Have the connection string of the new database ready,** but write it down nowhere, not even in a text window that you do not save: an editor can
+   keep unsaved text on the disk. Put it together in the Azure portal, where it lives anyway: on the API web app, open `Postgres__ConnectionString` under **Settings > Environment variables > App
+   settings**, change the value there, and leave the dialog open: you copy the line in point 3. In the same project only the name after
+   `Database=` changes. In a new project `Host` and `Password` change too: keep the new password in your password manager until step 6 is done, and then
+   delete it there. The role stays `recipevault_app`, the app's own, and not the database's owner: so you find out now whether the app
+   will get in. *This way through the portal was not tried.* It is one line, in this form (everything in this one is invented):
 
    ```text
    Host=ep-example-name-123456.eu-central-1.aws.neon.tech;Database=recipevault2;Username=recipevault_app;Password=<password>;SSL Mode=VerifyFull;Channel Binding=Require
@@ -514,7 +533,9 @@ stays as it is.
    dotnet run --project server/tools/RecipeVault.Restore -- restore --file $backup --key $key
    ```
 
-   It asks for the passphrase and for the connection string. It takes neither in the command, because commands stay in the shell's history.
+   It asks for the passphrase first. Only when it then asks for the connection string, copy the whole line from the open dialog and paste it: copied
+   earlier, it would be replaced on the clipboard if you also copy the passphrase. It shows nothing of either, and takes neither in the command,
+   because commands stay in the shell's history. Then close the dialog without **Apply**, and [clear the clipboard](NEON-SETUP.md#keep-the-secrets-secret).
 4. **Read what it shows** after `The backup is whole and unchanged. It would go into:`, the `server` and the `database`. If that is the new database, type
    `yes`. With any other answer it says `The answer was not yes. Nothing was restored.` It asks this every time, also when you gave it
    the connection string in a file with `--connection-file`.
@@ -625,12 +646,12 @@ What was created or changed since the backup is not in it, and is lost unless th
 
 ### 6. Let the app use it
 
-1. Set `Postgres__ConnectionString` on the API web app to the line from step 4, and apply it. Then start the web app: **Overview > Start**.
+1. Change `Postgres__ConnectionString` on the API web app in the same way as in step 4, and apply it this time. Then start the web app: **Overview > Start**.
 2. `https://<API address>/api/health` has to show `"storage":"postgres"` and `"status":"ok"`, two minutes later too. Sign in and look at a few recipes. If it says
    `unavailable`, or there is no answer after two minutes, compare the setting with the line once more.
 3. **Delete the old database** in Neon's console (**Databases**, the delete icon) as soon as you need nothing from it any more, and do not put it off: what users deleted is
    still in there, and nothing ever deletes it by itself. Look twice at the name: this cannot be undone.
-4. Close the text window with the connection string without saving it.
+4. Clear the clipboard once more, if the password or the connection string was in it. In a new project, also delete the password from your password manager now.
 
 ### After every change you make outside the app
 

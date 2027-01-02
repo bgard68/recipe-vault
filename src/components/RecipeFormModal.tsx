@@ -22,6 +22,7 @@ import { IngredientEditor } from './IngredientEditor';
 import { PasteRecipe } from './PasteRecipe';
 import { RecipeFormDetailsFields } from './RecipeFormDetailsFields';
 import { RecipeFormFooter } from './RecipeFormFooter';
+import { RecipeFormNewerNote } from './RecipeFormNewerNote';
 import { RecipePhotoField } from './RecipePhotoField';
 import { StepsEditor } from './StepsEditor';
 
@@ -33,9 +34,14 @@ interface RecipeFormModalProps {
   onCancel: () => void;
   /**
    * `photo` is what to do with the recipe's own picture; null when it is left as it is. `updateDemo` only for
-   * "Save and Update Demo".
+   * "Save and Update Demo". Ask `staysOpen` once all of it is saved, before closing the form: see useUnsavedChanges.
    */
-  onSubmit: (input: RecipeInput, photo: PhotoChange | null, updateDemo?: boolean) => Promise<void>;
+  onSubmit: (
+    input: RecipeInput,
+    photo: PhotoChange | null,
+    updateDemo: boolean,
+    staysOpen: () => boolean
+  ) => Promise<void>;
   /** The demo shows the recipe. Counts as it is when the form opens, so that no button moves under a press. */
   inDemo?: boolean;
   /** The user's own tags, for the tag box to offer. */
@@ -106,10 +112,8 @@ export function RecipeFormModal({
   const photo = useRecipePhoto(initial, shrink);
   const photoInput = usePhotoInput(photo, saving);
 
-  // Text still in a paste box is not in `fields` yet, but would be lost all the same. So would a photo.
-  const fieldsChanged = useUnsavedChanges(fields);
-  const photoChanged = photo.change !== null || photo.preparing;
-  const dirty = fieldsChanged || photoChanged || quickPaste.hasText || pasteRecipe.hasText;
+  const { unsaved, stayedOpen, sending } = useUnsavedChanges({ fields, quickPaste, pasteRecipe, photo });
+  const dirty = unsaved !== null;
   useLeaveWarning(dirty);
 
   // Every way out of the form goes through here. While a save is in flight the form stays
@@ -128,6 +132,8 @@ export function RecipeFormModal({
   useDialogFocus(panelRef);
   useDialogEscape(panelRef, requestClose);
 
+  // A new recipe becomes an edit when the form stays open after its save. The paste box may hold text by then.
+  const [wasNew] = useState(!initial);
   const [wasInDemo] = useState(inDemo);
   const [updatesDemo, setUpdatesDemo] = useState(false);
   const save = async (updateDemo: boolean) => {
@@ -141,17 +147,18 @@ export function RecipeFormModal({
     setError(null);
     if (!checkLinks(details, initial)) return;
 
+    // Lines left in the quick-paste box are saved too. They become rows first, so that a second
+    // try after a failed save sends the same recipe, ingredient ids included.
+    const input = buildRecipeInput({ ...fields, ingredients: quickPaste.append() });
+    const sent = sending(input);
     try {
-      // Lines left in the quick-paste box are saved too. They become rows first, so that a second
-      // try after a failed save sends the same recipe, ingredient ids included.
-      const input = buildRecipeInput({ ...fields, ingredients: quickPaste.append() });
-      await (updateDemo ? onSubmit(input, photo.change, true) : onSubmit(input, photo.change));
+      await onSubmit(input, photo.change, updateDemo, sent.staysOpen);
     } catch (err) {
       reportError('Save recipe', err);
       photo.noteFailedSave(err);
       // A new recipe still being saved (409) keeps the form open and asks for its button to be
       // pressed again, which resends the same key, so it cannot save twice.
-      setError({ message: formSaveErrorMessage(err, !initial) });
+      setError({ message: formSaveErrorMessage(err, !initial, sent.hasNewer()) });
     }
   };
 
@@ -203,7 +210,7 @@ export function RecipeFormModal({
             </div>
           )}
 
-          {!initial && <PasteRecipe box={pasteRecipe} />}
+          {wasNew && <PasteRecipe box={pasteRecipe} saveLabel={saveLabel} />}
 
           <RecipeFormDetailsFields
             details={details}
@@ -237,6 +244,7 @@ export function RecipeFormModal({
           </label>
         </div>
 
+        <RecipeFormNewerNote shown={stayedOpen && !saving && !shownError} unsaved={unsaved} demoWaits={updatesDemo} />
         <RecipeFormFooter
           saveLabel={saveLabel}
           saving={savingFor}

@@ -42,12 +42,18 @@ export interface SaveConflict extends FormSave {
   currentEtag: string | null;
 }
 
+/**
+ * Closes the form. With the recipe just saved it may return false instead: something was typed during the
+ * save, and the form stays open with it as an edit of that recipe. Without one it always closes: for "Load
+ * their version", and a recipe deleted elsewhere.
+ */
+export type CloseForm = (saved?: Recipe) => boolean | void;
+
 /** What the form saves. A conflict keeps it, so "Keep my changes" can resend it. */
 interface FormSave {
   input: RecipeInput;
   photo: PhotoChange | null;
-  /** Also called when nothing of the form was saved: for "Load their version", and a recipe deleted elsewhere. */
-  closeForm: () => void;
+  closeForm: CloseForm;
   /** The form is for a new recipe, also once that is saved and only its picture is not. */
   isNew: boolean;
   /** Called last, and only when everything in the form was saved, also by "Keep my changes". */
@@ -137,9 +143,9 @@ export function useRecipeSave(ctx: UseRecipeSaveOptions) {
         recipe = saved.recipe;
       }
       savedWithoutPhoto.current = null;
-      // Only now: its window would open behind the form while the picture is being sent.
+      if (closeForm(recipe) === false) return;
+      // Only now: its window would open behind the form while that is open.
       if (!isNew) setSelectedRecipe(recipe);
-      closeForm();
       onSaved?.(recipe);
     } catch (err) {
       // Deleted elsewhere since it was saved: a new recipe is then saved anew by the next try.
@@ -220,7 +226,7 @@ export function useRecipeSave(ctx: UseRecipeSaveOptions) {
   const handleSave = (
     input: RecipeInput,
     editing: Recipe | null,
-    closeForm: () => void,
+    closeForm: CloseForm,
     photo: PhotoChange | null = null,
     onSaved?: (recipe: Recipe) => void
   ) => {

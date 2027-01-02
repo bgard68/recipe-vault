@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Testing;
@@ -21,9 +22,10 @@ namespace RecipeVault.PostgresApiTests;
 
 /// <summary>
 /// The whole API in process as it ships: the real Program in Production with <c>Database:Provider</c> Postgres,
-/// every registration its own. Only the sign-in server is a stand-in, and the log is also kept to be read. The
-/// request budgets are raised, because one test sends what a user sends in an hour. Every user's id and
-/// everything they write starts with SECRET, so that <see cref="AssertLogsTellNothing"/> can look for it.
+/// every registration its own. Only the sign-in server and the time (<see cref="DaytimeClock"/>) are stand-ins,
+/// and the log is also kept to be read. The request budgets are raised, because one test sends what a user sends
+/// in an hour. Every user's id and everything they write starts with SECRET, so that
+/// <see cref="AssertLogsTellNothing"/> can look for it.
 /// </summary>
 internal sealed class PostgresApi : IDisposable
 {
@@ -76,6 +78,8 @@ internal sealed class PostgresApi : IDisposable
             host.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(configuration));
             host.ConfigureTestServices(services =>
             {
+                services.RemoveAll<TimeProvider>();
+                services.AddSingleton<TimeProvider>(DaytimeClock.Instance);
                 services.AddLogging(logging => logging.AddFakeLogging());
                 services.Configure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, jwt => jwt.BackchannelHttpHandler = _tenant);
             });

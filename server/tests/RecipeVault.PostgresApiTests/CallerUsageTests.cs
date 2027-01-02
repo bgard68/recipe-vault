@@ -32,6 +32,14 @@ public sealed class CallerUsageTests(ITestOutputHelper output)
         }
     }
 
+    private static async Task ReleaseAsync(IAsyncDisposable hold, TimeSpan after)
+    {
+        await using (hold)
+        {
+            await Task.Delay(after);
+        }
+    }
+
     private static async Task<HttpStatusCode> StatusAsync(PostgresApi api, string url, string user)
     {
         using var response = await api.SendAsync("GET", url, user);
@@ -151,10 +159,11 @@ public sealed class CallerUsageTests(ITestOutputHelper output)
             .. Enumerable.Repeat($"/api/recipes/{id}/photo", 3), .. Enumerable.Repeat($"/api/recipes/{id}", 10),
         ];
 
-        var wakesUp = database.RunAsync(
-            "BEGIN; LOCK TABLE recipevault.documents IN ACCESS EXCLUSIVE MODE; SELECT pg_sleep(5); COMMIT");
-        await Task.Delay(500);
+        // The lock is there before the time starts, and the time ends with the last answer. So less than the five
+        // seconds means that somebody was answered without waiting, however slow the computer is.
+        var hold = await database.HoldReadsAndWritesAsync();
         var time = Stopwatch.StartNew();
+        var wakesUp = ReleaseAsync(hold, TimeSpan.FromSeconds(5));
         var others = beside.Select(async url =>
         {
             using var answer = await api.SendAsync("GET", url, Alice);
@@ -169,6 +178,7 @@ public sealed class CallerUsageTests(ITestOutputHelper output)
         }
 
         await Task.WhenAll(others);
+        time.Stop();
         await wakesUp;
         output.WriteLine($"{recipes} recipes and {others.Count} other answers in {time.Elapsed.TotalSeconds:0.0} s, {Interlocked.Read(ref read)} bytes read");
         Assert.InRange(time.Elapsed, TimeSpan.FromSeconds(4), TimeSpan.FromSeconds(30));

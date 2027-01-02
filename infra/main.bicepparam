@@ -13,11 +13,14 @@ using 'main.bicep'
 //   $env:RV_SHARING_BLOCKED_LINKS = '<hashes>'      (the shared links that were taken down; not set or empty opens them all again - never write it into this file)
 //   $env:RV_DELETED_RECIPES_ENABLED = 'false'       (keeps Recently deleted switched off; not set switches it on)
 //   $env:RV_PUBLISHING_OWNER_USER_ID = '<user-id>'  (the one account that may make recipes public; not set or empty turns public recipes OFF, also when they are on now - never write it into this file)
-//   $env:RV_DATABASE_PROVIDER  = 'Cosmos'           (required: the database the API uses now, Cosmos or Postgres. The other one moves the live API to another database)
+//   $env:RV_DATABASE_PROVIDER  = '<Cosmos or Postgres>' (required: the database the API uses now, Cosmos or Postgres. The other one moves the live API to another database)
 //   $env:RV_POSTGRES_CONNECTION_STRING = '<string>' (required with Postgres. With Cosmos, not set clears the one that is there. It holds a password - never write it into this file)
 //   $env:RV_BACKUP_PUBLIC_KEY  = '<public key>'     (with Postgres; not set or empty turns the app's own backups OFF, also when they are on now)
 //   $env:RV_COSMOS_CONTAINER_ID = '<container>'     (the Cosmos DB container the API uses now; not set means Recipes, also when the API uses another one now)
-// scripts/provision-azure.ps1 sets all of these itself.
+//   $env:RV_DEPLOY_COSMOS      = 'false'            (only for an installation on PostgreSQL without a Cosmos DB account; not set, one is created or updated)
+//   $env:RV_OTHER_APP_SETTINGS = '{"<name>":"<value>"}'  (app settings of the API that the template does not know; not set REMOVES those that are there now. A value can be a secret - never write it into this file)
+//   $env:RV_STATIC_WEB_APP_NAME = '<name>'          (the Static Web App that is there already, which is then left as it is; not set, it is created, or sent again without its GitHub link)
+// scripts/provision-azure.ps1 sets all of these itself, except the API audience.
 // Subscription, tenant and region come from the az login session and the resource group.
 
 param entraAuthority = readEnvironmentVariable('RV_ENTRA_AUTHORITY')
@@ -36,3 +39,6 @@ param databaseProvider = readEnvironmentVariable('RV_DATABASE_PROVIDER')
 param postgresConnectionString = readEnvironmentVariable('RV_POSTGRES_CONNECTION_STRING', '')
 param backupPublicKey = readEnvironmentVariable('RV_BACKUP_PUBLIC_KEY', '')
 param cosmosContainerId = readEnvironmentVariable('RV_COSMOS_CONTAINER_ID', 'Recipes')
+param deployCosmos = bool(readEnvironmentVariable('RV_DEPLOY_COSMOS', 'true'))
+param otherAppSettings = json(readEnvironmentVariable('RV_OTHER_APP_SETTINGS', '{}'))
+param existingStaticWebAppName = readEnvironmentVariable('RV_STATIC_WEB_APP_NAME', '')

@@ -111,6 +111,9 @@ export function usePasteRecipe({
     setIsOpen(true);
   };
 
+  /** Call once what these notes are about is saved. Those of a later paste stay. */
+  const forgetNotes = (notes: string[] | null) => setFilledNotes((now) => (now === notes ? null : now));
+
   const changeText = (value: string) => {
     setText(value);
     setError(null);
@@ -154,6 +157,7 @@ export function usePasteRecipe({
     changeText,
     error,
     filledNotes,
+    forgetNotes,
     fill,
   };
 }

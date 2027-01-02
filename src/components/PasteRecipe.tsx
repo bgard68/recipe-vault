@@ -5,9 +5,10 @@ import type { PasteRecipeBox } from '../hooks/usePasteRecipe';
 /**
  * The new-recipe form's "Paste a recipe" button and the box it opens. The pasted text and the
  * parser's messages are only ever shown as text. What happens to them is in usePasteRecipe, which
- * the form calls, because closing the form asks about text left in the box.
+ * the form calls, because closing the form asks about text left in the box. `saveLabel` is the words on
+ * the form's Save button.
  */
-export function PasteRecipe({ box }: { box: PasteRecipeBox }) {
+export function PasteRecipe({ box, saveLabel }: { box: PasteRecipeBox; saveLabel: string }) {
   const { isOpen, open, close, text, changeText, error, filledNotes, fill } = box;
   const openButtonRef = useRef<HTMLButtonElement>(null);
   const textRef = useRef<HTMLTextAreaElement>(null);
@@ -61,7 +62,7 @@ export function PasteRecipe({ box }: { box: PasteRecipeBox }) {
           </label>
           <p id={`${id}-help`} className="muted-copy">
             Paste the whole recipe, not just a link. Have a photo? Copy the text from it with your
-            phone, then paste it here. Nothing is saved until you press Create Recipe.
+            phone, then paste it here. Nothing is saved until you press {saveLabel}.
           </p>
           {error && (
             <div ref={errorRef} id={`${id}-error`} className="form-error" role="alert">
@@ -91,7 +92,7 @@ export function PasteRecipe({ box }: { box: PasteRecipeBox }) {
       <div role="status">
         {filledNotes && (
           <div className="alert-banner alert-info paste-recipe-result">
-            <p>The form is filled in from the pasted recipe. Check it, then press Create Recipe to save it.</p>
+            <p>The form is filled in from the pasted recipe. Check it, then press {saveLabel} to save it.</p>
             {filledNotes.length > 0 && (
               <ul>
                 {filledNotes.map((note, index) => (

@@ -26,6 +26,7 @@ Everything goes into **one resource group**, the External ID tenant's resource i
    ```powershell
    Install-Module Microsoft.Graph.Authentication -Scope CurrentUser
    ```
+   To set up PostgreSQL with a script, it has to run on .NET 11, as 7.7.1 does, and you need the .NET 11 SDK too.
 2. **Azure CLI**, signed in to the tenant that holds your subscription:
    ```powershell
    az login
@@ -45,7 +46,7 @@ One command runs the whole setup:
 ./scripts/setup-all.ps1 -TenantSubdomain <sub-domain>
 ```
 
-> **Before you provision: Cosmos DB backup changes one way.** `infra/main.bicep` gives the Cosmos DB account **continuous backup** (point-in-time restore to any moment in the last 7 days). A new account starts that way. On an account that **already exists** with the default periodic backup, provisioning **migrates it to continuous, and that cannot be undone** - the account can never go back to periodic backup. If you do not want that, remove the `backupPolicy` block from `infra/main.bicep` before running `setup-all.ps1` or `provision-azure.ps1`.
+> **Before you provision: Cosmos DB backup changes one way.** `infra/main.bicep` gives the Cosmos DB account **continuous backup** (point-in-time restore to any moment in the last 7 days). A new account starts that way. On an account that **already exists** with the default periodic backup, provisioning **migrates it to continuous, and that cannot be undone** - the account can never go back to periodic backup. If you do not want that, remove the `backupPolicy` block from `infra/main.bicep` before running `setup-all.ps1` or `provision-azure.ps1`. An installation that starts on PostgreSQL and has no Cosmos DB account gets none, so this note does not concern it.
 >
 > The account also gets a **delete lock** (`cosmos-cannot-delete`), so it, its database and its container cannot be deleted - by mistake or by `az group delete` - until the lock is removed. See [Tear down](#tear-down).
 
@@ -75,7 +76,7 @@ The script runs four steps in order, passing each one's results to the next:
 | --- | --- | --- |
 | 1 | `new-entra-tenant.ps1` | Creates the External ID tenant by deploying `infra/entra-tenant.bicep`. |
 | 2 | `setup-entra.ps1` | Creates the app registration, API scope, admin consent and user flow in that tenant, and writes the `VITE_ENTRA_*` values into the git-ignored `.env`. It registers no sign-in redirect yet; step 4 adds the site's. |
-| 3 | `provision-azure.ps1` | Deploys `infra/main.bicep` and sets the GitHub variables and `production` secrets. |
+| 3 | `provision-azure.ps1` | Deploys `infra/main.bicep` and sets the GitHub variables and `production` secrets. With `-Database Postgres` on a new installation, it also makes the table and the app's role in your database at Neon. |
 | 4 | `setup-entra.ps1` | Runs again to add the deployed site's address as a sign-in redirect. |
 
 Steps 2 and 4 open a sign-in to the new tenant. With `-Deploy`, the script then also starts the CI workflow that [deploys the app](#after-setup-deploy-the-app).
@@ -89,6 +90,7 @@ No value has to be copied from one place to another. These steps stay with a per
 | Install PowerShell 7, the Azure and GitHub CLIs and the Graph module; `az login`, `gh auth login` and the tenant sign-in | Your own sign-ins and your own computer |
 | Choose the tenant's sub-domain | It is permanent |
 | [First-time tenant admin](#first-time-tenant-admin), with its password and authenticator app | Credentials that only you may hold |
+| With PostgreSQL: the Neon account, a project and a database, pasting one line from Neon's **Connect** window, and a passphrase for the backups | Your own account and your own secret. A key that could create projects would be one more secret with power over that account, so no script asks for one |
 | Free (F1) App Service quota, if your subscription has none in the region | A request that Microsoft decides |
 | Approve a deploy, if you set a required reviewer | That is its purpose |
 | Choose the addresses for [sharing reports](#shared-links-settings-and-takedown) and alerts | Personal. Passed with `-SharingReportEmail` and `-AlertEmail` |
@@ -102,6 +104,7 @@ No value has to be copied from one place to another. These steps stay with a per
 ### Useful options
 
 - **Re-run after a failure:** fix the cause, then run the same command again. It finds the tenant it created, and every step is safe to repeat. `-TenantId <tenant-id>` in place of the sub-domain uses a tenant that is not in the resource group.
+- **PostgreSQL from the start:** `-Database Postgres` (*not tried against real Azure or Neon*). Do [parts 1 and 2 of NEON-SETUP.md](NEON-SETUP.md#1-what-you-need) first. An API that is there keeps the database it uses: naming the other one stops the script.
 - **Sharing and public recipes:** `-SharingReportEmail <address>` turns [sharing](#shared-links-settings-and-takedown) on, and `-SetPublishingOwner` sets [who may make recipes public](#public-recipes).
 - **Preview:** `-WhatIf` previews only the first step that would change something, because each later step needs what the one before it creates.
 - **Different resource group or region:** `-ResourceGroup <name>` and `-Location <region>`. The region must offer Static Web Apps, and it applies only when the group is created.
@@ -120,7 +123,8 @@ run time.
 | Tenant id, client id, authority, API scope | No: public identifiers, visible in the browser | The git-ignored `.env` (the script refuses to write it unless git ignores it), GitHub repository variables, and the API's app settings |
 | API web app name and URL | No | GitHub repository variables |
 | Azure client, tenant and subscription ids for deploys | No: identifiers, but kept as secrets because the workflows read them from there | Secrets on the `production` environment |
-| PostgreSQL connection string (only if the API has one; the live app does not) | **Yes**: it holds the password | The API's app settings, where [you enter it](#choose-the-database), and an environment variable during a deployment; never a file, never printed |
+| PostgreSQL connection string (only if the API has one, as the live app does) | **Yes**: it holds the password | The API's app settings, where a script or [you](#choose-the-database) put it, and an environment variable during a deployment; never a file, never printed |
+| Private key for the app's backups (only if a script makes it, for PostgreSQL) | **Yes**, and locked with your passphrase | A file in the folder `recipevault-backup` in your user folder, outside the repository. The passphrase is stored nowhere |
 | Static Web Apps deployment token | **Yes** | A `production` environment secret, passed from `az` to `gh` in memory (with `--body`) and never written to disk or printed. It is briefly visible in this machine's process list while `gh` runs |
 | Alert email address | Personal | An environment variable for the deployment only; never a file |
 | Report address for shared recipes (optional) | Personal, but shown to anyone who opens a shared link | The API's app settings, and an environment variable during a deployment; never a file |
@@ -309,7 +313,7 @@ These API settings control sharing. As app settings on the web app, write `__` f
 | `DailyBytes:SharedRefuseMegabytes` | 3 | MB of shared recipes sent to one address per UTC day before it gets a 429 (`SharedCutMegabytes`, 5: a running answer is broken off) |
 | `DailyBytes:SharedInTotalRefuseMegabytes` | 30 | The same for everyone together (`SharedInTotalCutMegabytes`, 35) |
 
-Provisioning again removes the `RateLimiting` and `DailyBytes` settings if you added them, which brings their defaults back: `infra/main.bicep` replaces the whole list of app settings and does not have them.
+Provisioning again keeps the `RateLimiting` and `DailyBytes` settings if you added them: `provision-azure.ps1` reads every app setting of the API, sends back those that the template does not know, and names them. If you deploy `infra/main.bicepparam` yourself, they are removed, and their defaults come back, unless `RV_OTHER_APP_SETTINGS` holds them.
 
 ### Take down a reported link
 
@@ -393,17 +397,18 @@ Signed-in users find the address in `Sharing__ReportEmail` in their account wind
 
 ## Choose the database
 
-**The live app uses Cosmos DB, and so does a new installation.** PostgreSQL is built and tested but not live, and no
-step below has been done on the live app.
+**The live app uses PostgreSQL on Neon, since 1 January 2027. A new installation starts with Cosmos DB, or with PostgreSQL if you say
+`-Database Postgres`**, and then needs no Cosmos DB account. [NEON-SETUP.md](NEON-SETUP.md) has both ways to PostgreSQL, by script and by hand. With recipes in
+the app, follow [the safe order](#move-to-postgresql-the-safe-order) below.
 
 | App setting on the API | What it does |
 | --- | --- |
 | `Database__Provider` | `Cosmos` or `Postgres`. Any other value, or one whose own settings are missing, stops the API at start-up; it never goes on with the other database. `LocalFile` is for your own computer only |
 | `Postgres__ConnectionString` | A **secret**: `Host=...;Database=...;Username=recipevault_app;Password=...;SSL Mode=VerifyFull;Channel Binding=Require`. On Azure the API does not start with weaker TLS settings. The `postgresql://...` form that Neon shows is not accepted |
 | `Backup__PublicKey` | Turns the app's own backups on ([how](RESTORE.md#set-it-up-once)). Not a secret |
-| `DatabaseUsage__CallerReadMegabytes` | Only with PostgreSQL, and only if you want another value than 30: how many megabytes one user, or one address that opens shared links, may cause to be read from the database in a day (UTC). After that this one caller can load nothing more until midnight UTC; everybody else goes on. Saving goes on until the next limit, and deleting recipes always. The API counts in memory, so a restart sets the count back to zero. 34 or more stops the API at start-up, unless `DatabaseUsage__CallerSaveMegabytes` is raised too. Provisioning does not know this setting and removes it |
-| `DatabaseUsage__CallerSaveMegabytes` | The same for saving, and 55 if you do not set it: once this much was read for one user in a day, loading and saving together, that user cannot save either until midnight UTC, nor remove a photo. Deleting recipes, **Delete My Data** and turning off links still work. It has to be at least 22 above the setting before it and at least 22 below [`RefusePhotosMegabytes`](DATABASE.md#limits-for-neons-free-plan) (80), or the API does not start. Provisioning removes it too |
-| `DatabaseUsage__SharedMegabytes` | The same for opening shared links, for all visitors together, and 40 if you do not set it: once this much was read for them in a day, nobody can open a shared link until midnight UTC. Signed-in users go on, because this part does not count for their photos and lists. It has to be at least 2 above `DatabaseUsage__CallerReadMegabytes` and not above [`DailyReadMegabytes`](DATABASE.md#limits-for-neons-free-plan) (120), and 31 days of it together with `RefuseListsMegabytes` (100) have to fit in `MonthlyReadMegabytes` (5,000), or the API does not start. Provisioning removes it too |
+| `DatabaseUsage__CallerReadMegabytes` | Only with PostgreSQL, and only if you want another value than 30: how many megabytes one user, or one address that opens shared links, may cause to be read from the database in a day (UTC). After that this one caller can load nothing more until midnight UTC; everybody else goes on. Saving goes on until the next limit, and deleting recipes always. The API counts in memory, so a restart sets the count back to zero. 34 or more stops the API at start-up, unless `DatabaseUsage__CallerSaveMegabytes` is raised too. Provisioning again keeps it |
+| `DatabaseUsage__CallerSaveMegabytes` | The same for saving, and 55 if you do not set it: once this much was read for one user in a day, loading and saving together, that user cannot save either until midnight UTC, nor remove a photo. Deleting recipes, **Delete My Data** and turning off links still work. It has to be at least 22 above the setting before it and at least 22 below [`RefusePhotosMegabytes`](DATABASE.md#limits-for-neons-free-plan) (80), or the API does not start. Provisioning keeps it too |
+| `DatabaseUsage__SharedMegabytes` | The same for opening shared links, for all visitors together, and 40 if you do not set it: once this much was read for them in a day, nobody can open a shared link until midnight UTC. Signed-in users go on, because this part does not count for their photos and lists. It has to be at least 2 above `DatabaseUsage__CallerReadMegabytes` and not above [`DailyReadMegabytes`](DATABASE.md#limits-for-neons-free-plan) (120), and 31 days of it together with `RefuseListsMegabytes` (100) have to fit in `MonthlyReadMegabytes` (5,000), or the API does not start. Provisioning keeps it too |
 
 Without `Database__Provider` the API uses Cosmos DB when `Cosmos__Endpoint` is set, as it did before the setting existed, and
 logs a warning. On Azure it does not start, though, if a PostgreSQL connection is set as well, because it does not
@@ -415,17 +420,24 @@ the GitHub deploy identity.
 
 ### Move to PostgreSQL: the safe order
 
-*Not rehearsed on the live app.* Each step keeps the app working on Cosmos DB until step 7. Changing a setting restarts the
-API.
+*Done on the live app on 1 January 2027, except step 9, which is due on 1 February 2027.* The steps say how it was done, for the next time.
+The copy and the original were compared: all 75 documents were the same. The site was down from 20:10 to 20:18. Those times and that date are
+the owner's local ones (US Central): in UTC it was 2 January already, the day on the privacy page. The app stays on Cosmos DB until step 7.
+Changing a setting restarts the API.
 
 1. **Deploy the new API, then the web app.** One push does both in that order. The new API goes on with Cosmos DB, and the web
    app then knows PostgreSQL's name.
-2. **Provision again with the new template:** `./scripts/provision-azure.ps1`, with the options you used before. It writes
-   `Database__Provider=Cosmos`. Check that in the portal. A connection string set before this stops the API, and an older
-   copy of the template or the script would remove the new settings.
-3. **Set up an empty database.** As the user that owns it, run `schema.sql`, then `app-role.sql`
+2. **Set `Database__Provider` to `Cosmos`** by hand, in the portal or with
+   `az webapp config appsettings set --name <webAppName> --resource-group rg-recipevaultapp --settings Database__Provider=Cosmos --output none`.
+   Provisioning again is not needed for it. Check that `/api/health` says `"storage":"cosmos"` and `X-Store-Check: ok`. A connection
+   string set before this stops the API. Later, never provision with a copy of the template or the script from before this
+   setting: it would remove the new settings.
+3. **Set up an empty database.** With a database made at Neon ([parts 1 and 2](NEON-SETUP.md#1-what-you-need)) and step 2 done, `./scripts/setup-neon.ps1`
+   does this step and the next one. It asks for the line from Neon's **Connect** window, and the API stays on Cosmos DB. *Not tried at Neon or in Azure.* By hand: as the user that owns it, run `schema.sql`, then `app-role.sql`
    (`server/src/RecipeVault.Infrastructure/Postgres/Sql`), and give the role a long random password of letters and digits:
    `ALTER ROLE recipevault_app LOGIN PASSWORD '...'`. Your SQL tool may keep what you typed in its history: clear that.
+   [NEON-SETUP.md](NEON-SETUP.md#3-the-table-and-the-apps-own-role) goes through it step by step, with a way to keep the password out of that
+   history (Neon's **Reset password**; *not tried* for this role).
    [Where to run them, and the three warnings that are expected](RESTORE.md#3-make-an-empty-database).
 4. **Set `Postgres__ConnectionString`,** with the database's direct address, not the pooled one (`-pooler` in the host
    name). Nothing else changes yet, because the provider is still `Cosmos`. Set `Backup__PublicKey` too. Check that `/api/health`
@@ -433,46 +445,92 @@ API.
 5. **Publish the new [privacy page and terms](#7-set-the-privacy-and-terms-links), and see them live, before you copy any data.** Publish on the day of the move, or the day before. The owner
    approved the wording on 2027-01-01. If anything in it has to change, show the
    owner again first.
-   - Fill in three dates: `[MOVE-DATE]` is the day on which the data is copied (step 6), `[MOVE-DATE-PLUS-30]` is 30 days later, and
-     `[EFFECTIVE-DATE]`, on both pages, is the day on which you publish them. `test/legalPages.test.mjs` fails while one is left.
+   - The pages need three dates: the day on which the data is copied (step 6), the day 30 days later, and on both pages the day on which you
+     publish them. They now say 2 January 2027, 1 February 2027 and 2 January 2027. While a date is open, write a placeholder such as
+     `[MOVE-DATE]`: `test/legalPages.test.mjs` fails as long as one is left.
    - Check once more that monitoring is off, and what the page says about Neon and about Microsoft's 7 days.
    - If the data is then copied on another day, correct the first two dates and publish again before you copy.
-6. **Stop saves, then copy the data.** What is saved during the copy is missing afterwards, and the app has no switch for
-   this. *Not rehearsed:*
-   - Tell the users first that nothing can be saved for a short time. "Delete my data" and "Stop sharing" have to wait too; if a
-     shared link must go at once, [turn sharing off](#shared-links-settings-and-takedown).
-   - Make the API's Cosmos DB role read-only: give its managed identity the Built-in Data Reader role
-     (`00000000-0000-0000-0000-000000000001`) and take the Built-in Data Contributor role (`...0002`) away. Do not provision
-     until the move is over: the template gives the second one back.
-   - **Prove it:** save a recipe with a test account. It has to be refused; until it is, saves still get through. Then wait
-     2 minutes for late ones.
+6. **Stop the web app, then copy the data.** What is saved during the copy is missing afterwards, and the app has no switch that
+   stops saves only. So the whole API is down meanwhile, for reading too. Do not push to `main`, merge, deploy or provision until the move is over.
+   - Tell the users first. "Delete My Data" and "Stop sharing" have to wait too, and the [uptime monitor](#8-set-up-the-uptime-monitor)
+     reports an outage.
+   - Stop the API's web app in the portal (**Overview > Stop**).
+   - **Prove it:** ask for `/api/health` from outside, twice, a minute apart. No answer may have an `X-Build` header, which only
+     the API sends. Then wait 2 minutes for a save that was still on its way.
+
+   The plan was first to take the API's write role on Cosmos DB away instead. That was dropped: the account's
+   [delete lock](#tear-down) probably refuses it. *Not tried.*
 
    The tool runs on your PC, asks for the connection string, and needs
-   [read access to Cosmos DB](RESTORE.md#give-yourself-access-to-the-data):
+   [read access to Cosmos DB](RESTORE.md#give-yourself-access-to-the-data), which can take some minutes to work, so give it before you stop anything:
    ```powershell
    $env:RECIPEVAULT_COPY_COSMOS_ENDPOINT = "<Cosmos DB endpoint>"
    dotnet run --project server/tools/RecipeVault.DataCopy -- plan --from cosmos --to postgres
    dotnet run --project server/tools/RecipeVault.DataCopy -- copy --from cosmos --to postgres
    dotnet run --project server/tools/RecipeVault.DataCopy -- compare --from cosmos --to postgres
    ```
-   Go on only after `No differences.` Any difference stops the move: give the API its Cosmos DB role back, and it goes on as before. The target has to be empty; a copy that was stopped goes on with `--resume`.
+   Go on only after `No differences.` Any difference stops the move: start the web app again, and it goes on with Cosmos DB as before. The target has to be empty; a copy that was stopped goes on with `--resume`.
 
    **If the move is called off here,** correct the privacy page and the terms the same day, because they say that the data is at Neon. The owner sees the
    wording first, as in step 5. Also delete what was copied to Neon: delete the new database in Neon's console, and look twice at its name.
-7. **Set `Database__Provider` to `Postgres`,** and when that is applied, restart the API once (**Overview > Restart**). `/api/health` has to say `X-Store-Check: ok` and `"storage":"postgres"`. Sign in
-   and look at a few recipes before you let anybody save.
-8. **Check the backups.** After the first save, `X-Backup` on `/api/health` has to start with `ok`, not `off`, `pending` or `failed`. Then run
-   **Actions > Backup alert > Run workflow** once: it has to pass and say how old the newest backup is. From then on
+7. **Set `Database__Provider` to `Postgres` while the web app is still stopped,** look that it still says Stopped, then start it
+   (**Overview > Start**). `/api/health` has to say `X-Store-Check: ok` and `"storage":"postgres"`. From then on every user can save, so
+   sign in and look at a few recipes at once. If it is not well, [go back](#go-back-to-cosmos-db).
+8. **Check the backups.** `X-Backup` on `/api/health` has to start with `ok`, not `off`, `pending` or `failed`. In this move it did as soon as
+   the app was up again. Then run **Actions > Backup alert > Run workflow** once: it has to pass and say how old the newest backup is. From then on
    it [mails you](RESTORE.md#when-the-backup-alert-comes) when backups fail.
-9. **Put a reminder in your calendar for 30 days after the move: delete the old Cosmos DB database.** The privacy page names that day, and what
-   users delete after the move is still in there. *Not rehearsed:*
+9. **Put a reminder in your calendar for 30 days after the move: delete the old Cosmos DB database.** The privacy page names that day
+   (1 February 2027), and what users delete after the move is still in there. *Not done yet, and not rehearsed:*
    - It needs the owner's own yes on that day. A yes to the move does not cover it. After it there is no way back to the old data, except
-     Microsoft's restore for about 7 days.
-   - The lock `cosmos-cannot-delete` has to be taken off first. Delete the database `RecipeVaultDb`, and look twice that the API
-     says `"storage":"postgres"`. Provisioning again makes a new, empty one and sets the lock again.
+     Microsoft's restore for about 7 days. In [Go back to Cosmos DB](#go-back-to-cosmos-db), the first `compare` and the quick way then no
+     longer exist: everything has to be copied back.
+   - If the owner says no or wants to wait, correct the date on the page before it is reached.
+   - **Delete only the database `RecipeVaultDb`, and keep the Cosmos DB account.** It is the one free-tier account that the subscription can have, and the way
+     back needs it: while the API is on PostgreSQL, the script makes no new one. Provisioning again makes a new, empty database in it.
+   - **Check before:** `/api/health` says `"storage":"postgres"` and `X-Store-Check: ok`, and `X-Backup` starts with `ok`. Also
+     [open a backup](RESTORE.md#2-check-it) with your private key.
+   - **Find your own read role on the data,** from the copying. Nobody needs it once the old data is gone, and the lock keeps it from being removed too, so it goes in the same
+     go. This only reads, and shows nobody else's roles:
+     ```powershell
+     $rg = "rg-recipevaultapp"
+     $account = az cosmosdb list --resource-group $rg --query "[0].name" --output tsv
+     $me = az ad signed-in-user show --query id --output tsv
+     az cosmosdb sql role assignment list --resource-group $rg --account-name $account `
+       --query "[?principalId=='$me'].{assignment:name, role:roleDefinitionId, scope:scope}" --output json
+     ```
+     The read role's `role` ends in `000000000001`. Its `assignment` is the ID for the next block.
+
+   > **Stop here without the owner's yes of this very day.** The next block deletes the old data, and after Microsoft's 7 days nobody can bring it back.
+   > *Not rehearsed: nobody has run it.*
+
+   Paste it whole, with the ID filled in (`""` if the list was empty). `az` asks before each of the two deletions. The lock
+   `cosmos-cannot-delete` covers everything in the account, so it comes off first, and goes back on at the end, also if a deletion failed:
+   ```powershell
+   & {
+     $rg = "rg-recipevaultapp"
+     $readRole = "<assignment ID>"
+     if ($readRole -like "<*") { throw "Fill in the assignment ID first. Nothing was changed." }
+     $accounts = @(az cosmosdb list --resource-group $rg --query "[].name" --output tsv)
+     if ($accounts.Count -ne 1) { throw "Expected one Cosmos DB account in $rg, found $($accounts.Count). Nothing was changed." }
+     $account = $accounts[0]
+     $lock = "--name", "cosmos-cannot-delete", "--resource-group", $rg, "--resource-type", "Microsoft.DocumentDB/databaseAccounts", "--resource", $account
+     try {
+       az lock delete @lock
+       az cosmosdb sql database delete --resource-group $rg --account-name $account --name RecipeVaultDb
+       if ($readRole) { az cosmosdb sql role assignment delete --resource-group $rg --account-name $account --role-assignment-id $readRole }
+     } finally {
+       az lock create @lock --lock-type CanNotDelete --output none
+     }
+     "Databases left (RecipeVaultDb must not be there):"
+     az cosmosdb sql database list --resource-group $rg --account-name $account --query "[].name" --output json
+     "Locks (cosmos-cannot-delete must be there):"
+     az lock list --resource-group $rg --query "[].name" --output json
+   }
+   ```
+   If the lock is missing in the last list, set it again at once, in the portal or by provisioning. If the database is still listed, it was not deleted. Then open the site and look at a few recipes.
+
    - Then take the sentences about the old database off the privacy page, with a new effective date. The one about Microsoft's 7 days stays
      until those are over.
-   - If the owner says no or wants to wait, correct the date on the page before it is reached.
 
 From then on, **restart the API after every change you make directly in the database, and after a restore.** Otherwise it can go on
 with old public recipes for up to 12 hours and with an old list of shared links for up to 24
@@ -481,26 +539,58 @@ with old public recipes for up to 12 hours and with an old list of shared links 
 Also, **do not take the API back to a version from before `Database__Provider`.** It does not know the setting, and
 would quietly use the old data in Cosmos DB.
 
-Provisioning again keeps all three settings, and `Cosmos__ContainerId`. `provision-azure.ps1` reads them from the live API and sends them back; if it is
-not clear which database the API uses, it stops before deploying.
+Provisioning again keeps `Database__Provider`, `Postgres__ConnectionString`, `Backup__PublicKey` and `Cosmos__ContainerId`, and every app setting that the template does not know, which it names.
+`provision-azure.ps1` reads them from the live API and sends them back (*not tried on the live app since it does so for all of them*). Three settings and the size of the App Service plan always get the template's value: `Entra__ApiAudience`, `Entra__RequiredScope` and
+`Cors__AllowedOrigins__0`. The script warns when one of them is different now. It stops before deploying when:
+
+- it is not clear which database the API uses;
+- a Cosmos DB account is there, but no API that says which database it uses, for example because the web app was deleted. That account may hold old
+  data only, so say which one: `-Database Postgres` or `-Database Cosmos`;
+- the API has `Cosmos__Endpoint`, but the account is gone;
+- `.env`, or without one the variables on GitHub, names another sign-in tenant or app than the live API trusts. Only `-EnvFile <file>` changes that on
+  purpose, and users then have new accounts without their recipes.
 
 ### Go back to Cosmos DB
 
 The Cosmos DB code, template and settings all stay. *Not rehearsed on the live app.*
 
-- **Nothing was saved on PostgreSQL yet:** set `Database__Provider` to `Cosmos`, and give the API's Cosmos DB role its write
-  access back if you took it away.
-- **Something was saved:** the data has to be copied back first, again while nobody can save. The tool never writes over data, so it needs a
-  **new, empty container** with partition key `/userId`, default TTL `-1` and the same indexing policy
-  (`infra/cosmos-indexing-policy.json`). Run the three commands above with `--from postgres --to cosmos --cosmos-container <name>`,
-  then set `Cosmos__ContainerId` to that name and `Database__Provider` to `Cosmos`. Pages that are open have to be loaded
+**Azure has no pause for a Cosmos DB account** (*inferred: none was found in the template's settings or in the pages of Microsoft's that were read*). It need not be paused either: the free tier
+covers 1,000 RU/s and 25 GB [for as long as the account exists](https://learn.microsoft.com/azure/cosmos-db/free-tier), and this app's database has 400 RU/s. So an
+account that nobody uses, with an empty database or none, should cost nothing (*inferred from that page, not seen on a bill*).
+
+**First stop the web app and prove it,** as in [step 6 of the move](#move-to-postgresql-the-safe-order). Then run `compare` once more, `--from cosmos --to postgres`. In a
+new window, set `RECIPEVAULT_COPY_COSMOS_ENDPOINT` again first. Once the app has been in use on PostgreSQL, expect differences: the third case.
+
+**Was the old database already deleted** (planned for 1 February 2027)? Then leave this `compare` out. Provision again first, which makes a new, empty
+database (*not tried*), and do not change which database the API uses. Then stop the web app and go on with the third case. This needs the Cosmos DB *account* to be there
+still: for an API on PostgreSQL the script makes no new account.
+
+- **It says `No differences.`:** nothing was saved on PostgreSQL. Set `Database__Provider` to `Cosmos`, and start the web app.
+- **It ends with an error, or cannot reach a database:** do not switch, and leave the web app stopped. What was saved since the move is only at Neon, so
+  wait until it answers, and run `compare` again.
+- **It finds differences:** something was saved, and the data has to be copied back first, with the web app still stopped. The tool never writes over data, so it needs a
+  **new, empty container** with partition key `/userId`, default TTL `-1` and the same indexing policy. It gets no throughput of its own, because it
+  shares the database's 400 RU/s. Your account needs write access to that container only; the
+  [reader role on the database](RESTORE.md#give-yourself-access-to-the-data) stays, for the first `compare`. In the repository's folder (*not tried*):
+  ```powershell
+  $rg = "rg-recipevaultapp"
+  $account = "<Cosmos DB account>"
+  $new = "<new container name>"
+  az cosmosdb sql container create --resource-group $rg --account-name $account --database-name RecipeVaultDb --name $new `
+    --partition-key-path /userId --ttl -1 --idx "@infra/cosmos-indexing-policy.json" --output none
+  $me = az ad signed-in-user show --query id --output tsv
+  az cosmosdb sql role assignment create --resource-group $rg --account-name $account `
+    --role-definition-id 00000000-0000-0000-0000-000000000002 --scope "/dbs/RecipeVaultDb/colls/$new" --principal-id $me --output none
+  ```
+  The role can take some minutes to work. Then run the three commands above, `plan`, `copy` and `compare`, each with `--from postgres --to cosmos --cosmos-container $new`.
+  Without the last part, `compare` too would look at the old container, `Recipes`. Only after `No differences.`, set `Cosmos__ContainerId` to that name and `Database__Provider` to `Cosmos`, and start the web app. Pages that are open have to be loaded
   again before they can save. Provisioning again keeps that name: `provision-azure.ps1` reads it from the live API, and stops if it is
   more than letters, digits, `-` and `_`. It neither creates the new container nor deletes the old one, `Recipes`. If you deploy
   `infra/main.bicepparam` yourself, set `RV_COSMOS_CONTAINER_ID` to the name first: not set, the API goes back to the old data in `Recipes`.
 
-Afterwards, in both cases:
+Afterwards, whichever way you went back:
 
-1. **Restart the API** once (**Overview > Restart**). `/api/health` has to say `"storage":"cosmos"` and `X-Store-Check: ok`.
+1. **Check the API** once it has started. `/api/health` has to say `"storage":"cosmos"` and `X-Store-Check: ok`.
 2. **The old backups of PostgreSQL** stay on the API's disk, in `/home/recipevault-backups`. No new ones are made, and `X-Backup` says `off`. The
    app goes on deleting those that reach 30 days, at the first request of a day to `/api/health`. But **the newest one stays for ever**, with
    what users delete from now on still in it, so delete it yourself.
@@ -590,7 +680,7 @@ az group create --name rg-recipevaultapp --location centralus
 
 $env:RV_ENTRA_AUTHORITY = "https://<sub-domain>.ciamlogin.com/<tenant-id>/v2.0"
 $env:RV_ENTRA_CLIENT_ID = "<client-id>"
-$env:RV_DATABASE_PROVIDER = "Cosmos" # required: what the API uses now, Cosmos or Postgres
+$env:RV_DATABASE_PROVIDER = "<Cosmos or Postgres>" # required: what the API uses now. The live app uses Postgres; the other one would move it
 # With Postgres, also set RV_POSTGRES_CONNECTION_STRING to what the API has now, without typing it here: $env:RV_POSTGRES_CONNECTION_STRING = Read-Host -MaskInput
 # Optional: $env:RV_BACKUP_PUBLIC_KEY = "<public key>" (the app's backups of PostgreSQL; not set, they stop)
 # Optional: $env:RV_COSMOS_CONTAINER_ID = "<container>" (the Cosmos DB container the API uses; not set, it is Recipes, also if it is another one now)
@@ -603,6 +693,9 @@ $env:RV_DATABASE_PROVIDER = "Cosmos" # required: what the API uses now, Cosmos o
 # Optional: $env:RV_SHARING_BLOCKED_LINKS = "<hashes>" (keeps the links you took down closed; not set, they all open again; never put it in main.bicepparam)
 # Optional: $env:RV_DELETED_RECIPES_ENABLED = "false" (keeps Recently deleted switched off; not set, it is on)
 # Optional: $env:RV_PUBLISHING_OWNER_USER_ID = "<user-id>" (the account that may make recipes public; not set, public recipes are off, also if they are on now; never put it in main.bicepparam)
+# Optional: $env:RV_DEPLOY_COSMOS = "false" (only with PostgreSQL and no Cosmos DB account; not set, one is created or updated)
+# Optional: $env:RV_OTHER_APP_SETTINGS = '{"<name>":"<value>"}' (app settings that the template does not know; not set, they are REMOVED. A value can be a secret; never put it in main.bicepparam)
+# Optional: $env:RV_STATIC_WEB_APP_NAME = "<name>" (the Static Web App that is there, which is then left as it is; not set, it is created, or sent again without its GitHub link)
 
 az deployment group create `
   --resource-group rg-recipevaultapp `
@@ -717,7 +810,7 @@ The request needs no sign-in and sends nothing about any user. Keep the account'
 
 **What it sees:** the API being down, a database that does not answer, and the whole app's [daily limit](ARCHITECTURE.md#daily-byte-budgets) for recipe lists being spent (`"status"` is then `"limited"` until midnight UTC, and recipes do not load for anyone). When the database stops answering while the API runs, `"status"` changes from `"ok"` to `"unavailable"`: with Cosmos DB, which the API asks every 5 minutes, within about 6.5 minutes; with PostgreSQL only after somebody was affected, see below. When the API starts and cannot reach it, that takes up to 77 seconds; until then `"status"` is `"ok"`, so a restart during an outage can look healthy for one check. Either way it changes back by itself once the database answers ([how](ARCHITECTURE.md#api)). The `X-Store-Check` header, which the deploy and `keep-warm.yml` read, tells `pending` from `ok`.
 
-**With PostgreSQL an outage shows later, or not at all while nobody uses the app.** The API does not ask a healthy database by itself, because that would keep it awake and use up the free hours. So:
+**With PostgreSQL an outage shows later, or not at all while nobody uses the app.** The API does not ask a healthy database by itself, because that would keep it awake and use up the free compute-hours. So:
 
 - `"status"` stays `"ok"` until a user's request has failed because of the database. Then the API tries four times itself, and says `"unavailable"` within about 77 seconds, or about 17 if each try fails at once. *Worked out from the waiting times in the code, not measured.*
 - When the database works again, `"status"` is `"ok"` within about 10 seconds of the first request that the database answers. If nobody uses the app, it changes at the API's own next try: 1 minute after the last one at first, later up to 30 minutes.
@@ -734,18 +827,19 @@ The request needs no sign-in and sends nothing about any user. Keep the account'
   - **Cosmos DB role assignment:** `principalId` changing to a `[reference(...)]` expression.
   - **API web app:** `ftpsState`, `localMySqlEnabled`, `minTlsVersion` and `netFrameworkVersion` listed as added.
   - **Static Web App:** `deploymentAuthPolicy`, `stableInboundIP` and `trafficSplitting` listed as removed, and `buildProperties` as added.
-  - **Static Web App's GitHub link:** the live site shows one, and what-if lists it (`repositoryUrl`, `branch` and `provider`) as removed, because the template leaves `repositoryUrl` empty. Whether a redeploy really unlinks it is unverified.
+  - **Static Web App's GitHub link:** the live site shows one. Without `RV_STATIC_WEB_APP_NAME`, what-if lists it (`repositoryUrl`, `branch` and `provider`) as removed, because the template leaves `repositoryUrl` empty. Whether a redeploy really unlinks it is unverified. `provision-azure.ps1` sets the variable, so it leaves the site alone.
+  - **App settings of the API:** do not count on what-if to warn about one that would be removed. It is reported to leave them out (*not checked for this guide*). `provision-azure.ps1`, also with `-WhatIf`, names those that it keeps although the template does not know them, and those that it removes.
   - `Ignore` entries: resources in the group that this deployment does not include, such as the External ID tenant.
-- `.github/workflows/codeql.yml` and `.github/workflows/secret-scan.yml` scan the code and the history. CodeQL skips the same files as CI, except that it also skips the rest of `scripts/` (shell and Python) and all of `infra/`, and does scan the other workflows. The secret scan runs on every push to `main` and every pull request to it, docs included. `.github/workflows/dependency-review.yml` checks new dependencies on pull requests that change `package.json`, `package-lock.json`, a `.csproj`, `server/global.json` or a workflow.
+- `.github/workflows/codeql.yml` and `.github/workflows/secret-scan.yml` scan the code and the history. CodeQL skips the same files as CI, except that it also skips the rest of `scripts/` (shell and Python) and all of `infra/`, and does scan the other workflows. The secret scan runs on every push to `main` and every pull request to it, docs included. It looks at the files as they are and at the whole history, and it fails if there is a `.gitleaksignore`, which would hide findings. If a test needs a made-up `postgresql://` address, write `{Password}` in it and put the made-up value in with `.Replace`, or the scan takes it for a real one. `.github/workflows/dependency-review.yml` checks new dependencies on pull requests that change `package.json`, `package-lock.json`, a `.csproj`, `server/global.json` or a workflow.
 - `.github/workflows/actionlint.yml` checks every workflow file with actionlint on pushes to `main` and pull requests to it that change any file in `.github/workflows/`. Any finding fails it. It deploys nothing.
-- `.github/workflows/setup-scripts.yml` tests the PowerShell setup scripts on pushes to `main` and pull requests to it that change a `scripts/*.ps1` file or the workflow itself. `scripts/test_provision_azure.ps1` runs them against stand-ins, so it signs in to nothing, needs no secret and deploys nothing. It is not a required check.
+- `.github/workflows/setup-scripts.yml` tests the PowerShell setup scripts on pushes to `main` and pull requests to it that change a `scripts/*.ps1` file, `scripts/postgres-tests.sh`, `infra/main.bicep`, `infra/main.bicepparam`, the SQL files, the key tool (`server/tools/RecipeVault.Restore`), `server/Directory.Build.props`, `server/global.json` or the workflow itself. `scripts/test_provision_azure.ps1` runs them against stand-ins, and `scripts/test_postgres_sql.ps1` runs the SQL side on a PostgreSQL 18 of its own (*that job has not run on GitHub yet*). The workflow signs in to nothing, needs no secret and deploys nothing. It is not a required check.
 - `.github/workflows/nuget-audit.yml` looks every Thursday, or when started by hand, for known security advisories in the NuGet packages of every .NET project, the tools and the PostgreSQL and Cosmos DB tests included. It covers indirect packages, which Dependabot does not, and fails with a list of each package, its version, severity, advisory and the projects that use it. `scripts/nuget-vulnerabilities.py` decides, because `dotnet list package --vulnerable` succeeds even when it finds something; CI's API job runs its tests (`scripts/test_nuget_vulnerabilities.py`). It signs in to nothing and deploys nothing.
-- `.github/workflows/postgres-soak.yml`, started by hand, runs the tests of CI's `postgres` job 20 times at once. All 20 have to pass before the live app moves to PostgreSQL. It needs no secret and deploys nothing.
+- `.github/workflows/postgres-soak.yml`, started by hand, runs the tests of CI's `postgres` job 20 times at once. All 20 had to pass before the live app moved to PostgreSQL, and did. That was this project's own rule for that one move: an ordinary change needs only CI's own run. It needs no secret and deploys nothing.
 - `.github/workflows/cosmos-soak.yml`, started by hand, runs the Cosmos DB tests 20 times at once to measure how reliable the emulator is. It deploys nothing. It is disabled on GitHub while those tests are [set aside](#run-the-cosmos-db-tests).
 - `.github/workflows/deploy-web.yml` builds the SPA, uploads only `dist/` to the Static Web App (`skip_api_build: true`), then smoke-checks the live site: it must answer 200 with the app shell and the same hashed script as this build within about two to three minutes, or the job fails. It has no trigger of its own; CI calls it.
 - `.github/workflows/deploy-api.yml` signs in to Azure with **OIDC (no stored Azure credential)**, publishes the API with this commit's SHA stamped into it (`-p:SourceRevisionId=<commit SHA>`), stops if the web app runs another .NET version than the build needs, deploys it to the web app, then checks `/api/health`. The job fails unless, within five minutes, the route answers 200 with an `X-Build` header equal to this commit (so an old build still answering does not count) and `X-Store-Check: ok` (the API has reached its database since it started). `pending` means its first attempts are still running, `failed` that none has got an answer yet; the API asks again after a minute (with PostgreSQL the waits then get longer), so a short database fault can still end in `ok` and a passing deploy. A build published without that property reports `X-Build: unknown`. It has no trigger of its own; CI calls it.
 - `.github/workflows/keep-warm.yml` is scheduled to ping `/api/health` every 15 minutes. It is the backup outage alert; the main one, which also keeps the app awake, is the [uptime monitor](#8-set-up-the-uptime-monitor). It was re-enabled on 21 December 2026. It cannot be relied on to keep the app loaded: GitHub runs scheduled workflows on a best-effort basis, and its last two scheduled runs before it was disabled (19 December 2026) started three hours apart, far longer than F1's idle unload. The first scheduled run after it was re-enabled came 5 hours 46 minutes later. Check when it last ran with `gh run list --workflow keep-warm.yml`. Its CPU cost was measured on 21 December 2026 with Azure's per-minute `CpuTime` metric against the plan's quota of 3,600,000 ms a day (60 minutes): a health ping used about 19 ms, the app loaded but idle about 0.3 to 0.4 seconds a minute, and a cold start 20.8 seconds. Kept loaded all day, that would be roughly 7 to 10 minutes of the 60 (worked out from those one-off samples, not measured over a day). Turn it off with `gh workflow disable keep-warm.yml`. As an alert it can be hours late, for the same reason. A run fails when the API is not healthy (200 with `"status":"ok"`, and no `X-Store-Check: failed` header, which means it cannot reach its database, since it started or since a later outage) after four tries 30 seconds apart (about 90 seconds in all when answers are fast, up to about 5.5 minutes when every try reaches its 60-second limit), which a cold start gets through, and GitHub notifies whoever re-enabled it (or last changed its schedule) of the failed run. While the database does not answer, the API asks it again every minute, so the alert stops once it does. With PostgreSQL a run sees an outage only after a user met it, and the end of one up to 30 minutes late ([why](#8-set-up-the-uptime-monitor)). Per GitHub's docs, GitHub disables a scheduled workflow in a public repository after 60 days without repository activity; re-enable it the same way.
-- `.github/workflows/backup-alert.yml` asks `/api/health` once a day, or when started by hand, how the app's own backups of PostgreSQL are doing (the `X-Backup` header). It fails when the last backup failed, when the newest is 28 days old or more (the app renews it at 27 days even if nobody uses it), when the header is not one it knows, or when the API gives no usable answer in four tries. It also fails when the newest backup holds less than half of an older one, because recipes may be lost then: on Mondays (UTC), always when started by hand, and every day once the newest full backup has fewer than 7 days left; otherwise that is a warning in its log. GitHub then notifies whoever last changed its schedule, about once a day until it is mended (for a smaller backup, once a week until those last days): [what to do](RESTORE.md#when-the-backup-alert-comes). A header that is missing or says `off` is fine while the app uses Cosmos DB, as it does now. Once the body says `"storage":"postgres"` it is a failure, so a forgotten `Backup__PublicKey` is noticed too. CI's API job tests it (`scripts/test_backup_alert.py`). It has no permissions, needs no secret and deploys nothing.
+- `.github/workflows/backup-alert.yml` asks `/api/health` once a day, or when started by hand, how the app's own backups of PostgreSQL are doing (the `X-Backup` header). It fails when the last backup failed, when the newest is 28 days old or more (the app renews it at 27 days even if nobody uses it), when the header is not one it knows, or when the API gives no usable answer in four tries. It also fails when the newest backup holds less than half of an older one, because recipes may be lost then: on Mondays (UTC), always when started by hand, and every day once the newest full backup has fewer than 7 days left; otherwise that is a warning in its log. GitHub then notifies whoever last changed its schedule, about once a day until it is mended (for a smaller backup, once a week until those last days): [what to do](RESTORE.md#when-the-backup-alert-comes). A header that is missing or says `off` is fine while the app uses Cosmos DB. When the body says `"storage":"postgres"`, as it does now, it is a failure, so a forgotten `Backup__PublicKey` is noticed too. CI's API job tests it (`scripts/test_backup_alert.py`). It has no permissions, needs no secret and deploys nothing.
 
 **Scheduled workflows switch themselves off.** In a public repository, GitHub disables scheduled workflows when no repository activity has occurred in 60 days ([Disabling and enabling a workflow](https://docs.github.com/en/actions/managing-workflow-runs-and-deployments/managing-workflow-runs/disabling-and-enabling-a-workflow)). Here that is `keep-warm.yml` (every 15 minutes), the daily `backup-alert.yml`, the weekly CodeQL scan in `codeql.yml` and the weekly `nuget-audit.yml`; after a quiet spell, check they are still on. To turn one back on: the repository's **Actions** tab > the workflow in the left sidebar > **Enable workflow**, or `gh workflow enable <file name>` (for example `gh workflow enable codeql.yml`).
 
@@ -835,13 +929,13 @@ Everything runs on free tiers:
 | --- | --- |
 | API | App Service **F1** (Free) |
 | Website | Static Web Apps **Free** |
-| Database | Cosmos DB **free tier** (1,000 RU/s and 25 GB) |
+| Database | The live app: Neon **Free** ([its limits](DATABASE.md#limits-for-neons-free-plan)). A new installation without `-Database Postgres`, and the old database until it is deleted: Cosmos DB **free tier** (1,000 RU/s and 25 GB) |
 | Sign-in | Entra External ID, free for the first **50,000 monthly active users** |
 | Monitoring | **Off** by default ($0). When on: Log Analytics capped at 0.15 GB/day, one availability test, two alert rules |
 
 Things to know:
 
-- **Cosmos DB free tier:** one free-tier account per subscription, per Microsoft's docs. The template caps the account at 1,000 RU/s in total (`totalThroughputLimit`), so provisioned throughput cannot be raised past the free allowance. The cap does not cover storage: past 25 GB, storage is billed. *Unverified on a brand-new account:* [Microsoft says](https://learn.microsoft.com/azure/cosmos-db/limit-total-account-throughput) a capped account needs an explicit throughput value when creating a container, without saying whether that includes a container sharing its database's throughput, as `Recipes` does. The cap was added to the live account after its container existed, and the full template has not been redeployed there since. If a deployment fails on that, set `totalThroughputLimit` to `-1` (Microsoft's value for no limit) in `infra/main.bicep`, deploy, set it back to `1000` and deploy again; this workaround is untested too.
+- **Cosmos DB free tier:** one free-tier account per subscription, per Microsoft's docs. The template caps the account at 1,000 RU/s in total (`totalThroughputLimit`), so provisioned throughput cannot be raised past the free allowance. The cap does not cover storage: past 25 GB, storage is billed. *Unverified on a brand-new account:* [Microsoft says](https://learn.microsoft.com/azure/cosmos-db/limit-total-account-throughput) a capped account needs an explicit throughput value when creating a container, without saying whether that includes a container sharing its database's throughput, as `Recipes` does. The cap was added to this app's account after its container existed, and the full template has not been redeployed there since. If a deployment fails on that, set `totalThroughputLimit` to `-1` (Microsoft's value for no limit) in `infra/main.bicep`, deploy, set it back to `1000` and deploy again; this workaround is untested too.
 - **F1** has a daily CPU quota (60 minutes) and unloads the app when idle. The [uptime monitor](#8-set-up-the-uptime-monitor) keeps it awake for about 6 of those minutes a day. Without one, or after a restart, the first request waits for the app to start (the web app waits up to 90 seconds and says the service is waking up).
 - **F1** also sends at most 165 MB a day, per Microsoft's docs, and then answers every request with a 403 until midnight UTC. The API refuses large answers before that ([the budgets](ARCHITECTURE.md#daily-byte-budgets)). Whether Azure enforces the limit on this Linux app was not tested.
 - **Monitoring is off by default so the app stays at $0**, which also means no Azure alerts. The free uptime monitor is the main outage alert. `keep-warm.yml` is the backup and can be hours late: its first scheduled run after it was re-enabled came 5 hours 46 minutes later, against a 15-minute schedule (check with `gh run list --workflow keep-warm.yml`). Turning monitoring on (`-EnableMonitoring`, or `RV_ENABLE_MONITORING=true`) costs roughly **$3-4 a month**: the availability test runs about 96 times a day (~2,900 a month) and the two metric alert rules have a small monthly charge each. *Approximate, from memory - check current Azure pricing.* That is more than the $1.00 budget alert suggested below, so raise the alert or expect it to fire. Log Analytics is free only up to its monthly ingestion allowance; the workspace's daily cap of 0.15 GB is meant to keep a month within it, and ingestion stops for the day when the cap is hit. Leaving monitoring off later does not delete resources an earlier run deployed.
@@ -850,7 +944,12 @@ Things to know:
 
 ## Tear down
 
-The Cosmos DB account carries a `CanNotDelete` lock (`cosmos-cannot-delete`), so deleting the account, its database or its container - or the whole resource group - fails until the lock is removed. That is the point: it protects the recipes. To tear the app down on purpose, remove the lock first, then delete:
+The Cosmos DB account carries a `CanNotDelete` lock (`cosmos-cannot-delete`), so deleting the account, its database or its container - or the whole resource group - fails until the lock is removed. That is the point: it protects the recipes that are in there. A PostgreSQL database at Neon is not in the resource group and has no such lock: delete it in Neon's console as well. The app's own backups of it are on the web app's disk and go with the web app, except the copies on your PC.
+
+> **This deletes the whole app, with every recipe in Azure and the app's own backups on its disk. It cannot be undone by you.** First
+> [copy the newest backup to your PC](RESTORE.md#1-get-the-backup) and [check it](RESTORE.md#2-check-it), if you may want the recipes again.
+
+To tear the app down on purpose, remove the lock first, then delete:
 
 ```powershell
 $account = az cosmosdb list --resource-group rg-recipevaultapp --query "[0].name" --output tsv
@@ -859,6 +958,32 @@ az lock delete --name cosmos-cannot-delete --resource-group rg-recipevaultapp `
 az group delete --name rg-recipevaultapp
 ```
 
-The lock is inherited by the account's children - its database, its container and its SQL role assignments - so recreating the API web app (which gives it a new managed identity, and so a new Cosmos role assignment while the old one has to be deleted) may need the lock removed first and put back afterwards (re-run provisioning).
+**If only the API's web app was deleted,** provisioning again makes a new one of the same name, with a new managed identity. *Worked out from the template and the script, not tried:*
+
+- **First,** `provision-azure.ps1` stops, because no API says any more which database to use. Run it with `-Database Postgres` for the live app. It asks for the line from Neon, and because
+  the database holds documents, it asks you to type `keep`. Settings that were only on the old web app are gone with it, such as the report address, the blocked links and the public
+  backup key, and so are the app's backups on its disk.
+- **Then the deployment probably fails at the Cosmos DB role assignment** (`sqlRoleAssignments`), with a message that its principal cannot be changed or that it exists already. The
+  exact words are not known. The assignment of the old web app is still there under the same name, and names an identity that is gone.
+- **What to do:** take the lock off, because the role assignments inherit it, and delete only the old role assignment. **Do not run `az group delete`, and delete neither the account nor its
+  database.** This takes the lock off and lists the assignments:
+
+  ```powershell
+  $rg = "rg-recipevaultapp"
+  $account = az cosmosdb list --resource-group $rg --query "[0].name" --output tsv
+  az lock delete --name cosmos-cannot-delete --resource-group $rg `
+    --resource-type Microsoft.DocumentDB/databaseAccounts --resource $account
+  az cosmosdb sql role assignment list --resource-group $rg --account-name $account `
+    --query "[].{name:name, principal:principalId, role:roleDefinitionId, scope:scope}" --output json
+  ```
+
+  The old web app's `role` ends in `000000000002`, and its `scope` is the whole account. Your own account can be in the list too, if you gave it access: `az ad signed-in-user show --query id --output tsv`
+  shows its ID, so leave that one. Then, with the `name` of the old one:
+
+  ```powershell
+  az cosmosdb sql role assignment delete --resource-group $rg --account-name $account --role-assignment-id "<name>"
+  ```
+
+- **Provision again at once,** which also sets the lock again. Until then the account can be deleted by mistake. So do that too if you stop halfway.
 
 Setting `enableCosmosDeleteLock` to false does not remove a lock that already exists (deployments only add and update); remove it with `az lock delete` as above.

@@ -52,7 +52,8 @@ export function App() {
   const filters = useRecipeFilters(recipes);
   const { view, viewName, mainRef, changeView, goToRecipes, resetView } = useAppView();
   const recipesReady = !loading && loadError === null;
-  const { showForm, editingRecipe, openForm, closeForm } = useRecipeForm((recipe) => mutations.startEditing(recipe));
+  const recipeForm = useRecipeForm((recipe) => mutations.startEditing(recipe));
+  const { showForm, editingRecipe, openForm, closeForm } = recipeForm;
   const kitchen = useKitchen({
     auth,
     view,
@@ -166,9 +167,9 @@ export function App() {
     showToast(`Showing recipes tagged "${shown}".`);
   };
 
-  const closeSavedForm = () => {
+  const endSave = (continueWith?: Recipe) => {
     kitchen.forgetExpiry();
-    closeForm();
+    recipeForm.endSave(continueWith);
   };
 
   /** Also leaves the demo: both end on the sign-in screen. useSessionEnd above cleans up. */
@@ -290,7 +291,7 @@ export function App() {
         knownTags={filters.tags}
         mutations={mutations}
         onCancel={closeForm}
-        onSaved={closeSavedForm}
+        onSaved={endSave}
         inDemo={recipeInDemo.isInDemo(editingRecipe)}
         onUpdateDemo={recipeInDemo.updateAfterSave}
       />

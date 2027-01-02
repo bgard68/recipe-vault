@@ -2,15 +2,15 @@
 
 [Back to the main README](../README.md)
 
-The live app stores its data in **Azure Cosmos DB for NoSQL**. The API can also use **PostgreSQL**, which the app is
-to move to, hosted on Neon: that is built and tested, but **not live**. Locally, with neither set, the API uses a
+The live app stores its data in **PostgreSQL**, hosted on Neon ([how to set it up](NEON-SETUP.md)). Until 1 January 2027 it was in **Azure Cosmos DB for
+NoSQL**, which the API can still use. Locally, with neither set, the API uses a
 JSON file instead. All three stores sit behind the same repository interface and were written to the same contract tests; the
 Cosmos DB ones are [set aside](TESTING.md) for now. The setting `Database:Provider` chooses
 ([how](setup.md#choose-the-database)). For why Cosmos DB was chosen, see
 [ARCHITECTURE.md](ARCHITECTURE.md#why-this-stack).
 
-This page describes the documents as Cosmos DB holds them. [PostgreSQL](#postgresql) holds the same documents, and
-that section says what is different there.
+The table below and most of this page describe the documents as Cosmos DB holds them. [PostgreSQL](#postgresql) holds the
+same documents, and that section says what is different there.
 
 ## At a glance
 
@@ -462,7 +462,7 @@ The policy is one file, [`infra/cosmos-indexing-policy.json`](../infra/cosmos-in
 (an `ORDER BY` on a path that is not indexed fails, and a filter on one cannot use the index),
 so a new query on a new field needs its path added to the policy first.
 
-This narrower policy is live as of 21 December 2026. It was applied to the existing container with
+The app's Cosmos DB container has had this narrower policy since 21 December 2026. It was applied to the existing container with
 `az cosmosdb sql container update --idx`, not by redeploying the template.
 
 The paged list (`GET /api/recipes?limit=`) and "delete all my data" (`DELETE /api/me/data`) use
@@ -484,7 +484,7 @@ did before. A path being removed stops being used at once, and a query on it doe
 
 ## PostgreSQL
 
-*Not live: the live app uses Cosmos DB. The code is in `server/src/RecipeVault.Infrastructure/Postgres`, and its tests run
+*Live since 1 January 2027. The code is in `server/src/RecipeVault.Infrastructure/Postgres`, and its tests run
 on a real PostgreSQL 18, not on Neon.*
 
 ### One table
@@ -817,4 +817,5 @@ start-up with a message naming the setting.
   delete-by-partition-key is a preview feature and is not used); a document already gone (404) is
   skipped, not counted and not an error. The samples marker stays in every case, so the samples do
   not come back. It is not atomic: a throttled delete stops it with a 429, and calling it again
-  finishes the job. There is no undo, except a point-in-time restore of the whole account.
+  finishes the job. There is no undo, except from a backup of everything: on PostgreSQL one of the app's [own backups](#backups), on
+  Cosmos DB a point-in-time restore of the whole account.

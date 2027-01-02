@@ -104,6 +104,12 @@ export function useRecipePhoto(initial?: Recipe | null, shrink: typeof shrinkPho
     choose,
     refuse,
     remove,
+    /** Call when the recipe was saved with its picture and the form stays open: nothing is left to do. */
+    noteSaved: () => {
+      setChosen(null);
+      setMayBeStored(false);
+      setStatus('');
+    },
     /** Call when saving failed: a picture that may have been stored has to be removed there as well. */
     noteFailedSave: (err: unknown) => {
       if (err instanceof PhotoNotSavedError && err.unclear) setMayBeStored(true);

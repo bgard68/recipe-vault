@@ -1,8 +1,8 @@
 name: PostgreSQL soak
 
 # Runs the PostgreSQL tests (the same steps as CI's postgres job) 20 times at once, each on its own
-# runner with its own servers, to show that they pass every time. The plan for the move to PostgreSQL
-# asks for 20 passes out of 20 here before the move; one failed run fails the workflow.
+# runner with its own servers, to show that they pass every time. 20 passes out of 20 here were asked for
+# before the move to PostgreSQL of 1 January 2027, which is done. One failed run fails the workflow.
 # Manual only: Actions > PostgreSQL soak > Run workflow, or `gh workflow run postgres-soak.yml`.
 # Nothing is tried again. Every run keeps its logs as an artifact, passed or failed. It deploys nothing,
 # and needs no secret.
